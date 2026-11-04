@@ -53,12 +53,18 @@ class Cotacao extends Model
         return $this->hasMany(CotacaoDestino::class);
     }
 
-    /** Quando a mercadoria deveria chegar: o dia seguinte ao da cotação, se ninguém mudou. */
+    /**
+     * Quando a mercadoria deveria chegar, se ninguém mudou: dois dias depois
+     * de a cotação ser aberta. A lista é feita na segunda, a compra é na terça
+     * e a entrega na quarta (a de quinta compra na sexta e entrega no sábado).
+     */
+    public const DIAS_ATE_A_CHEGADA = 2;
+
     public function chegadaPrevista(): \Carbon\CarbonImmutable
     {
         return $this->chegada_prevista
             ? \Carbon\CarbonImmutable::parse($this->chegada_prevista->toDateString())
-            : \Carbon\CarbonImmutable::parse($this->created_at)->startOfDay()->addDay();
+            : \Carbon\CarbonImmutable::parse($this->created_at)->startOfDay()->addDays(self::DIAS_ATE_A_CHEGADA);
     }
 
     public function criadaPor(): BelongsTo

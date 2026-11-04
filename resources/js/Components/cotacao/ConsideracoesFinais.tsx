@@ -1,4 +1,4 @@
-import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Palette } from '@/lib/tema';
 import { Folha, Linha, lerNumero, mostrar } from '@/lib/cotacao';
 
@@ -85,7 +85,11 @@ const dataCurta = (iso: string) => {
 const mensagem = (e: any, padrao: string): string =>
     e?.response?.data?.message && e.response.status !== 500 ? e.response.data.message : padrao;
 
-export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, setores, destinosInternos, inicial }: Props) {
+// memo: a página da cotação redesenha a cada célula digitada e a cada seta de
+// um colega; este passo só precisa redesenhar quando a planilha de compra muda.
+export default memo(ConsideracoesFinais);
+
+function ConsideracoesFinais({ p, cotacaoId, compras, lojas, setores, destinosInternos, inicial }: Props) {
     const [estado, setEstado] = useState<EstadoConsideracoes>(inicial);
     const [cadastros, setCadastros] = useState<Record<string, Resolucao>>({});
     const [erro, setErro] = useState('');
@@ -201,14 +205,14 @@ export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, seto
                 <input type="date" value={estado.chegada} onChange={e => mudarChegada(e.target.value)}
                     className="text-sm rounded-md px-2 py-1" style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
                 <span className="text-xs">
-                    {estado.chegadaPadrao ? '(o dia seguinte ao da cotação)' : (
-                        <button className="underline" onClick={() => mudarChegada('')}>voltar ao dia seguinte da cotação</button>
+                    {estado.chegadaPadrao ? '(dois dias depois da cotação: lista na segunda, compra na terça, entrega na quarta)' : (
+                        <button className="underline" onClick={() => mudarChegada('')}>voltar para dois dias depois da cotação</button>
                     )}
                 </span>
             </label>
 
             {/* ── Resumo ── */}
-            <Bloco p={p} titulo="Resumo">
+            <Bloco p={p} id="resumo" titulo="Resumo">
                 <div className="grid gap-3 md:grid-cols-3">
                     {[...lojas.filter(l => porLoja[l.id]?.length).map(l => ({ id: l.id, nome: l.nome, itens: porLoja[l.id] })),
                       ...(Object.keys(porLoja).length > 1 ? [{ id: 'total', nome: 'Total das duas lojas', itens: Object.values(porLoja).flat() }] : [])]
@@ -217,7 +221,7 @@ export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, seto
             </Bloco>
 
             {/* ── Fornecedores comprados ── */}
-            <Bloco p={p} titulo="Fornecedores comprados"
+            <Bloco p={p} id="fornecedores" titulo="Fornecedores comprados"
                 extra={semVinculo.length > 0 && (
                     <span className="text-xs px-2 py-0.5 rounded-md" style={{ color: p.AMBER, border: `1px solid ${p.AMBER}66` }}>
                         {semVinculo.length} sem vínculo com o cadastro: o aviso desses não some sozinho
@@ -234,7 +238,7 @@ export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, seto
             </Bloco>
 
             {/* ── Padaria / Sushi / Restaurante ── */}
-            <Bloco p={p} titulo="Itens da Padaria, do Sushi e do Restaurante">
+            <Bloco p={p} id="setores" titulo="Itens da Padaria, do Sushi e do Restaurante">
                 <p className="text-sm max-w-[85ch]" style={{ color: p.MUTED }}>
                     Cole a descrição, o GTIN ou o código interno, um por linha. Eu acho de qual fornecedor cada item foi pedido, e a tela de Notas
                     mostra o aviso para o pré-lote e o recebimento até a mercadoria chegar.
@@ -249,14 +253,38 @@ export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, seto
 
 // ─── Peças ─────────────────────────────────────────────────────────────────────
 
-function Bloco({ p, titulo, extra, children }: { p: Palette; titulo: string; extra?: ReactNode; children: ReactNode }) {
+const CHAVE_BLOCOS = 'cotacao.consideracoes.recolhidos';
+
+/** Um bloco do passo 5. Recolher fica lembrado neste navegador, como os passos. */
+function Bloco({ p, id, titulo, extra, children }: { p: Palette; id: string; titulo: string; extra?: ReactNode; children: ReactNode }) {
+    const [recolhido, setRecolhido] = useState<boolean>(() => {
+        try { return !!JSON.parse(localStorage.getItem(CHAVE_BLOCOS) ?? '{}')?.[id]; } catch { return false; }
+    });
+
+    const alternar = () => {
+        const novo = !recolhido;
+        setRecolhido(novo);
+        try {
+            const todos = JSON.parse(localStorage.getItem(CHAVE_BLOCOS) ?? '{}') ?? {};
+            localStorage.setItem(CHAVE_BLOCOS, JSON.stringify({ ...todos, [id]: novo }));
+        } catch { /* aba anônima: só não lembra */ }
+    };
+
     return (
         <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold" style={{ color: p.TEXT }}>{titulo}</h3>
+                <button type="button" onClick={alternar} aria-expanded={!recolhido}
+                    className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: p.TEXT }}>
+                    <span className="inline-block w-3 text-xs" style={{ color: p.MUTED }}>{recolhido ? '▸' : '▾'}</span>
+                    {titulo}
+                </button>
                 {extra}
+                <button type="button" onClick={alternar} className="ml-auto text-xs px-2 py-0.5 rounded-md"
+                    style={{ color: p.MUTED, border: `1px solid ${p.BORDER}` }}>
+                    {recolhido ? '▾ Mostrar' : '▴ Recolher'}
+                </button>
             </div>
-            {children}
+            {!recolhido && children}
         </div>
     );
 }

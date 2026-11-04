@@ -31,12 +31,14 @@ class ConsideracoesFinaisTest extends TestCase
         parent::setUp();
         Event::fake([\App\Events\AvisosDeSetorAlterados::class]);
 
-        // Cotação de terça, 03/11: a mercadoria chega na quarta, 04/11.
+        // Lista feita na segunda, 02/11; compra na terça, 03/11 (agora); a
+        // mercadoria chega na quarta, 04/11.
         CarbonImmutable::setTestNow('2026-11-03 09:00:00');
         \Carbon\Carbon::setTestNow('2026-11-03 09:00:00');
 
         $this->compras = User::factory()->create(['role' => User::ROLE_COMPRAS]);
         $this->cotacao = Cotacao::create(['titulo' => 'CEASA terça', 'criada_por' => $this->compras->id]);
+        $this->cotacao->forceFill(['created_at' => '2026-11-02 16:00:00'])->save();
         $this->oesa = Fornecedor::create(['nome' => 'OESA COMERCIO E VAREJO']);
         Fornecedor::create(['nome' => 'DISTRIBUIDORA OESTE LTDA']);
 

@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { useTheme } from '@/Contexts/ThemeContext';
@@ -29,6 +29,23 @@ const FIXAS: Record<TipoFolha, string[]> = {
 };
 
 const PASSOS = ['passo-1', 'passo-2', 'passo-3', 'passo-4', 'passo-5'];
+
+type PropsDaPlanilha = Parameters<typeof Planilha>[0];
+const mesmosFocos = (a: FocoNaFolha[] = [], b: FocoNaFolha[] = []) =>
+    a.length === b.length && a.every((f, i) => f.l === b[i].l && f.c === b[i].c && f.nome === b[i].nome && f.cor === b[i].cor);
+
+/**
+ * A grade só redesenha quando a folha DELA muda (ou o colega anda nela).
+ *
+ * Sem isto, cada célula digitada em qualquer folha, cada "salvando…" e cada
+ * seta de um colega redesenhavam todas as grades abertas — centenas de linhas
+ * cada. As funções (onOps, onFoco…) ficam de fora da comparação de propósito:
+ * são novas a cada desenho, mas chamam as mesmas funções estáveis do
+ * useCotacaoAoVivo para a mesma folha.
+ */
+const PlanilhaLeve = memo(Planilha, (a: PropsDaPlanilha, b: PropsDaPlanilha) =>
+    a.folha === b.folha && a.p === b.p && a.podeDesfazer === b.podeDesfazer && a.realce === b.realce
+    && a.dica === b.dica && a.altura === b.altura && a.colunasFixas === b.colunasFixas && mesmosFocos(a.focos, b.focos));
 const CHAVE_RECOLHIDOS = 'cotacao.passosRecolhidos';
 
 const mensagem = (e: any, padrao: string): string =>
@@ -59,11 +76,19 @@ export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores, des
     const alternar = (id: string) => guardarRecolhidos({ ...recolhidos, [id]: !recolhidos[id] });
     const todosRecolhidos = PASSOS.every(id => recolhidos[id]);
 
-    const doTipo = (tipo: TipoFolha) => folhas.filter(f => f.tipo === tipo);
-    const listas = doTipo('lista');
-    const previa = doTipo('previa')[0] ?? null;
-    const respostas = doTipo('resposta');
-    const compras = doTipo('compra');
+    // Separadas uma vez por mudança nas folhas, e não a cada desenho: a lista
+    // de compras vai para o passo 5, que só redesenha quando ela muda.
+    const { listas, previa, respostas, compras } = useMemo(() => ({
+        listas: folhas.filter(f => f.tipo === 'lista'),
+        previa: folhas.find(f => f.tipo === 'previa') ?? null,
+        respostas: folhas.filter(f => f.tipo === 'resposta'),
+        compras: folhas.filter(f => f.tipo === 'compra'),
+    }), [folhas]);
+    // A planilha de compra que o passo 5 lê: a mesma lista enquanto nenhuma
+    // folha de compra mudar (digitar numa resposta não a refaz).
+    const comprasRef = useRef(compras);
+    if (compras.length !== comprasRef.current.length || compras.some((f, i) => f !== comprasRef.current[i])) comprasRef.current = compras;
+    const comprasEstaveis = comprasRef.current;
 
     // ── Ações no servidor ──
 
@@ -134,7 +159,7 @@ export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores, des
         vivo.focos.filter(f => f.folha === folha.id).map(f => ({ l: f.l, c: f.c, nome: f.nome, cor: corDoColega(f.id) }));
 
     const grade = (folha: Folha, extras?: Partial<Parameters<typeof Planilha>[0]>) => (
-        <Planilha
+        <PlanilhaLeve
             key={folha.id}
             folha={folha}
             p={p}
@@ -356,7 +381,7 @@ export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores, des
                 {/* ── 5. Considerações finais ── */}
                 <Passo id="passo-5" n={5} recolhido={!!recolhidos['passo-5']} onAlternar={() => alternar('passo-5')} titulo="Considerações finais" p={p}
                     explicacao="O resumo da compra de cada loja, os fornecedores de quem se comprou e os itens que vão para a Padaria, o Sushi e o Restaurante. Esses itens aparecem num aviso na tela de Notas até a mercadoria chegar.">
-                    <ConsideracoesFinais p={p} cotacaoId={cotacao.id} compras={compras} lojas={lojas} setores={setores}
+                    <ConsideracoesFinais p={p} cotacaoId={cotacao.id} compras={comprasEstaveis} lojas={lojas} setores={setores}
                         destinosInternos={destinosInternos} inicial={consideracoes} />
                 </Passo>
             </div>
@@ -390,6 +415,13 @@ export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores, des
 function Passo({ id, n, titulo, explicacao, p, recolhido, onAlternar, children }: {
     id: string; n: number; titulo: string; explicacao: string; p: Palette; recolhido: boolean; onAlternar: () => void; children: ReactNode;
 }) {
+    // O passo que abre a página recolhido não monta as grades: é o que mais
+    // pesava ao abrir a cotação — as planilhas de todos os passos inteiras na
+    // tela, mesmo escondidas. Aberto uma vez, fica montado (escondido ao
+    // recolher), para a aba, a busca e a seleção continuarem onde estavam.
+    const [aberto, setAberto] = useState(!recolhido);
+    useEffect(() => { if (!recolhido) setAberto(true); }, [recolhido]);
+
     return (
         <section id={id} className={`rounded-xl px-3 sm:px-4 scroll-mt-4 ${recolhido ? 'py-2.5' : 'py-3.5 space-y-3'}`}
             style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
@@ -407,7 +439,7 @@ function Passo({ id, n, titulo, explicacao, p, recolhido, onAlternar, children }
             </button>
             {/* Escondido, e não desmontado: ao expandir de novo, a aba escolhida,
                 a busca e a seleção da planilha continuam onde estavam. */}
-            <div id={`${id}-conteudo`} className={recolhido ? 'hidden' : 'space-y-3'}>{children}</div>
+            <div id={`${id}-conteudo`} className={recolhido ? 'hidden' : 'space-y-3'}>{aberto && children}</div>
         </section>
     );
 }
