@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\AvisosDeSetorAlterados;
 use App\Events\CotacaoAlterada;
 use App\Models\Cotacao;
 use App\Models\CotacaoFolha;
@@ -95,6 +96,8 @@ class CotacaoController extends Controller
             'folhas'  => $cotacao->folhas()->get()->map->paraTela(),
             'lojas'   => collect(Cotacao::LOJAS)->map(fn($l, $id) => ['id' => $id, 'nome' => $l['nome']])->values(),
             'setores' => collect(Cotacao::SETORES)->map(fn($nome, $id) => ['id' => $id, 'nome' => $nome])->values(),
+            'destinosInternos' => collect(\App\Models\CotacaoDestino::DESTINOS)->map(fn($nome, $id) => ['id' => $id, 'nome' => $nome])->values(),
+            'consideracoes'    => ConsideracoesFinaisController::estado($cotacao),
         ]);
     }
 
@@ -271,6 +274,12 @@ class CotacaoController extends Controller
 
         broadcast(new CotacaoAlterada($cotacao->id, $folha->id, $versao, (string) ($dados['cliente'] ?? ''), $dados['ops']));
 
+        // O fornecedor ou a quantidade de um item da planilha de compra mudou:
+        // o card de setor na tela de Notas mostra os dois.
+        if ($folha->tipo === 'compra' && self::mexeNoAviso($dados['ops']) && $cotacao->destinos()->exists()) {
+            broadcast(new AvisosDeSetorAlterados($cotacao->id));
+        }
+
         return response()->json(['versao' => $versao]);
     }
 
@@ -345,6 +354,21 @@ class CotacaoController extends Controller
     private function avisar(Request $request, CotacaoFolha $folha): void
     {
         broadcast(new CotacaoAlterada($folha->cotacao_id, $folha->id, $folha->versao, $this->cliente($request)));
+    }
+
+    private static function mexeNoAviso(array $ops): bool
+    {
+        foreach ($ops as $op) {
+            $t = $op['t'] ?? null;
+            if (in_array($t, ['del', 'ins'], true)) {
+                return true;
+            }
+            if ($t === 'cels' && collect($op['itens'] ?? [])->contains(fn($i) => in_array($i[1] ?? null, ['fornecedor', 'quantidade'], true))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function cliente(Request $request): string

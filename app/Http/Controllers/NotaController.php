@@ -193,6 +193,9 @@ class NotaController extends Controller
                         'filiais' => $f->filiais->pluck('nome')->values(),
                     ])
             ),
+            // Os cards Padaria / Sushi / Restaurante: as notas de hoje que vão
+            // para outro setor (passo 5 da cotação). Valem só para hoje.
+            'avisosSetor'     => fn() => \App\Services\AvisosDeSetor::paraNotas(),
             'dataFiltro'      => $dataFiltro,
             'resumoAlertas'   => $resumoAlertas,
             'resumoTipos'     => $resumoTipos,

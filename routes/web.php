@@ -7,6 +7,7 @@ use App\Http\Controllers\ComentarioController;
 use App\Http\Controllers\ConfiguracaoController;
 use App\Http\Controllers\MarcaFornecedorController;
 use App\Http\Controllers\ConversaController;
+use App\Http\Controllers\ConsideracoesFinaisController;
 use App\Http\Controllers\CotacaoController;
 use App\Http\Controllers\DevolucaoController;
 use App\Http\Controllers\DossieController;
@@ -224,6 +225,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // scopeBindings: a folha precisa ser DESTA cotação — sem isso, trocar o
     // número na URL editaria a folha de outra.
     Route::middleware('can:usar-cotacao')->prefix('cotacao')->name('cotacao.')->scopeBindings()->group(function () {
+        // Passo 5: o vínculo "Oesa" → fornecedor do cadastro vale para todas
+        // as cotações, por isso fica fora do /{cotacao}.
+        Route::post('/fornecedores/resolver',  [ConsideracoesFinaisController::class, 'resolver'])->name('fornecedores.resolver');
+        Route::post('/fornecedores/vincular',  [ConsideracoesFinaisController::class, 'vincular'])->name('fornecedores.vincular');
+        Route::delete('/fornecedores/vincular', [ConsideracoesFinaisController::class, 'desvincular'])->name('fornecedores.desvincular');
+        Route::get('/fornecedores/buscar',     [ConsideracoesFinaisController::class, 'buscarFornecedor'])->name('fornecedores.buscar');
+
         Route::get('/',             [CotacaoController::class, 'index'])->name('index');
         Route::post('/',            [CotacaoController::class, 'store'])->name('store');
         Route::get('/{cotacao}',    [CotacaoController::class, 'mostrar'])->name('mostrar');
@@ -243,6 +251,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/{cotacao}/folhas/{folha}',        [CotacaoController::class, 'alterar'])->name('folhas.alterar');
         Route::delete('/{cotacao}/folhas/{folha}',       [CotacaoController::class, 'removerFolha'])->name('folhas.remover');
         Route::get('/{cotacao}/folhas/{folha}/exportar', [CotacaoController::class, 'exportarFolha'])->name('folhas.exportar');
+
+        Route::get('/{cotacao}/consideracoes',               [ConsideracoesFinaisController::class, 'mostrar'])->name('consideracoes');
+        Route::post('/{cotacao}/destinos',                   [ConsideracoesFinaisController::class, 'designar'])->name('destinos.designar');
+        Route::delete('/{cotacao}/destinos/{destino}',       [ConsideracoesFinaisController::class, 'removerDestino'])->name('destinos.remover');
+        Route::patch('/{cotacao}/chegada',                   [ConsideracoesFinaisController::class, 'chegada'])->name('chegada');
     });
 
     // ── Configurações ──────────────────────────────────────────────────────────

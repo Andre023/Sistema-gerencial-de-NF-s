@@ -16,7 +16,9 @@ class Cotacao extends Model
 {
     protected $table = 'cotacoes';
 
-    protected $fillable = ['titulo', 'criada_por'];
+    protected $fillable = ['titulo', 'criada_por', 'chegada_prevista'];
+
+    protected $casts = ['chegada_prevista' => 'date'];
 
     /** As duas lojas que fazem cotação na CEASA. */
     public const LOJAS = [
@@ -34,6 +36,29 @@ class Cotacao extends Model
     public function folhas(): HasMany
     {
         return $this->hasMany(CotacaoFolha::class)->orderBy('ordem')->orderBy('id');
+    }
+
+    /**
+     * As lojas das notas que contam para cada loja da cotação: a loja e o
+     * restaurante dela (Hiperlanches) — o item do restaurante pode vir na nota
+     * lançada em qualquer uma das duas.
+     */
+    public const LOJAS_DAS_NOTAS = [
+        'gb' => [2, 3],
+        'wa' => [12, 11],
+    ];
+
+    public function destinos(): HasMany
+    {
+        return $this->hasMany(CotacaoDestino::class);
+    }
+
+    /** Quando a mercadoria deveria chegar: o dia seguinte ao da cotação, se ninguém mudou. */
+    public function chegadaPrevista(): \Carbon\CarbonImmutable
+    {
+        return $this->chegada_prevista
+            ? \Carbon\CarbonImmutable::parse($this->chegada_prevista->toDateString())
+            : \Carbon\CarbonImmutable::parse($this->created_at)->startOfDay()->addDay();
     }
 
     public function criadaPor(): BelongsTo

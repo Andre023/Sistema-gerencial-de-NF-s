@@ -7,6 +7,7 @@ import { Coluna, Folha, Linha, TipoFolha, corDoColega, mostrar } from '@/lib/cot
 import Planilha, { FocoNaFolha } from '@/Components/cotacao/Planilha';
 import { useCotacaoAoVivo } from '@/Components/cotacao/useCotacaoAoVivo';
 import Avatar from '@/Components/painel/Avatar';
+import ConsideracoesFinais, { EstadoConsideracoes } from '@/Components/cotacao/ConsideracoesFinais';
 
 interface Opcao { id: string; nome: string }
 
@@ -15,6 +16,8 @@ interface Props {
     folhas: Folha[];
     lojas: Opcao[];
     setores: Opcao[];
+    destinosInternos: Opcao[];
+    consideracoes: EstadoConsideracoes;
 }
 
 /** As colunas que o sistema cria em cada folha — essas não se apagam. */
@@ -25,13 +28,13 @@ const FIXAS: Record<TipoFolha, string[]> = {
     compra: ['produto', 'desc', 'gtin', 'contagem', 'data', 'qtd', 'forn', 'custo', 'venda', 'forn1', 'preco1', 'vs', 'forn2', 'preco2', 'cotacoes', 'fator', 'quantidade', 'preco_forn', 'fornecedor'],
 };
 
-const PASSOS = ['passo-1', 'passo-2', 'passo-3', 'passo-4'];
+const PASSOS = ['passo-1', 'passo-2', 'passo-3', 'passo-4', 'passo-5'];
 const CHAVE_RECOLHIDOS = 'cotacao.passosRecolhidos';
 
 const mensagem = (e: any, padrao: string): string =>
     e?.response?.data?.message && e.response.status !== 500 ? e.response.data.message : padrao;
 
-export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores }: Props) {
+export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores, destinosInternos, consideracoes }: Props) {
     const { auth } = usePage().props;
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
@@ -222,6 +225,7 @@ export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores }: P
                         ['passo-2', `2 · Prévia${previa ? ` (${previa.linhas.length})` : ''}`],
                         ['passo-3', `3 · Respostas (${respostas.length})`],
                         ['passo-4', `4 · Planilha de compra${compras.length ? ` (${compras.length})` : ''}`],
+                        ['passo-5', '5 · Considerações finais'],
                     ].map(([id, texto]) => (
                         <a key={id} href={`#${id}`} onClick={() => recolhidos[id] && alternar(id)}
                             className="px-2.5 py-1 rounded-full" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}`, background: p.SURFACE }}>{texto}</a>
@@ -347,6 +351,13 @@ export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores }: P
                             </>
                         )}
                     </Abas>
+                </Passo>
+
+                {/* ── 5. Considerações finais ── */}
+                <Passo id="passo-5" n={5} recolhido={!!recolhidos['passo-5']} onAlternar={() => alternar('passo-5')} titulo="Considerações finais" p={p}
+                    explicacao="O resumo da compra de cada loja, os fornecedores de quem se comprou e os itens que vão para a Padaria, o Sushi e o Restaurante. Esses itens aparecem num aviso na tela de Notas até a mercadoria chegar.">
+                    <ConsideracoesFinais p={p} cotacaoId={cotacao.id} compras={compras} lojas={lojas} setores={setores}
+                        destinosInternos={destinosInternos} inicial={consideracoes} />
                 </Passo>
             </div>
 

@@ -16,6 +16,7 @@ import ModalOcorrencias from '@/Components/painel/ModalOcorrencias';
 import QuadroDevolucoes from '@/Components/painel/QuadroDevolucoes';
 import Avatar from '@/Components/painel/Avatar';
 import SelosFornecedor from '@/Components/painel/SelosFornecedor';
+import AvisosDeSetor, { CardDeSetor } from '@/Components/painel/AvisosDeSetor';
 import { useOrdenacao, Valores } from '@/lib/ordenacao';
 
 interface Props {
@@ -32,6 +33,8 @@ interface Props {
     totalReconferir: number;
     filtros: FiltrosAtivos;
     opcoes: OpcoesSistema;
+    /** Os cards Padaria / Sushi / Restaurante (passo 5 da cotação). */
+    avisosSetor: CardDeSetor[];
 }
 
 // ─── Formulário de nota ─────────────────────────────────────────────────────────
@@ -1201,7 +1204,7 @@ type AcaoRapida = {
 
 // ─── Página ─────────────────────────────────────────────────────────────────────
 
-export default function Index({ recebimento, preLote, liberadas, canceladas, devolucoes, fornecedores, dataFiltro, resumoAlertas, resumoTipos, totalReconferir, filtros, opcoes }: Props) {
+export default function Index({ recebimento, preLote, liberadas, canceladas, devolucoes, fornecedores, dataFiltro, resumoAlertas, resumoTipos, totalReconferir, filtros, opcoes, avisosSetor }: Props) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const { can, user } = usePage().props.auth;
@@ -1342,6 +1345,23 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
      *     a fila mais VELHA das duas. Enquanto um está no ar, o evento que
      *     chega só marca que há novidade; o próximo sai quando o atual volta.
      */
+    // Os cards de setor recarregam à parte: o patch de uma linha (visão
+    // simples) não passa pelo reload da fila, e a nota que chegou pode baixar
+    // um aviso. Um segundo e meio de espera junta a rajada de eventos.
+    const avisosTimer = useRef<ReturnType<typeof setTimeout>>();
+    const recarregarAvisos = () => {
+        clearTimeout(avisosTimer.current);
+        avisosTimer.current = setTimeout(() => router.reload({ only: ['avisosSetor'], async: true } as any), 1500);
+    };
+
+    // Virou o dia com a tela aberta: o recebido de ontem sai.
+    useEffect(() => {
+        const agora = new Date();
+        const meiaNoite = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1, 0, 0, 30).getTime() - agora.getTime();
+        const t = setTimeout(() => router.reload({ only: ['avisosSetor'], async: true } as any), meiaNoite);
+        return () => clearTimeout(t);
+    }, []);
+
     const reloadTimer = useRef<ReturnType<typeof setTimeout>>();
     const reloadNoAr  = useRef(false);
     const reloadPendente = useRef(false);
@@ -1487,14 +1507,17 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
     useEffect(() => {
         window.Echo.private('notas').listen('.NotaAtualizada', (e: { nota?: Nota; removida?: number }) => {
             setEchoTick(t => t + 1); // recarrega a thread aberta de comentários
+            recarregarAvisos();      // a nota que chegou pode baixar um card de setor
             if (visaoSimplesRef.current && (e?.nota || e?.removida)) {
                 patch(e);            // atualiza só a linha
             } else {
                 reloadDebounced();   // casos estruturais/filtrados: reload leve
             }
         });
+        window.Echo.private('notas').listen('.AvisosDeSetorAlterados', () => recarregarAvisos());
         return () => {
             window.Echo.leave('notas');
+            clearTimeout(avisosTimer.current);
             clearTimeout(reloadTimer.current);
             // Corta a corrente: sem isto, o onFinish de um reload que voltasse
             // depois de a tela sair agendaria o próximo no vazio.
@@ -1916,6 +1939,11 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
                                 Hoje
                             </span>
                         )}
+
+                        {/* Padaria / Sushi / Restaurante: as notas de hoje que
+                            vão para outro setor (passo 5 da cotação). São de
+                            agora, então só aparecem no dia de hoje. */}
+                        {isHoje && <AvisosDeSetor cards={avisosSetor ?? []} p={p} />}
 
                         {/* O alfinete: fixa o cabeçalho no topo ao rolar. Só a
                             partir do tablet, que é onde o fixar vale. */}
