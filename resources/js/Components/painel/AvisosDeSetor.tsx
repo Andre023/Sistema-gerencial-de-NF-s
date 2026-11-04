@@ -47,9 +47,44 @@ function situacao(f: FornecedorDoAviso, p: Palette): { texto: string; cor: strin
     }
 }
 
-export default function AvisosDeSetor({ cards, p }: { cards: CardDeSetor[]; p: Palette }) {
+export default function AvisosDeSetor({ cards: iniciais, p }: { cards: CardDeSetor[]; p: Palette }) {
     const [aberto, setAberto] = useState<string | null>(null);
+    const [cards, setCards] = useState(iniciais);
     const caixa = useRef<HTMLDivElement>(null);
+
+    useEffect(() => setCards(iniciais), [iniciais]);
+
+    // Busca de novo só quando o servidor avisa que os cards mudaram (nota de
+    // um fornecedor com aviso, item designado) — pelo endereço leve, e não
+    // recarregando a tela de Notas. A espera aleatória espalha os pedidos das
+    // várias telas abertas, em vez de todas baterem no servidor no mesmo
+    // instante.
+    useEffect(() => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const buscar = () => {
+            clearTimeout(timer);
+            timer = setTimeout(async () => {
+                try {
+                    const { data } = await window.axios.get(route('notas.avisos-setor'));
+                    setCards(data.cards ?? []);
+                } catch { /* fica o que está na tela */ }
+            }, 300 + Math.random() * 2500);
+        };
+
+        const canal = window.Echo.private('notas');
+        canal.listen('.AvisosDeSetorAlterados', buscar);
+
+        // Virou o dia com a tela aberta: o recebido de ontem sai.
+        const agora = new Date();
+        const meiaNoite = setTimeout(buscar,
+            new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1, 0, 1).getTime() - agora.getTime());
+
+        return () => {
+            canal.stopListening('.AvisosDeSetorAlterados', buscar);
+            clearTimeout(timer);
+            clearTimeout(meiaNoite);
+        };
+    }, []);
 
     useEffect(() => {
         if (!aberto) return;

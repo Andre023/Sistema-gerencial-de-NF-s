@@ -98,7 +98,7 @@ class ConsideracoesFinaisTest extends TestCase
     {
         $r = $this->designar(['destino' => 'sushi', 'loja' => 'wa', 'texto' => "oleo\nfarinha"])->assertOk();
 
-        $this->assertSame(['farinha'], $r->json('naoAchados'));
+        $this->assertSame([['texto' => 'farinha', 'outrasLojas' => []]], $r->json('naoAchados'));
         $this->assertCount(2, $r->json('varios.0.opcoes'));
         $this->assertSame(0, CotacaoDestino::count());
 
@@ -133,6 +133,59 @@ class ConsideracoesFinaisTest extends TestCase
 
         $r = $this->actingAs($this->compras)->postJson(route('cotacao.fornecedores.resolver'), ['nomes' => ['Oesa']]);
         $this->assertSame('OESA COMERCIO E VAREJO', $r->json('cadastros.oesa.fornecedor.nome'));
+    }
+
+    public function test_gtin_colado_com_espaco_invisivel_ainda_e_achado(): void
+    {
+        $r = $this->designar(['destino' => 'padaria', 'loja' => 'wa', 'texto' => "\u{200B}7891000100103\u{00A0}\r\n 7891000 200200"])->assertOk();
+
+        $this->assertSame(2, $r->json('adicionados'));
+        $this->assertSame([], $r->json('naoAchados'));
+    }
+
+    public function test_linha_digitada_a_mao_na_planilha_de_compra_tambem_e_achada(): void
+    {
+        // Como na planilha real: o item da padaria que não veio da lista do ERP
+        // — sem código interno, sem custo, sem chave.
+        $folha = $this->cotacao->folhas()->where('meta->loja', 'wa')->first();
+        $folha->update(['linhas' => array_merge([
+            ['id' => 'manual1', 'v' => ['desc' => 'ACUCAR UNIAO DOCUCAR 1KG (PADARIA)', 'gtin' => '7891910007004', 'quantidade' => '1 caixa', 'fornecedor' => 'Oesa']],
+            ['id' => 'vazia', 'v' => []],
+        ], $folha->linhas)]);
+        AvisosDeSetor::vincular('Oesa', $this->oesa->id);
+
+        $r = $this->designar(['destino' => 'padaria', 'loja' => 'wa', 'texto' => "7891910007004\nacucar uniao docucar 1kg (padaria)"])->assertOk();
+
+        $this->assertSame(1, CotacaoDestino::count());
+        $this->assertSame('l:manual1', CotacaoDestino::first()->chave);
+        $this->assertSame([], $r->json('naoAchados'));
+
+        $card = AvisosDeSetor::paraNotas(CarbonImmutable::today())[0]['lojas'][0];
+        $this->assertSame('wa', $card['loja']);
+        $this->assertSame('ACUCAR UNIAO DOCUCAR 1KG (PADARIA)', $card['fornecedores'][0]['itens'][0]['desc']);
+    }
+
+    public function test_item_so_na_outra_loja_diz_onde_esta(): void
+    {
+        $folha = $this->cotacao->folhas()->where('meta->loja', 'wa')->first();
+        $folha->update(['linhas' => array_slice($folha->linhas, 1)]);
+
+        $r = $this->designar(['destino' => 'padaria', 'loja' => 'wa', 'texto' => '7891000100103'])->assertOk();
+
+        $this->assertSame([['texto' => '7891000100103', 'outrasLojas' => ['Gentil Bicalho']]], $r->json('naoAchados'));
+    }
+
+    public function test_nome_que_nao_e_fornecedor_sai_da_lista_e_nao_vira_aviso(): void
+    {
+        $this->prepararPadaria();
+        $this->actingAs($this->compras)->postJson(route('cotacao.fornecedores.ignorar'), ['nome' => 'oesa', 'ignorar' => true])
+            ->assertOk()->assertJsonPath('cadastros.oesa.ignorado', true);
+
+        $this->assertSame([], AvisosDeSetor::situacoes($this->cotacao));
+        $this->assertNull($this->cardDaPadaria(CarbonImmutable::today()));
+
+        $this->actingAs($this->compras)->postJson(route('cotacao.fornecedores.ignorar'), ['nome' => 'Oesa', 'ignorar' => false]);
+        $this->assertNotNull($this->cardDaPadaria(CarbonImmutable::today()));
     }
 
     public function test_vincular_a_filial_grava_a_matriz(): void
@@ -230,6 +283,67 @@ class ConsideracoesFinaisTest extends TestCase
         $oesa = $this->cardDaPadaria(CarbonImmutable::today())['lojas'][0]['fornecedores'][0];
         $this->assertNull($oesa['cadastro']);
         $this->assertSame('aguardando', $oesa['estado']);
+    }
+
+    // ── Desempenho: cache e avisos só quando interessa ────────────────────────
+
+    public function test_cards_em_cache_mudam_quando_a_nota_do_fornecedor_chega(): void
+    {
+        $this->prepararPadaria();
+        $this->assertSame('aguardando', AvisosDeSetor::paraNotas()[0]['lojas'][0]['fornecedores'][0]['estado']);
+
+        Event::fake([\App\Events\AvisosDeSetorAlterados::class]);
+        $this->nota(['origem' => 'recebimento', 'liberada_em' => now()]);
+
+        Event::assertDispatched(\App\Events\AvisosDeSetorAlterados::class);
+        $this->assertSame('recebido', AvisosDeSetor::paraNotas()[0]['lojas'][0]['fornecedores'][0]['estado']);
+    }
+
+    public function test_nota_de_outro_fornecedor_ou_so_o_visualizando_nao_avisa(): void
+    {
+        $this->prepararPadaria();
+        $nota = $this->nota();
+        AvisosDeSetor::paraNotas();
+
+        Event::fake([\App\Events\AvisosDeSetorAlterados::class]);
+        $outro = Fornecedor::create(['nome' => 'QUALQUER UM']);
+        $this->nota(['fornecedor_id' => $outro->id]);
+        Event::assertNotDispatched(\App\Events\AvisosDeSetorAlterados::class);
+        $nota->update(['observacao' => 'só um texto']);
+
+        Event::assertNotDispatched(\App\Events\AvisosDeSetorAlterados::class);
+    }
+
+    public function test_editar_item_que_nao_esta_em_card_nao_avisa(): void
+    {
+        $this->prepararPadaria();
+        $folha = $this->cotacao->folhas()->where('meta->loja', 'wa')->first();
+        Event::fake([\App\Events\AvisosDeSetorAlterados::class]);
+
+        $alterar = fn(string $linha) => $this->actingAs($this->compras)->patchJson(
+            route('cotacao.folhas.alterar', [$this->cotacao, $folha]),
+            ['ops' => [['t' => 'cels', 'itens' => [[$linha, 'fornecedor', 'Outro']]]]],
+        )->assertOk();
+
+        // A padaria é só da GB: mexer na WA não interessa a nenhum card.
+        $alterar('a');
+        Event::assertNotDispatched(\App\Events\AvisosDeSetorAlterados::class);
+
+        $folhaGb = $this->cotacao->folhas()->where('meta->loja', 'gb')->first();
+        $this->actingAs($this->compras)->patchJson(
+            route('cotacao.folhas.alterar', [$this->cotacao, $folhaGb]),
+            ['ops' => [['t' => 'cels', 'itens' => [['a', 'quantidade', 40]]]]],
+        )->assertOk();
+        Event::assertDispatched(\App\Events\AvisosDeSetorAlterados::class);
+    }
+
+    public function test_endereco_leve_dos_cards(): void
+    {
+        $this->prepararPadaria();
+
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_RECEBIMENTO]))
+            ->getJson(route('notas.avisos-setor'))
+            ->assertOk()->assertJsonPath('cards.0.destino', 'padaria');
     }
 
     public function test_tela_de_notas_recebe_os_cards(): void

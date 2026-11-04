@@ -11,7 +11,7 @@ import { Folha, Linha, lerNumero, mostrar } from '@/lib/cotacao';
 
 interface Opcao { id: string; nome: string }
 interface Cadastro { id: number; nome: string }
-interface Resolucao { fornecedor: Cadastro | null; sugestao: Cadastro | null }
+interface Resolucao { fornecedor: Cadastro | null; sugestao: Cadastro | null; ignorado?: boolean }
 
 interface Destino { id: number; destino: string; loja: string; chave: string }
 interface Situacao {
@@ -37,6 +37,16 @@ interface Props {
 export const norm = (t: unknown) => String(t ?? '').normalize('NFD').replace(/\p{Mn}+/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const comprada = (l: Linha) => String(l.v.fornecedor ?? '').trim() !== '';
+
+/**
+ * A identidade da linha — espelho de AvisosDeSetor::chaveDaLinha. A linha
+ * digitada à mão na planilha de compra não tem `k`; vale o id dela.
+ */
+const chaveDaLinha = (l: Linha): string | null => {
+    if (l.k) return l.k;
+    if (String(l.v.desc ?? '').trim() === '' && String(l.v.gtin ?? '').trim() === '') return null;
+    return `l:${l.id}`;
+};
 const num = (v: unknown) => typeof v === 'number' ? v : typeof v === 'string' ? lerNumero(v) : null;
 
 /** O preço que se pagou: o digitado em "Preço for", ou o da cotação do fornecedor escolhido. */
@@ -105,12 +115,12 @@ export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, seto
         const mapa: Record<string, { linha: Linha; setor: string }[]> = {};
         for (const f of compras) {
             const loja = f.meta.loja ?? '';
-            for (const l of f.linhas) if (l.k) (mapa[loja] ??= []).push({ linha: l, setor: f.meta.setor ?? '' });
+            for (const l of f.linhas) if (chaveDaLinha(l)) (mapa[loja] ??= []).push({ linha: l, setor: f.meta.setor ?? '' });
         }
         return mapa;
     }, [compras]);
 
-    const linhaDe = useCallback((loja: string, k: string) => porLoja[loja]?.find(x => x.linha.k === k)?.linha, [porLoja]);
+    const linhaDe = useCallback((loja: string, k: string) => porLoja[loja]?.find(x => chaveDaLinha(x.linha) === k)?.linha, [porLoja]);
 
     // ── Os nomes da coluna Fornecedor e o cadastro de cada um ──
     const nomes = useMemo(() => {
@@ -154,10 +164,22 @@ export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, seto
         } catch (e) { setErro(mensagem(e, 'Não consegui desfazer o vínculo.')); }
     };
 
+    // ".", "Chega hoje": não é fornecedor. Sai da lista e não vira aviso.
+    const ignorar = async (nome: string, sim: boolean) => {
+        setErro('');
+        try {
+            const { data } = await window.axios.post(route('cotacao.fornecedores.ignorar'), { nome, ignorar: sim, cotacao: cotacaoId });
+            setCadastros(c => ({ ...c, ...data.cadastros }));
+            recarregar();
+        } catch (e) { setErro(mensagem(e, 'Não consegui marcar o nome.')); }
+    };
+
+    const ehIgnorado = (nome: string) => !!cadastros[norm(nome)]?.ignorado;
+
     const situacao = (loja: string, fornecedor: string) =>
         estado.situacoes.find(s => s.loja === loja && norm(s.fornecedor) === norm(fornecedor));
 
-    const semVinculo = nomes.filter(n => cadastros[norm(n)] && !cadastros[norm(n)].fornecedor);
+    const semVinculo = nomes.filter(n => cadastros[norm(n)] && !cadastros[norm(n)].fornecedor && !cadastros[norm(n)].ignorado);
 
     const mudarChegada = async (chegada: string) => {
         try {
@@ -205,7 +227,7 @@ export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, seto
                     {lojas.filter(l => porLoja[l.id]?.some(x => comprada(x.linha))).map(l => (
                         <FornecedoresDaLoja key={l.id} p={p} loja={l} itens={porLoja[l.id]} setores={setores}
                             cadastros={cadastros} situacao={situacao} chegada={estado.chegada}
-                            onVincular={vincular} onDesvincular={desvincular} />
+                            onVincular={vincular} onDesvincular={desvincular} onIgnorar={ignorar} />
                     ))}
                     {!nomes.length && <p className="text-sm" style={{ color: p.MUTED }}>Nenhum item com a coluna Fornecedor preenchida ainda.</p>}
                 </div>
@@ -219,7 +241,7 @@ export default function ConsideracoesFinais({ p, cotacaoId, compras, lojas, seto
                 </p>
                 <Designar p={p} cotacaoId={cotacaoId} lojas={lojas} destinos={destinosInternos} onEstado={setEstado} onErro={setErro} />
                 <Designados p={p} cotacaoId={cotacaoId} estado={estado} lojas={lojas} destinos={destinosInternos}
-                    linhaDe={linhaDe} situacao={situacao} onEstado={setEstado} onErro={setErro} />
+                    linhaDe={linhaDe} situacao={situacao} ehIgnorado={ehIgnorado} onEstado={setEstado} onErro={setErro} />
             </Bloco>
         </div>
     );
@@ -294,10 +316,10 @@ function Resumo({ p, nome, itens, setores }: { p: Palette; nome: string; itens: 
     );
 }
 
-function FornecedoresDaLoja({ p, loja, itens, setores, cadastros, situacao, chegada, onVincular, onDesvincular }: {
+function FornecedoresDaLoja({ p, loja, itens, setores, cadastros, situacao, chegada, onVincular, onDesvincular, onIgnorar }: {
     p: Palette; loja: Opcao; itens: { linha: Linha; setor: string }[]; setores: Opcao[];
     cadastros: Record<string, Resolucao>; situacao: (loja: string, f: string) => Situacao | undefined; chegada: string;
-    onVincular: (nome: string, id: number) => void; onDesvincular: (nome: string) => void;
+    onVincular: (nome: string, id: number) => void; onDesvincular: (nome: string) => void; onIgnorar: (nome: string, sim: boolean) => void;
 }) {
     const [aberto, setAberto] = useState<string | null>(null);
 
@@ -314,14 +336,19 @@ function FornecedoresDaLoja({ p, loja, itens, setores, cadastros, situacao, cheg
         return [...mapa.values()].sort((a, b) => b.itens.length - a.itens.length || a.nome.localeCompare(b.nome));
     }, [itens]);
 
-    const total = grupos.reduce((s, g) => s + g.itens.length, 0);
+    const ignorados = grupos.filter(g => cadastros[norm(g.nome)]?.ignorado);
+    // Quem ainda pede resposta ("é este cadastro?") sobe para o topo.
+    const visiveis = grupos.filter(g => !cadastros[norm(g.nome)]?.ignorado)
+        .sort((a, b) => Number(!!cadastros[norm(a.nome)]?.fornecedor) - Number(!!cadastros[norm(b.nome)]?.fornecedor));
+
+    const total = visiveis.reduce((s, g) => s + g.itens.length, 0);
     const nomeSetor = (id: string) => setores.find(s => s.id === id)?.nome ?? id;
 
     return (
         <div className="rounded-lg overflow-hidden" style={{ border: `1px solid ${p.BORDER}` }}>
             <div className="px-3 py-2 text-sm font-semibold flex justify-between" style={{ background: p.BG, color: p.TEXT, borderBottom: `1px solid ${p.BORDER}` }}>
                 {loja.nome}
-                <span className="font-normal text-xs" style={{ color: p.MUTED }}>{grupos.length} {grupos.length === 1 ? "fornecedor" : "fornecedores"} · {total} {total === 1 ? "item" : "itens"}</span>
+                <span className="font-normal text-xs" style={{ color: p.MUTED }}>{visiveis.length} {visiveis.length === 1 ? "fornecedor" : "fornecedores"} · {total} {total === 1 ? "item" : "itens"}</span>
             </div>
             <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -335,7 +362,7 @@ function FornecedoresDaLoja({ p, loja, itens, setores, cadastros, situacao, cheg
                         </tr>
                     </thead>
                     <tbody>
-                        {grupos.map(g => {
+                        {visiveis.map(g => {
                             const s = situacao(loja.id, g.nome);
                             const k = norm(g.nome);
                             return (
@@ -346,7 +373,8 @@ function FornecedoresDaLoja({ p, loja, itens, setores, cadastros, situacao, cheg
                                             <span className="inline-block w-3" style={{ color: p.MUTED }}>{aberto === k ? '▾' : '▸'}</span> {g.nome}
                                         </td>
                                         <td className="px-3 py-1.5" onClick={e => e.stopPropagation()}>
-                                            <Vinculo p={p} nome={g.nome} resolucao={cadastros[k]} onVincular={onVincular} onDesvincular={onDesvincular} />
+                                            <Vinculo p={p} nome={g.nome} resolucao={cadastros[k]} onVincular={onVincular} onDesvincular={onDesvincular}
+                                                onIgnorar={() => onIgnorar(g.nome, true)} />
                                         </td>
                                         <td className="px-3 py-1.5 text-right tabular-nums" style={{ color: p.TEXT }}>
                                             {g.itens.length} <span className="text-xs" style={{ color: p.MUTED }}>({total ? Math.round(g.itens.length / total * 100) : 0}%)</span>
@@ -378,30 +406,43 @@ function FornecedoresDaLoja({ p, loja, itens, setores, cadastros, situacao, cheg
                     </tbody>
                 </table>
             </div>
+            {ignorados.length > 0 && (
+                <div className="px-3 py-2 text-xs flex flex-wrap items-center gap-1.5" style={{ color: p.MUTED, borderTop: `1px solid ${p.BORDER}` }}>
+                    Não são fornecedor:
+                    {ignorados.map(g => (
+                        <span key={g.nome} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded" style={{ border: `1px solid ${p.BORDER}` }}>
+                            "{g.nome}" <span className="tabular-nums">({g.itens.length})</span>
+                            <button className="underline" title="Voltar para a lista de fornecedores" onClick={() => onIgnorar(g.nome, false)}>desfazer</button>
+                        </span>
+                    ))}
+                </div>
+            )}
         </div>
     );
 }
 
 /** "Oesa é OESA COMERCIO E VAREJO?" — ou a busca no cadastro. */
-function Vinculo({ p, nome, resolucao, onVincular, onDesvincular }: {
+function Vinculo({ p, nome, resolucao, onVincular, onDesvincular, onIgnorar }: {
     p: Palette; nome: string; resolucao?: Resolucao; onVincular: (nome: string, id: number) => void; onDesvincular: (nome: string) => void;
+    onIgnorar: () => void;
 }) {
     const [buscando, setBuscando] = useState(false);
 
     if (!resolucao) return <span className="text-xs" style={{ color: p.MUTED }}>…</span>;
 
     if (resolucao.fornecedor && !buscando) {
+        // Já resolvido: só o sinal, sem o nome — a lista fica limpa. O nome do
+        // cadastro aparece ao passar o mouse; clicar troca.
         return (
-            <span className="text-xs flex items-center gap-1.5" style={{ color: p.TEXT }}>
-                <span style={{ color: p.GREEN }}>✓</span>
-                <span className="truncate max-w-[220px]" title={resolucao.fornecedor.nome}>{resolucao.fornecedor.nome}</span>
-                <button className="underline shrink-0" style={{ color: p.MUTED }} onClick={() => setBuscando(true)}>trocar</button>
-            </span>
+            <button className="text-xs px-1.5 rounded" style={{ color: p.GREEN }} onClick={() => setBuscando(true)}
+                title={`Vinculado a ${resolucao.fornecedor.nome} — clique para trocar`} aria-label={`Vinculado a ${resolucao.fornecedor.nome}`}>
+                ✓
+            </button>
         );
     }
 
     if (buscando || !resolucao.sugestao) {
-        return <BuscaFornecedor p={p} nome={nome}
+        return <BuscaFornecedor p={p} nome={nome} onIgnorar={onIgnorar}
             onEscolher={id => { setBuscando(false); onVincular(nome, id); }}
             onCancelar={buscando ? () => setBuscando(false) : undefined}
             onDesvincular={resolucao.fornecedor ? () => { setBuscando(false); onDesvincular(nome); } : undefined} />;
@@ -413,12 +454,13 @@ function Vinculo({ p, nome, resolucao, onVincular, onDesvincular }: {
             <button className="px-1.5 py-0.5 rounded font-medium" style={{ background: p.GREEN, color: '#fff' }}
                 onClick={() => onVincular(nome, resolucao.sugestao!.id)}>Sim</button>
             <button className="px-1.5 py-0.5 rounded" style={{ border: `1px solid ${p.BORDER}` }} onClick={() => setBuscando(true)}>Não, escolher outro</button>
+            <button className="px-1.5 py-0.5 rounded" style={{ color: p.MUTED }} onClick={onIgnorar} title='Anotação, como "." ou "Chega hoje" — some da lista e não vira aviso'>Não é fornecedor</button>
         </span>
     );
 }
 
-function BuscaFornecedor({ p, nome, onEscolher, onCancelar, onDesvincular }: {
-    p: Palette; nome: string; onEscolher: (id: number) => void; onCancelar?: () => void; onDesvincular?: () => void;
+function BuscaFornecedor({ p, nome, onEscolher, onCancelar, onDesvincular, onIgnorar }: {
+    p: Palette; nome: string; onEscolher: (id: number) => void; onCancelar?: () => void; onDesvincular?: () => void; onIgnorar: () => void;
 }) {
     const [q, setQ] = useState('');
     const [achados, setAchados] = useState<{ id: number; nome: string; cnpj: string | null }[]>([]);
@@ -441,6 +483,7 @@ function BuscaFornecedor({ p, nome, onEscolher, onCancelar, onDesvincular }: {
                     onKeyDown={e => e.key === 'Escape' && onCancelar?.()}
                     className="text-xs rounded-md px-2 py-1 w-52 outline-none"
                     style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.AMBER}` }} />
+                <button className="underline shrink-0" style={{ color: p.MUTED }} onClick={onIgnorar} title='Anotação, como "." ou "Chega hoje"'>não é fornecedor</button>
                 {onDesvincular && <button className="underline" style={{ color: p.RED }} onClick={onDesvincular}>desfazer vínculo</button>}
                 {onCancelar && <button className="underline" style={{ color: p.MUTED }} onClick={onCancelar}>cancelar</button>}
             </div>
@@ -471,7 +514,7 @@ function Designar({ p, cotacaoId, lojas, destinos, onEstado, onErro }: {
     const [loja, setLoja] = useState('ambas');
     const [texto, setTexto] = useState('');
     const [enviando, setEnviando] = useState(false);
-    const [retorno, setRetorno] = useState<{ adicionados: number; naoAchados: string[]; varios: Varios[] } | null>(null);
+    const [retorno, setRetorno] = useState<{ adicionados: number; naoAchados: { texto: string; outrasLojas: string[] }[]; varios: Varios[] } | null>(null);
     const campo = useRef<HTMLTextAreaElement>(null);
 
     const enviar = async (dados: { texto?: string; chaves?: string[] }) => {
@@ -517,7 +560,7 @@ function Designar({ p, cotacaoId, lojas, destinos, onEstado, onErro }: {
             </div>
             <div className="flex flex-wrap items-start gap-2">
                 <textarea ref={campo} value={texto} onChange={e => setTexto(e.target.value)} rows={4}
-                    placeholder={'ACUCAR CRISTAL 5KG\n7891000100103\n1502'}
+                    placeholder={'Um produto por linha: a descrição, o GTIN ou o código interno, como estão na planilha de compra'}
                     className="flex-1 min-w-[260px] text-sm font-mono rounded-lg px-3 py-2 outline-none"
                     style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
                 <button disabled={enviando || !texto.trim()} onClick={() => enviar({ texto })}
@@ -534,12 +577,14 @@ function Designar({ p, cotacaoId, lojas, destinos, onEstado, onErro }: {
                         </span>
                         <button className="text-xs underline" style={{ color: p.MUTED }} onClick={() => setRetorno(null)}>fechar</button>
                     </div>
-                    {retorno.naoAchados.length > 0 && (
-                        <div style={{ color: p.RED }}>
-                            Não achei na planilha de compra{loja !== 'ambas' && ` da ${lojas.find(l => l.id === loja)?.nome}`}:{' '}
-                            {retorno.naoAchados.map((t, i) => <Fragment key={i}>{i > 0 && ', '}<b>{t}</b></Fragment>)}
+                    {retorno.naoAchados.map((n, i) => (
+                        <div key={i} style={{ color: p.RED }}>
+                            <b>{n.texto}</b>:{' '}
+                            {n.outrasLojas.length
+                                ? `não está na planilha de compra da ${lojas.find(l => l.id === loja)?.nome} — só na ${n.outrasLojas.join(' e ')}.`
+                                : 'não achei na planilha de compra (procuro pela descrição, pelo GTIN e pelo código interno).'}
                         </div>
-                    )}
+                    ))}
                     {retorno.varios.map(v => (
                         <div key={v.texto} style={{ color: p.TEXT }}>
                             <span style={{ color: p.AMBER }}>"{v.texto}" bate com {v.opcoes.length} produtos. Qual é?</span>
@@ -559,9 +604,10 @@ function Designar({ p, cotacaoId, lojas, destinos, onEstado, onErro }: {
     );
 }
 
-function Designados({ p, cotacaoId, estado, lojas, destinos, linhaDe, situacao, onEstado, onErro }: {
+function Designados({ p, cotacaoId, estado, lojas, destinos, linhaDe, situacao, ehIgnorado, onEstado, onErro }: {
     p: Palette; cotacaoId: number; estado: EstadoConsideracoes; lojas: Opcao[]; destinos: Opcao[];
     linhaDe: (loja: string, k: string) => Linha | undefined; situacao: (loja: string, f: string) => Situacao | undefined;
+    ehIgnorado: (nome: string) => boolean;
     onEstado: (e: EstadoConsideracoes) => void; onErro: (m: string) => void;
 }) {
     const remover = async (id: number) => {
@@ -593,7 +639,8 @@ function Designados({ p, cotacaoId, estado, lojas, destinos, linhaDe, situacao, 
                                 const grupos = new Map<string, { nome: string; itens: { destino: Destino; linha?: Linha }[] }>();
                                 for (const x of daLoja) {
                                     const linha = linhaDe(l.id, x.chave);
-                                    const nome = linha && comprada(linha) ? String(linha.v.fornecedor).trim() : '';
+                                    const escrito = linha && comprada(linha) ? String(linha.v.fornecedor).trim() : '';
+                                    const nome = escrito && !ehIgnorado(escrito) ? escrito : '';
                                     const g = grupos.get(norm(nome)) ?? { nome, itens: [] };
                                     g.itens.push({ destino: x, linha });
                                     grupos.set(norm(nome), g);

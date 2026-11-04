@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\AvisosDeSetorAlterados;
 use App\Events\CotacaoAlterada;
 use App\Models\Cotacao;
 use App\Models\CotacaoFolha;
+use App\Services\AvisosDeSetor;
 use App\Services\ExportacaoDaCotacao;
 use App\Services\MontagemDaCotacao;
 use App\Support\LeitorDePlanilha;
@@ -274,10 +274,12 @@ class CotacaoController extends Controller
 
         broadcast(new CotacaoAlterada($cotacao->id, $folha->id, $versao, (string) ($dados['cliente'] ?? ''), $dados['ops']));
 
-        // O fornecedor ou a quantidade de um item da planilha de compra mudou:
-        // o card de setor na tela de Notas mostra os dois.
-        if ($folha->tipo === 'compra' && self::mexeNoAviso($dados['ops']) && $cotacao->destinos()->exists()) {
-            broadcast(new AvisosDeSetorAlterados($cotacao->id));
+        // O fornecedor ou a quantidade de um item DESIGNADO (Padaria, Sushi,
+        // Restaurante) mudou: o card de setor na tela de Notas mostra os dois.
+        // Item que não está em card nenhum não avisa ninguém — senão cada
+        // célula digitada na compra recarregaria todas as telas de Notas.
+        if ($folha->tipo === 'compra' && self::mexeNoAviso($folha, $dados['ops'])) {
+            AvisosDeSetor::avisar($cotacao->id);
         }
 
         return response()->json(['versao' => $versao]);
@@ -356,19 +358,36 @@ class CotacaoController extends Controller
         broadcast(new CotacaoAlterada($folha->cotacao_id, $folha->id, $folha->versao, $this->cliente($request)));
     }
 
-    private static function mexeNoAviso(array $ops): bool
+    /** $folha é a de antes da alteração: é nela que a linha apagada ainda tem chave. */
+    private static function mexeNoAviso(CotacaoFolha $folha, array $ops): bool
     {
+        $linhas = [];
         foreach ($ops as $op) {
             $t = $op['t'] ?? null;
-            if (in_array($t, ['del', 'ins'], true)) {
-                return true;
+            if ($t === 'del') {
+                array_push($linhas, ...($op['ids'] ?? []));
             }
-            if ($t === 'cels' && collect($op['itens'] ?? [])->contains(fn($i) => in_array($i[1] ?? null, ['fornecedor', 'quantidade'], true))) {
-                return true;
+            if ($t === 'cels') {
+                foreach ($op['itens'] ?? [] as $i) {
+                    if (in_array($i[1] ?? null, ['fornecedor', 'quantidade'], true)) {
+                        $linhas[] = $i[0] ?? null;
+                    }
+                }
             }
         }
 
-        return false;
+        if ($linhas === []) {
+            return false;
+        }
+
+        $chaves = collect($folha->linhas ?? [])->whereIn('id', $linhas)
+            ->map(fn($l) => AvisosDeSetor::chaveDaLinha($l))->filter()->values()->all();
+
+        return $chaves !== [] && \App\Models\CotacaoDestino::query()
+            ->where('cotacao_id', $folha->cotacao_id)
+            ->where('loja', $folha->meta['loja'] ?? '')
+            ->whereIn('chave', $chaves)
+            ->exists();
     }
 
     private function cliente(Request $request): string

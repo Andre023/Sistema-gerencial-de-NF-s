@@ -101,6 +101,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // ── Notas (a fila do dia) ──────────────────────────────────────────────────
     Route::prefix('notas')->name('notas.')->group(function () {
         Route::get('/',              [NotaController::class, 'index'])->name('index');
+        // Os cards Padaria / Sushi / Restaurante sozinhos: a tela busca aqui
+        // quando eles mudam, em vez de recarregar a tela de Notas inteira.
+        Route::get('/avisos-setor',  fn() => response()->json(['cards' => \App\Services\AvisosDeSetor::paraNotas()]))->name('avisos-setor');
         Route::post('/',             [NotaController::class, 'store'])->name('store');
         Route::patch('/{nota}',      [NotaController::class, 'update'])->name('update');
         Route::patch('/{nota}/liberada', [NotaController::class, 'editarLiberada'])->name('editar-liberada');
@@ -230,6 +233,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/fornecedores/resolver',  [ConsideracoesFinaisController::class, 'resolver'])->name('fornecedores.resolver');
         Route::post('/fornecedores/vincular',  [ConsideracoesFinaisController::class, 'vincular'])->name('fornecedores.vincular');
         Route::delete('/fornecedores/vincular', [ConsideracoesFinaisController::class, 'desvincular'])->name('fornecedores.desvincular');
+        Route::post('/fornecedores/ignorar',   [ConsideracoesFinaisController::class, 'ignorar'])->name('fornecedores.ignorar');
         Route::get('/fornecedores/buscar',     [ConsideracoesFinaisController::class, 'buscarFornecedor'])->name('fornecedores.buscar');
 
         Route::get('/',             [CotacaoController::class, 'index'])->name('index');

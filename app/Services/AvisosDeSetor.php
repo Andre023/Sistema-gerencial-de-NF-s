@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Events\AvisosDeSetorAlterados;
+use App\Models\Configuracao;
 use App\Models\Cotacao;
 use App\Models\CotacaoDestino;
 use App\Models\Fornecedor;
@@ -10,6 +12,8 @@ use App\Models\Nota;
 use App\Support\PlanilhaDaCotacao as P;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 /**
  * O aviso de setor: o item da cotação que é da Padaria, do Sushi ou do
@@ -35,6 +39,64 @@ final class AvisosDeSetor
     /** Quantos dias depois da chegada prevista o aviso atrasado ainda aparece. */
     public const DIAS_DE_ATRASO = 7;
 
+    /**
+     * Os nomes da coluna Fornecedor que não são fornecedor — ".", "Chega hoje":
+     * anotação do comprador. Saem da lista de fornecedores e não viram aviso.
+     * Valem para todas as cotações, como o vínculo.
+     */
+    private const CHAVE_IGNORADOS = 'cotacao_fornecedores_ignorados';
+
+    /**
+     * ── Desempenho ────────────────────────────────────────────────────────────
+     * Os cards ficam em cache: a tela de Notas fica aberta em muitos PCs ao
+     * mesmo tempo, e montar os cards lê as planilhas de compra inteiras. Quem
+     * muda alguma coisa que aparece neles chama avisar(), que limpa o cache e
+     * avisa as telas — e só então elas buscam de novo, pelo endereço leve
+     * notas.avisos-setor (nunca recarregando a tela de Notas inteira).
+     */
+    private const CACHE_CARDS = 'avisos_setor_cards';
+    private const CACHE_CADASTRO = 'avisos_setor_cadastro';
+
+    /** Alguma coisa dos cards mudou: limpa o cache e avisa as telas abertas. */
+    public static function avisar(?int $cotacaoId = null): void
+    {
+        Cache::forget(self::CACHE_CARDS);
+
+        try {
+            broadcast(new AvisosDeSetorAlterados($cotacaoId));
+        } catch (Throwable $e) {
+            // Sem o Reverb as telas só não atualizam sozinhas; quem chamou
+            // (lançar nota, liberar) não pode falhar por isso.
+            report($e);
+        }
+    }
+
+    /**
+     * Uma nota mudou. Só interessa aos cards se ela é de um fornecedor com
+     * aviso e de uma loja da cotação, e se mudou o que diz se a mercadoria
+     * chegou. O 🙋 de quem está olhando a nota, por exemplo, não interessa.
+     */
+    public static function notaMudou(Nota $nota, bool $criadaOuApagada = false): void
+    {
+        $lojas = array_merge(...array_values(Cotacao::LOJAS_DAS_NOTAS));
+        if (! in_array((int) $nota->loja, $lojas, true) && ! in_array((int) $nota->getOriginal('loja'), $lojas, true)) {
+            return;
+        }
+
+        // Não usar wasRecentlyCreated: ele continua verdadeiro nas edições
+        // seguintes da mesma nota no mesmo pedido.
+        $relevante = $criadaOuApagada
+            || $nota->wasChanged(['recebida_em', 'liberada_em', 'cancelada_em', 'origem', 'loja', 'fornecedor_id', 'deleted_at']);
+        if (! $relevante) {
+            return;
+        }
+
+        $comAviso = self::montarCards()['fornecedores'];
+        if (in_array((int) $nota->fornecedor_id, $comAviso, true) || in_array((int) $nota->getOriginal('fornecedor_id'), $comAviso, true)) {
+            self::avisar();
+        }
+    }
+
     // ─── A planilha de compra ──────────────────────────────────────────────────
 
     /**
@@ -50,13 +112,35 @@ final class AvisosDeSetor
             $loja = $folha->meta['loja'] ?? '';
 
             foreach ($folha->linhas ?? [] as $linha) {
-                if (isset($linha['k']) && ! isset($indice[$loja][$linha['k']])) {
-                    $indice[$loja][$linha['k']] = ['v' => $linha['v'] ?? [], 'setor' => $folha->meta['setor'] ?? ''];
+                $k = self::chaveDaLinha($linha);
+                if ($k !== null && ! isset($indice[$loja][$k])) {
+                    $indice[$loja][$k] = ['v' => $linha['v'] ?? [], 'setor' => $folha->meta['setor'] ?? ''];
                 }
             }
         }
 
         return $indice;
+    }
+
+    /**
+     * A identidade da linha na planilha de compra. A gerada tem a chave do
+     * produto (`k`); a digitada à mão pelo comprador — o item que não veio da
+     * lista do ERP, como o "ACUCAR UNIAO DOCUCAR 1KG (PADARIA)" — não tem, e
+     * vale o id da linha, que não muda quando a planilha é gerada de novo.
+     * Linha em branco não conta. Espelho de chaveDaLinha() na tela.
+     */
+    public static function chaveDaLinha(array $linha): ?string
+    {
+        if (isset($linha['k']) && $linha['k'] !== '') {
+            return $linha['k'];
+        }
+
+        $v = $linha['v'] ?? [];
+        if (trim((string) ($v['desc'] ?? '')) === '' && trim((string) ($v['gtin'] ?? '')) === '') {
+            return null;
+        }
+
+        return isset($linha['id']) ? 'l:' . $linha['id'] : null;
     }
 
     /**
@@ -68,12 +152,21 @@ final class AvisosDeSetor
      */
     public static function procurar(array $linhas, string $texto): array
     {
+        // Copiado do Excel ou do WhatsApp, o texto às vezes traz espaço que não
+        // é espaço (o "não separável", U+00A0) ou caractere invisível de largura
+        // zero grudado no número. trim() não tira nenhum dos dois, e o GTIN
+        // deixava de ser reconhecido como número.
+        $texto = preg_replace('/[\p{Cf}]+/u', '', $texto) ?? $texto;
+        $texto = preg_replace('/\p{Z}+/u', ' ', $texto) ?? $texto;
+
         $termo = P::norm($texto);
         if ($termo === '') {
             return [];
         }
 
-        $digitos = preg_match('/^\d+$/', $termo) ? ltrim($termo, '0') : null;
+        // Número com espaço, ponto ou traço no meio ("7891000 100103") também é código.
+        $soNumero = preg_replace('/[\s.\-]+/', '', $termo) ?? $termo;
+        $digitos = preg_match('/^\d+$/', $soNumero) ? ltrim($soNumero, '0') : null;
 
         $achar = function (callable $bate) use ($linhas): array {
             $achados = [];
@@ -112,9 +205,9 @@ final class AvisosDeSetor
      * igual ao do cadastro) ou, sem ele, a sugestão do nome mais parecido.
      *
      * @param  list<string>  $nomes
-     * @return array<string, array{fornecedor: ?array{id: int, nome: string}, sugestao: ?array{id: int, nome: string}}> pelo nome normalizado
+     * @return array<string, array{fornecedor: ?array{id: int, nome: string}, sugestao: ?array{id: int, nome: string}, ignorado: bool}> pelo nome normalizado
      */
-    public static function resolver(array $nomes): array
+    public static function resolver(array $nomes, bool $comSugestao = true): array
     {
         $normais = array_values(array_unique(array_filter(array_map(fn($n) => FornecedorApelido::normalizar((string) $n), $nomes))));
         if ($normais === []) {
@@ -122,25 +215,55 @@ final class AvisosDeSetor
         }
 
         $apelidos = FornecedorApelido::with('fornecedor:id,nome')->whereIn('apelido', $normais)->get()->keyBy('apelido');
+        $ignorados = array_flip(self::ignorados());
         $cadastro = null;
         $resultado = [];
 
         foreach ($normais as $nome) {
+            if (isset($ignorados[$nome])) {
+                $resultado[$nome] = ['fornecedor' => null, 'sugestao' => null, 'ignorado' => true];
+                continue;
+            }
+
             $vinculado = $apelidos[$nome]->fornecedor ?? null;
 
             if ($vinculado === null) {
                 $cadastro ??= self::cadastro();
-                $igual = $cadastro->first(fn($f) => $f['norm'] === $nome);
+                $igual = $cadastro['porNome'][$nome] ?? null;
                 $vinculado = $igual ? (object) ['id' => $igual['id'], 'nome' => $igual['nome']] : null;
             }
 
             $resultado[$nome] = [
                 'fornecedor' => $vinculado ? ['id' => $vinculado->id, 'nome' => $vinculado->nome] : null,
-                'sugestao'   => $vinculado ? null : self::sugestao($nome, $cadastro ??= self::cadastro()),
+                // A sugestão compara o nome com o cadastro inteiro (~2.800):
+                // só para a tela da cotação, que pergunta "é este?".
+                'sugestao'   => $vinculado || ! $comSugestao ? null : self::sugestao($nome, ($cadastro ??= self::cadastro())['lista']),
+                'ignorado'   => false,
             ];
         }
 
         return $resultado;
+    }
+
+    /** @return list<string> os nomes normalizados */
+    public static function ignorados(): array
+    {
+        $lista = json_decode((string) Configuracao::obter(self::CHAVE_IGNORADOS), true);
+
+        return is_array($lista) ? array_values(array_filter($lista, 'is_string')) : [];
+    }
+
+    /** Marca (ou desmarca) um nome da coluna Fornecedor como "não é fornecedor". */
+    public static function ignorar(string $nome, bool $ignorar = true): void
+    {
+        $nome = FornecedorApelido::normalizar($nome);
+        $lista = array_values(array_diff(self::ignorados(), [$nome]));
+
+        if ($ignorar && $nome !== '') {
+            $lista[] = $nome;
+        }
+
+        Configuracao::definir(self::CHAVE_IGNORADOS, json_encode($lista, JSON_UNESCAPED_UNICODE));
     }
 
     /** "Oesa" → o fornecedor 123. A filial vira a matriz, que é para onde vão as notas. */
@@ -154,15 +277,24 @@ final class AvisosDeSetor
         );
     }
 
-    /** Matrizes e filiais, com o nome normalizado. A filial aponta para a matriz. */
-    private static function cadastro(): Collection
+    /**
+     * Matrizes e filiais, com o nome normalizado. A filial aponta para a
+     * matriz. Em cache por 10 minutos: são ~2.800 linhas, e fornecedor novo
+     * esperar alguns minutos para virar sugestão não atrapalha ninguém.
+     *
+     * @return array{lista: Collection, porNome: array<string, array>}
+     */
+    private static function cadastro(): array
     {
-        return Fornecedor::query()->with('matriz:id,nome')->get(['id', 'nome', 'matriz_id'])
+        $lista = collect(Cache::remember(self::CACHE_CADASTRO, 600, fn() => Fornecedor::query()
+            ->with('matriz:id,nome')->get(['id', 'nome', 'matriz_id'])
             ->map(fn(Fornecedor $f) => [
                 'id'   => $f->matriz?->id ?? $f->id,
                 'nome' => $f->matriz?->nome ?? $f->nome,
                 'norm' => P::norm($f->nome),
-            ]);
+            ])->all()));
+
+        return ['lista' => $lista, 'porNome' => $lista->keyBy('norm')->all()];
     }
 
     /**
@@ -208,24 +340,42 @@ final class AvisosDeSetor
         $hoje ??= CarbonImmutable::today();
         $linhas ??= self::linhasDaCompra($cotacao);
 
+        $ignorados = array_flip(self::ignorados());
         $pares = [];
         foreach ($linhas as $loja => $daLoja) {
             foreach ($daLoja as $item) {
                 $nome = trim((string) ($item['v']['fornecedor'] ?? ''));
-                if ($nome !== '') {
+                if ($nome !== '' && ! isset($ignorados[FornecedorApelido::normalizar($nome)])) {
                     $pares[$loja . '|' . FornecedorApelido::normalizar($nome)] ??= ['loja' => $loja, 'nome' => $nome];
                 }
             }
         }
 
-        $cadastros = self::resolver(array_column($pares, 'nome'));
+        $cadastros = self::resolver(array_column($pares, 'nome'), comSugestao: false);
         $chegada = $cotacao->chegadaPrevista();
 
-        return array_values(array_map(function ($par) use ($cadastros, $cotacao, $chegada, $hoje) {
-            $cadastro = $cadastros[FornecedorApelido::normalizar($par['nome'])]['fornecedor'] ?? null;
+        foreach ($pares as $i => $par) {
+            $pares[$i]['cadastro'] = $cadastros[FornecedorApelido::normalizar($par['nome'])]['fornecedor'] ?? null;
+        }
 
-            return ['loja' => $par['loja'], 'fornecedor' => $par['nome'], 'cadastro' => $cadastro]
-                + self::entrega($cotacao, $par['loja'], $cadastro['id'] ?? null, $chegada, $hoje);
+        // As notas de todos os fornecedores de uma vez — uma consulta, e não
+        // duas por fornecedor.
+        $ids = array_values(array_unique(array_filter(array_map(fn($p) => $p['cadastro']['id'] ?? null, $pares))));
+        $filiais = $ids ? Fornecedor::whereIn('matriz_id', $ids)->pluck('matriz_id', 'id')->all() : [];
+        $notas = $ids ? Nota::query()
+            ->whereIn('fornecedor_id', array_merge($ids, array_keys($filiais)))
+            ->whereIn('loja', array_merge(...array_values(Cotacao::LOJAS_DAS_NOTAS)))
+            ->whereNull('cancelada_em')
+            ->where('created_at', '>=', $chegada->subDay()->startOfDay())
+            ->get(['id', 'fornecedor_id', 'loja', 'numero_nota', 'origem', 'liberada_em', 'recebida_em', 'created_at'])
+            ->groupBy(fn(Nota $n) => $filiais[$n->fornecedor_id] ?? $n->fornecedor_id) : collect();
+
+        return array_values(array_map(function ($par) use ($notas, $chegada, $hoje) {
+            $daLoja = collect($notas->get($par['cadastro']['id'] ?? 0, []))
+                ->filter(fn(Nota $n) => in_array((int) $n->loja, Cotacao::LOJAS_DAS_NOTAS[$par['loja']] ?? [], true));
+
+            return ['loja' => $par['loja'], 'fornecedor' => $par['nome'], 'cadastro' => $par['cadastro']]
+                + self::entrega($daLoja, $chegada, $hoje);
         }, $pares));
     }
 
@@ -233,21 +383,8 @@ final class AvisosDeSetor
      * @return array{estado: string, recebido_em: ?string, notas: list<string>}
      *   estado: recebido | nota_chegou | aguardando | atrasado
      */
-    private static function entrega(Cotacao $cotacao, string $loja, ?int $fornecedorId, CarbonImmutable $chegada, CarbonImmutable $hoje): array
+    private static function entrega(Collection $notas, CarbonImmutable $chegada, CarbonImmutable $hoje): array
     {
-        $notas = collect();
-
-        if ($fornecedorId !== null) {
-            $ids = Fornecedor::where('matriz_id', $fornecedorId)->pluck('id')->push($fornecedorId);
-
-            $notas = Nota::query()
-                ->whereIn('fornecedor_id', $ids)
-                ->whereIn('loja', Cotacao::LOJAS_DAS_NOTAS[$loja] ?? [])
-                ->whereNull('cancelada_em')
-                ->where('created_at', '>=', $chegada->subDay()->startOfDay())
-                ->get(['id', 'numero_nota', 'origem', 'liberada_em', 'recebida_em', 'created_at']);
-        }
-
         $recebido = $notas
             ->map(fn(Nota $n) => $n->recebida_em ?? ($n->origem === 'recebimento' ? $n->liberada_em : null))
             ->filter()
@@ -277,8 +414,33 @@ final class AvisosDeSetor
      */
     public static function paraNotas(?CarbonImmutable $hoje = null): array
     {
-        $hoje ??= CarbonImmutable::today();
+        return $hoje === null ? self::montarCards()['cards'] : self::calcular($hoje)['cards'];
+    }
 
+    /**
+     * Os cards de hoje, em cache. Dez minutos no máximo, mesmo sem ninguém
+     * avisar: é o que garante que o recebido de ontem sai depois da meia-noite.
+     *
+     * @return array{cards: list<array>, fornecedores: list<int>}
+     */
+    private static function montarCards(): array
+    {
+        $hoje = CarbonImmutable::today();
+        $guardado = Cache::get(self::CACHE_CARDS);
+
+        if (is_array($guardado) && ($guardado['dia'] ?? null) === $hoje->toDateString()) {
+            return $guardado;
+        }
+
+        $calculado = ['dia' => $hoje->toDateString()] + self::calcular($hoje);
+        Cache::put(self::CACHE_CARDS, $calculado, 600);
+
+        return $calculado;
+    }
+
+    /** @return array{cards: list<array>, fornecedores: list<int>} */
+    private static function calcular(CarbonImmutable $hoje): array
+    {
         $cotacoes = Cotacao::query()
             ->whereHas('destinos')
             ->where('created_at', '>=', $hoje->subDays(30))
@@ -287,6 +449,7 @@ final class AvisosDeSetor
             ->filter(fn(Cotacao $c) => $c->chegadaPrevista()->addDays(self::DIAS_DE_ATRASO)->gte($hoje));
 
         $grupos = [];
+        $comAviso = [];
 
         foreach ($cotacoes as $cotacao) {
             $linhas = self::linhasDaCompra($cotacao);
@@ -306,6 +469,10 @@ final class AvisosDeSetor
                 $situacao = $situacoes[$destino->loja . '|' . FornecedorApelido::normalizar($fornecedor)] ?? null;
                 if ($situacao === null || ! self::aindaVale($situacao, $chegada, $hoje)) {
                     continue;
+                }
+
+                if (isset($situacao['cadastro']['id'])) {
+                    $comAviso[$situacao['cadastro']['id']] = true;
                 }
 
                 $chave = $destino->destino . '|' . $destino->loja . '|' . $cotacao->id . '|' . FornecedorApelido::normalizar($fornecedor);
@@ -351,7 +518,7 @@ final class AvisosDeSetor
             }
         }
 
-        return $cards;
+        return ['cards' => $cards, 'fornecedores' => array_map('intval', array_keys($comAviso))];
     }
 
     /** Recebido: até as 23:59 do dia. Sem nota: até uma semana depois da chegada prevista. */

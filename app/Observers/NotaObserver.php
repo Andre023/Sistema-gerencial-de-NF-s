@@ -4,6 +4,7 @@ namespace App\Observers;
 
 use App\Models\Nota;
 use App\Models\Ocorrencia;
+use App\Services\AvisosDeSetor;
 use App\Services\Ocorrencias;
 
 /**
@@ -25,10 +26,14 @@ class NotaObserver
     {
         Ocorrencias::limparIntencao(); // criar não consome intenção de update
         Ocorrencias::registrar($nota->id, Ocorrencia::NOTA_LANCADA);
+        AvisosDeSetor::notaMudou($nota, criadaOuApagada: true);
     }
 
     public function updated(Nota $nota): void
     {
+        // Antes do registro: os dois `return` abaixo não podem pular o card de setor.
+        AvisosDeSetor::notaMudou($nota);
+
         $intencao = Ocorrencias::consumirIntencao();
         $campos   = Ocorrencias::diff($nota->getChanges(), $nota->getOriginal());
 
@@ -58,5 +63,6 @@ class NotaObserver
     {
         Ocorrencias::limparIntencao();
         Ocorrencias::registrar($nota->id, Ocorrencia::NOTA_EXCLUIDA);
+        AvisosDeSetor::notaMudou($nota, criadaOuApagada: true);
     }
 }

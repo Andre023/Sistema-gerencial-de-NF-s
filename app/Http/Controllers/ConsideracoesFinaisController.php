@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\AvisosDeSetorAlterados;
 use App\Models\Cotacao;
 use App\Models\CotacaoDestino;
 use App\Models\Fornecedor;
@@ -91,13 +90,13 @@ class ConsideracoesFinaisController extends Controller
                 continue;
             }
 
-            $achados = array_filter(
-                AvisosDeSetor::procurar($linhas, $texto),
-                fn($a) => array_intersect($a['lojas'], $lojas) !== [],
-            );
+            $todos = AvisosDeSetor::procurar($linhas, $texto);
+            $achados = array_filter($todos, fn($a) => array_intersect($a['lojas'], $lojas) !== []);
 
             if ($achados === []) {
-                $naoAchados[] = $texto;
+                // Achado só na outra loja: diz onde, em vez de "não achei".
+                $outras = array_values(array_unique(array_merge(...array_values(array_map(fn($a) => $a['lojas'], $todos)))));
+                $naoAchados[] = ['texto' => $texto, 'outrasLojas' => array_map(fn($l) => Cotacao::LOJAS[$l]['nome'] ?? $l, $outras)];
             } elseif (count($achados) === 1) {
                 $gravar(array_key_first($achados));
             } else {
@@ -107,7 +106,7 @@ class ConsideracoesFinaisController extends Controller
 
         if ($adicionados) {
             $cotacao->touch();
-            broadcast(new AvisosDeSetorAlterados($cotacao->id));
+            AvisosDeSetor::avisar($cotacao->id);
         }
 
         return response()->json(self::estado($cotacao) + [
@@ -120,7 +119,7 @@ class ConsideracoesFinaisController extends Controller
     public function removerDestino(Cotacao $cotacao, CotacaoDestino $destino): JsonResponse
     {
         $destino->delete();
-        broadcast(new AvisosDeSetorAlterados($cotacao->id));
+        AvisosDeSetor::avisar($cotacao->id);
 
         return response()->json(self::estado($cotacao));
     }
@@ -130,7 +129,7 @@ class ConsideracoesFinaisController extends Controller
         $dados = $request->validate(['chegada' => ['nullable', 'date_format:Y-m-d']]);
 
         $cotacao->update(['chegada_prevista' => $dados['chegada'] ?? null]);
-        broadcast(new AvisosDeSetorAlterados($cotacao->id));
+        AvisosDeSetor::avisar($cotacao->id);
 
         return response()->json(self::estado($cotacao));
     }
@@ -154,7 +153,22 @@ class ConsideracoesFinaisController extends Controller
         ]);
 
         AvisosDeSetor::vincular($dados['nome'], $dados['fornecedor_id']);
-        broadcast(new AvisosDeSetorAlterados($dados['cotacao'] ?? null));
+        AvisosDeSetor::avisar($dados['cotacao'] ?? null);
+
+        return response()->json(['cadastros' => (object) AvisosDeSetor::resolver([$dados['nome']])]);
+    }
+
+    /** ".", "Chega hoje": não é fornecedor — sai da lista e não vira aviso. */
+    public function ignorar(Request $request): JsonResponse
+    {
+        $dados = $request->validate([
+            'nome'    => ['required', 'string', 'max:191'],
+            'ignorar' => ['required', 'boolean'],
+            'cotacao' => ['nullable', 'integer'],
+        ]);
+
+        AvisosDeSetor::ignorar($dados['nome'], $dados['ignorar']);
+        AvisosDeSetor::avisar($dados['cotacao'] ?? null);
 
         return response()->json(['cadastros' => (object) AvisosDeSetor::resolver([$dados['nome']])]);
     }
@@ -164,7 +178,7 @@ class ConsideracoesFinaisController extends Controller
         $dados = $request->validate(['nome' => ['required', 'string', 'max:191'], 'cotacao' => ['nullable', 'integer']]);
 
         FornecedorApelido::where('apelido', FornecedorApelido::normalizar($dados['nome']))->delete();
-        broadcast(new AvisosDeSetorAlterados($dados['cotacao'] ?? null));
+        AvisosDeSetor::avisar($dados['cotacao'] ?? null);
 
         return response()->json(['cadastros' => (object) AvisosDeSetor::resolver([$dados['nome']])]);
     }
