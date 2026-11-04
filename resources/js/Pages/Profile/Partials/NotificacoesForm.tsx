@@ -79,6 +79,66 @@ export default function NotificacoesForm({ className = '' }: { className?: strin
                     Você deixa de receber avisos novos. Os que já chegaram continuam no sino.
                 </p>
             )}
+
+            {ativas && <QuaisAvisos desligadosIniciais={auth.user.notificacoes_desligadas ?? []} />}
         </section>
+    );
+}
+
+/**
+ * Cada aviso do sino, com o que ele quer dizer. A ordem é a do caminho da
+ * nota: lançada, divergência, correção, liberação.
+ */
+const AVISOS: { tipo: string; titulo: string; texto: string }[] = [
+    { tipo: 'lancada',     titulo: 'Nota recém lançada',        texto: 'O caminhão chegou e a nota precisa da análise do pré-lote.' },
+    { tipo: 'divergencia', titulo: 'Divergência para corrigir', texto: 'Abriram um card que você corrige no ERP (cadastro, custo, quantidade…).' },
+    { tipo: 'reaberto',    titulo: 'Card reaberto',             texto: 'A correção não resolveu e o card voltou para você.' },
+    { tipo: 'corrigido',   titulo: 'Corrigido — reconferir',    texto: 'Compras corrigiu o card que você abriu e a nota espera a reconferência.' },
+    { tipo: 'doca',        titulo: 'Resolver na doca',          texto: 'Recusa ou devolução: quem está com a mercadoria precisa decidir.' },
+    { tipo: 'regra',       titulo: 'Card para o pré-lote',      texto: 'Compras abriu um card que o pré-lote resolve direto (regra, Bluesoft…).' },
+    { tipo: 'liberada',    titulo: 'Nota liberada',             texto: 'A nota que você lançou foi liberada pelo pré-lote.' },
+];
+
+/** As caixas de marcar: o que estiver desmarcado não chega mais no sino. */
+function QuaisAvisos({ desligadosIniciais }: { desligadosIniciais: string[] }) {
+    const [desligados, setDesligados] = useState<string[]>(desligadosIniciais);
+    const [salvo, setSalvo] = useState(false);
+
+    const alternar = (tipo: string) => {
+        const antes = desligados;
+        const novo = desligados.includes(tipo) ? desligados.filter(t => t !== tipo) : [...desligados, tipo];
+
+        setDesligados(novo); // otimista: a caixa responde na hora
+        router.patch(route('profile.notificacoes'), { notificacoes_desligadas: novo }, {
+            preserveScroll: true,
+            onSuccess: () => { setSalvo(true); setTimeout(() => setSalvo(false), 2000); },
+            onError: () => setDesligados(antes),
+        });
+    };
+
+    return (
+        <div className="mt-6">
+            <div className="flex items-center gap-3">
+                <h3 className="text-sm font-medium text-gray-900">Quais avisos você quer receber</h3>
+                {salvo && <span className="text-xs text-gray-500">Salvo.</span>}
+            </div>
+            <p className="mt-1 text-xs text-gray-600">
+                Cada um chega só para quem ele cobra — desmarcar aqui é para quando o aviso chega e você não precisa dele.
+            </p>
+            <ul className="mt-3 space-y-2">
+                {AVISOS.map(a => (
+                    <li key={a.tipo}>
+                        <label className="flex items-start gap-3 cursor-pointer">
+                            <input type="checkbox" className="mt-0.5 rounded border-gray-300 text-blue-600"
+                                checked={!desligados.includes(a.tipo)} onChange={() => alternar(a.tipo)} />
+                            <span>
+                                <span className="block text-sm text-gray-800">{a.titulo}</span>
+                                <span className="block text-xs text-gray-500">{a.texto}</span>
+                            </span>
+                        </label>
+                    </li>
+                ))}
+            </ul>
+        </div>
     );
 }

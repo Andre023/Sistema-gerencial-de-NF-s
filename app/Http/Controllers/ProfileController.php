@@ -46,9 +46,17 @@ class ProfileController extends Controller
      */
     public function notificacoes(Request $request): RedirectResponse
     {
+        // Os dois campos são opcionais: a tela manda o interruptor geral OU a
+        // lista do que a pessoa não quer receber, um de cada vez.
         $dados = $request->validate([
-            'notificacoes_ativas' => ['required', 'boolean'],
+            'notificacoes_ativas'       => ['sometimes', 'boolean'],
+            'notificacoes_desligadas'   => ['sometimes', 'array'],
+            'notificacoes_desligadas.*' => [\Illuminate\Validation\Rule::in(\App\Models\Notificacao::TIPOS)],
         ]);
+
+        if (isset($dados['notificacoes_desligadas'])) {
+            $dados['notificacoes_desligadas'] = array_values(array_unique($dados['notificacoes_desligadas']));
+        }
 
         $request->user()->update($dados);
 

@@ -52,7 +52,7 @@ class NotaController extends Controller
         if ($status !== Nota::STATUS_RECONFERIR) {
             $status = null;
         }
-        if (! in_array($tipo, Card::TIPOS, true)) {
+        if (! in_array($tipo, Card::tipos(), true)) {
             $tipo = null;
         }
 
@@ -99,7 +99,7 @@ class NotaController extends Controller
         $totalReconferir = $fila->where('status', Nota::STATUS_RECONFERIR)->count();
 
         // Quantas notas da fila têm cada tipo de divergência em aberto
-        $resumoTipos = collect(Card::TIPOS)
+        $resumoTipos = collect(Card::tipos())
             ->mapWithKeys(fn($t) => [$t => $fila->filter(fn($n) => $this->temCardAtivo($n, $t))->count()])
             ->all();
 
@@ -115,7 +115,15 @@ class NotaController extends Controller
 
         // A separação que a antiga tela de Cadastros fazia, agora em seções:
         // recebimento (caminhão na porta, prioridade) × pré-lote (antecipadas)
-        $recebimento = $fila->where('origem', 'recebimento')->values();
+        //
+        // Caminhão na porta: quem CHEGOU primeiro fica em cima. A nota que
+        // estava no pré-lote e o caminhão trouxe agora conta da hora em que
+        // chegou (origem_alterada_em), e não da hora em que foi lançada no
+        // pré-lote — senão a nota antecipada de três dias atrás furava a fila
+        // de quem está esperando na doca desde cedo.
+        $recebimento = $fila->where('origem', 'recebimento')
+            ->sortBy(fn($n) => ($n['origem_alterada_em'] ?? $n['created_at'])?->getTimestamp())
+            ->values();
         // Fornecedor prioritário (marcado na aba Prioridades) sobe ao topo do
         // pré-lote; dentro de cada grupo mantém a ordem por data (sort estável).
         $preLote     = $fila->where('origem', 'pre_lote')
@@ -210,8 +218,8 @@ class NotaController extends Controller
             'opcoes' => [
                 'lojas'        => Nota::LOJAS,
                 'origens'      => Nota::ORIGENS,
-                'tipos'        => Card::TIPOS,
-                'tiposCompras' => Card::TIPOS_COMPRAS,
+                'tipos'        => Card::tipos(),
+                'tiposCompras' => Card::tiposCompras(),
                 // Quem pode ABRIR o quê sai daqui, não de uma lista repetida na
                 // tela: Recusa e Devolução chegaram a existir no controller e
                 // continuar invisíveis no formulário porque eram duas listas.

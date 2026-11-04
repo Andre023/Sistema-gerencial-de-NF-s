@@ -68,6 +68,12 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
             ],
             /*
+             * Os tipos de card, com nome, cor e quem abre/resolve — vêm de
+             * Configurações › Tipos de card. A tela inteira (fila, sino,
+             * Dossiê) lê o nome e a cor daqui. Em cache: não custa consulta.
+             */
+            'tiposCard' => $user ? fn() => \App\Models\TipoCard::paraTelaTodos() : [],
+            /*
              * O sino: estado inicial da lista. Depois disso quem mantém ao vivo
              * é o evento NotificacoesAtualizadas no canal privado do usuário.
              *

@@ -95,6 +95,50 @@ export const CARD_COR_LIGHT: Record<string, { bg: string; text: string; border: 
     devolucao: { bg: '#e0e7ff', text: '#4338ca', border: '#a5b4fc' },
 };
 
+/**
+ * As cores de um tipo a partir da cor que o admin escolheu (#rrggbb): o fundo
+ * claro e a borda no tema claro, o fundo translúcido e o texto aberto no
+ * escuro — a mesma receita das cores feitas à mão acima.
+ */
+function coresDe(hex: string): { dark: { bg: string; text: string; border: string }; light: { bg: string; text: string; border: string } } {
+    const n = parseInt(hex.slice(1), 16);
+    const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const mistura = (alvo: number, t: number) => [r, g, b].map(c => Math.round(c + (alvo - c) * t));
+    const css = ([x, y, z]: number[]) => `rgb(${x},${y},${z})`;
+
+    return {
+        dark: { bg: `rgba(${r},${g},${b},0.16)`, text: css(mistura(255, 0.35)), border: `rgba(${r},${g},${b},0.4)` },
+        light: { bg: css(mistura(255, 0.82)), text: css(mistura(0, 0.45)), border: css(mistura(255, 0.35)) },
+    };
+}
+
+const CINZA = '#64748b';
+const COR_ORIGINAL_DARK = { ...CARD_COR_DARK };
+const COR_ORIGINAL_LIGHT = { ...CARD_COR_LIGHT };
+
+/**
+ * Põe nos mapas acima o nome e a cor que vêm de Configurações › Tipos de card.
+ *
+ * Os mapas continuam sendo a fonte da tela inteira (fila, sino, Dossiê,
+ * badges) — esta função só os atualiza no lugar, a cada página. O tipo do
+ * sistema sem cor escolhida fica com a cor feita à mão; o tipo novo sem cor
+ * fica cinza.
+ */
+export function sincronizarTiposCard(tipos: { slug: string; nome: string; cor: string | null }[] | undefined): void {
+    for (const t of tipos ?? []) {
+        TIPO_CARD_LABEL[t.slug] = t.nome;
+        const cor = t.cor ?? (COR_ORIGINAL_DARK[t.slug] ? null : CINZA);
+        if (cor) {
+            const { dark, light } = coresDe(cor);
+            CARD_COR_DARK[t.slug] = dark;
+            CARD_COR_LIGHT[t.slug] = light;
+        } else {
+            CARD_COR_DARK[t.slug] = COR_ORIGINAL_DARK[t.slug];
+            CARD_COR_LIGHT[t.slug] = COR_ORIGINAL_LIGHT[t.slug];
+        }
+    }
+}
+
 export const STATUS_NOTA_LABEL: Record<string, string> = {
     pendente: 'Aguardando análise',
     com_divergencia: 'Com divergência',

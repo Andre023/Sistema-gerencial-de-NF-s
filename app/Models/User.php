@@ -57,6 +57,7 @@ class User extends Authenticatable
         'role',
         'acumula_recebimento',
         'notificacoes_ativas',
+        'notificacoes_desligadas',
         // Avatar: o tipo ('emoji'|'monograma') e o valor (emoji com tom, ou cor).
         'avatar_tipo',
         'avatar_valor',
@@ -100,6 +101,7 @@ class User extends Authenticatable
             'email_verified_at'   => 'datetime',
             'password'            => 'hashed',
             'notificacoes_ativas' => 'boolean',
+            'notificacoes_desligadas' => 'array',
             'acumula_recebimento' => 'boolean',
         ];
     }

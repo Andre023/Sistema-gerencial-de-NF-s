@@ -23,7 +23,7 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  * Gate, e digitar o endereço de uma seção proibida dá 403.
  */
 
-type Secao = 'usuarios' | 'campanha' | 'fornecedores' | 'novidades' | 'matriz-filial' | MarcaSlug;
+type Secao = 'usuarios' | 'tipos-card' | 'campanha' | 'fornecedores' | 'novidades' | 'matriz-filial' | MarcaSlug;
 
 interface ItemSecao {
     id: Secao;
@@ -45,6 +45,9 @@ const ICONE_MATRIZ_FILIAL = 'M13 10V3L4 14h7v7l9-11h-7z';
 // Etiqueta: o selo que a nota do fornecedor marcado carrega.
 const ICONE_MARCA = 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z';
 
+// Cartões empilhados: os tipos de card das notas.
+const ICONE_TIPOS_CARD = 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10';
+
 // Função, e não constante: `route()` (Ziggy) só existe depois de a página carregar.
 const secoesDoSistema = (): ItemSecao[] => [
     {
@@ -53,6 +56,14 @@ const secoesDoSistema = (): ItemSecao[] => [
         descricao: 'Contas e papéis',
         href: route('usuarios.index'),
         icone: ICONE_USUARIOS,
+        visivel: can => can.gerenciarConfiguracoes,
+    },
+    {
+        id: 'tipos-card',
+        titulo: 'Tipos de card',
+        descricao: 'Cria e configura as divergências das notas',
+        href: route('configuracoes.tipos-card'),
+        icone: ICONE_TIPOS_CARD,
         visivel: can => can.gerenciarConfiguracoes,
     },
     {

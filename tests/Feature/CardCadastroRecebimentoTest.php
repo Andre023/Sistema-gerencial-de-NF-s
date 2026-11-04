@@ -199,14 +199,18 @@ class CardCadastroRecebimentoTest extends TestCase
         }
     }
 
-    public function test_a_lista_de_qualquer_papel_nao_ganhou_o_cadastro(): void
+    public function test_visitante_nao_abre_cadastro(): void
     {
         /*
-         * 'cadastro' é regido por User::podeAbrirCardDeCadastro(), não pela
-         * lista geral. Se entrasse aqui, o visitante e qualquer papel futuro
-         * ganhariam o card sem passar pela permissão.
+         * Quem abre cada tipo hoje vem da configuração (Configurações › Tipos
+         * de card), e o Cadastro nasce aberto para os três papéis operacionais.
+         * O que não pode é vazar para quem não opera: o visitante segue fora.
          */
-        $this->assertNotContains('cadastro', Card::abertosPorQualquerPapel());
+        $this->assertContains('cadastro', Card::abertosPeloRecebimento());
+
+        $this->actingAs($this->visitante)
+            ->post(route('notas.cards.store', $this->nota()), ['tipo' => 'cadastro'])
+            ->assertForbidden();
     }
 
     public function test_a_tela_recebe_a_lista_do_recebimento(): void

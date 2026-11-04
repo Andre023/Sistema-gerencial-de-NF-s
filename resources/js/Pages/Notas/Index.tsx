@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, usePage } from '@inertiajs/react';
 import { format, parseISO, addDays, subDays } from 'date-fns';
-import { Devolucao, Nota, Card, Fornecedor, FiltrosAtivos, OpcoesSistema, Nivel, ResumoAlertas, ResumoTipos, Permissoes, TipoCard, OrigemNota } from '@/types';
+import { Devolucao, Nota, Card, Fornecedor, FiltrosAtivos, OpcoesSistema, Nivel, ResumoAlertas, ResumoTipos, Permissoes, TipoCard, OrigemNota, ConfigTipoCard } from '@/types';
 import { useTheme } from '@/Contexts/ThemeContext';
 import { DARK, LIGHT, Palette, lojaNome, hoje, nivelCor, NIVEL_LABEL, idadeTexto, TIPO_CARD_LABEL, STATUS_NOTA_LABEL, CARD_COR_DARK, CARD_COR_LIGHT, ORIGEM_LABEL } from '@/lib/tema';
 import Icone from '@/Components/painel/Icone';
@@ -209,21 +209,26 @@ function ModalCards({ nota, onFechar, can, tiposCompras, tiposQualquerPapel, tip
     executar: (a: AcaoRapida, cb?: { onSuccess?: () => void; onError?: (m: string) => void; onFinish?: () => void }) => void;
     isDark: boolean; p: Palette;
 }) {
-    // Compras só corrige os tipos dela (regra é do pré-lote); admin corrige tudo
-    const meuPapel = usePage().props.auth.user.role;
+    const pagina = usePage().props as { auth: { user: { role: string } }; tiposCard?: ConfigTipoCard[] };
+    const meuPapel = pagina.auth.user.role;
     const ehCompras = meuPapel === 'compras';
-    // Cards "de todo mundo" (Importar NF): recebimento e compras marcam via
-    // "Corrigido"; o pré-lote usa "Resolver" (já tem o botão dele).
-    const DE_TODOS: TipoCard[] = ['importar_nf'];
-    // Recusa e Devolução: qualquer papel ABRE, mas fecha só quem está com a
-    // mercadoria. Compras não aparece aqui de propósito — marcar "resolvido"
-    // sem ver a doca seria afirmar que a carga saiu. (Card::TIPOS_DOCA)
-    const DE_DOCA: TipoCard[] = ['recusa', 'devolucao'];
+    const ehAdmin = meuPapel === 'admin';
+    // Quem abre e quem resolve cada tipo vem de Configurações › Tipos de card.
+    const config = (tipo: string) => pagina.tiposCard?.find(t => t.slug === tipo);
+
+    /*
+     * "Corrigido ✓": quem a configuração do tipo diz que resolve. O pré-lote
+     * fica de fora porque já tem o "Resolver", que fecha qualquer card; o
+     * admin vê nos de compras, como antes. Sem a configuração (tela velha),
+     * vale a regra de antes: compras nos tipos dela.
+     */
     const podeCorrigirEste = (c: Card) => {
-        if (DE_TODOS.includes(c.tipo)) return !can.gerirCards && (meuPapel === 'recebimento' || meuPapel === 'compras');
-        if (DE_DOCA.includes(c.tipo)) return !can.gerirCards && meuPapel === 'recebimento';
-        return can.corrigirCard && (!ehCompras || tiposCompras.includes(c.tipo));
+        const t = config(c.tipo);
+        if (!t) return can.corrigirCard && (!ehCompras || tiposCompras.includes(c.tipo));
+        if (ehAdmin) return t.caminho === 'compras';
+        return !can.gerirCards && t.resolvem.includes(meuPapel);
     };
+    const ehPedidoDeReconferir = (tipo: string) => config(tipo)?.caminho === 'reconferir';
 
     const [tipoNovo, setTipoNovo] = useState<TipoCard | ''>('');
     const [detalheNovo, setDetalheNovo] = useState('');
@@ -240,15 +245,15 @@ function ModalCards({ nota, onFechar, can, tiposCompras, tiposQualquerPapel, tip
     const ativos = nota.cards.filter(c => c.status !== 'resolvido');
     const podeLiberar = !liberada && ativos.length === 0;
 
-    // Quais tipos este usuário pode ABRIR: pré-lote (e compras em CEASA) abrem
-    // qualquer um; recebimento/compras (fora de CEASA) só os de todo mundo e,
-    // cada um, o seu — ver `meusTipos` abaixo.
+    // Quais tipos este usuário pode ABRIR. Com a configuração (Configurações ›
+    // Tipos de card): quem o tipo diz, mais o admin e, em CEASA, compras.
+    // Sem ela (tela aberta antes do deploy), a regra de antes, logo abaixo.
     // A lista de "qualquer papel abre" vem do backend (Card::abertosPorQualquerPapel).
     // Repetida aqui, ela já ficou para trás uma vez: Recusa e Devolução passaram
     // a ser aceitas pelo controller e seguiram fora do formulário de recebimento
     // e compras, que é o mesmo que não existirem para eles.
     const abreQualquer = can.gerirCards || (nota.ceasa > 0 && ehCompras);
-    const deQualquerPapel = tiposQualquerPapel.length ? tiposQualquerPapel : [...DE_TODOS, ...DE_DOCA];
+    const deQualquerPapel = tiposQualquerPapel.length ? tiposQualquerPapel : ['importar_nf', 'recusa', 'devolucao'];
 
     /*
      * O recebimento enxerga um a mais: o card de Cadastro. Compras, dois:
@@ -271,11 +276,14 @@ function ModalCards({ nota, onFechar, can, tiposCompras, tiposQualquerPapel, tip
             ? tiposRecebimento
             : deQualquerPapel;
 
-    const tiposParaAbrir: TipoCard[] = abreQualquer
-        ? opcoesTipos(nota)
-        : ['recebimento', 'pre_lote', 'compras'].includes(meuPapel)
-            ? opcoesTipos(nota).filter(t => meusTipos.includes(t))
-            : [];
+    const tiposParaAbrir: TipoCard[] = pagina.tiposCard?.length
+        ? opcoesTipos(nota, pagina.tiposCard).filter(t =>
+            ehAdmin || (nota.ceasa > 0 && ehCompras) || !!config(t)?.abrem.includes(meuPapel))
+        : abreQualquer
+            ? opcoesTipos(nota)
+            : ['recebimento', 'pre_lote', 'compras'].includes(meuPapel)
+                ? opcoesTipos(nota).filter(t => meusTipos.includes(t))
+                : [];
 
     /**
      * Dispara a ação e devolve o controle do "ocupado" ao modal.
@@ -387,7 +395,7 @@ function ModalCards({ nota, onFechar, can, tiposCompras, tiposQualquerPapel, tip
                                     )}
                                     {c.status === 'aberto' && can.gerirCards && btn('Resolver', p.GREEN, () => resolver(c))}
                                     {c.status === 'aberto' && can.gerirCards && btn('Excluir', p.RED, () => excluirCard(c))}
-                                    {c.status === 'resolvido' && can.gerirCards && btn('Reabrir', p.RED, () => reabrir(c))}
+                                    {c.status === 'resolvido' && can.gerirCards && !ehPedidoDeReconferir(c.tipo) && btn('Reabrir', p.RED, () => reabrir(c))}
                                 </div>
                             </div>
 
@@ -437,7 +445,7 @@ function ModalCards({ nota, onFechar, can, tiposCompras, tiposQualquerPapel, tip
                         <button type="submit" disabled={!tipoNovo || ocupado}
                             className="w-full sm:w-auto px-3 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-40"
                             style={{ background: p.ACCENT }}>
-                            Abrir card
+                            {tipoNovo && ehPedidoDeReconferir(tipoNovo) ? 'Enviar para reconferir' : 'Abrir card'}
                         </button>
                     </form>
                 )}
@@ -664,8 +672,18 @@ function BotaoGrupo({ aberto, onAlternar, rotulo, total, travado, p }: {
     );
 }
 
-function opcoesTipos(nota: Nota): TipoCard[] {
+function opcoesTipos(nota: Nota, config?: ConfigTipoCard[]): TipoCard[] {
     const ativos = nota.cards.filter(c => c.status !== 'resolvido').map(c => c.tipo);
+
+    // Os tipos de Configurações › Tipos de card, na ordem de lá: só os ativos,
+    // e os "só de CEASA" (como o Reconferir) só em nota de CEASA.
+    if (config?.length) {
+        return config
+            .filter(t => t.ativo && (!t.so_ceasa || nota.ceasa > 0))
+            .map(t => t.slug)
+            .filter(t => !ativos.includes(t));
+    }
+
     const base: TipoCard[] = ['cadastro', 'regra', 'bluesoft', 'custo', 'quantidade', 'sem_pedido', 'item_n_pedido', 'importar_nf', 'recusa', 'devolucao'];
     // "Reconferir" só existe em nota de CEASA (pedido de nova conferência)
     if (nota.ceasa > 0) base.push('reconferir');
@@ -1410,7 +1428,10 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
             (nota.recebida_em ?? '').slice(0, 10) === hoje()
         );
         const sem = (l: Nota[]) => l.filter(n => n.id !== nota.id);
-        const asc = (l: Nota[]) => [...l].sort((a, b) => a.created_at.localeCompare(b.created_at));
+        // Caminhão na porta: pela hora em que chegou à doca — a nota que veio do
+        // pré-lote conta da troca de fila (origem_alterada_em), não do lançamento.
+        const chegou = (n: Nota) => n.origem_alterada_em ?? n.created_at;
+        const asc = (l: Nota[]) => [...l].sort((a, b) => chegou(a).localeCompare(chegou(b)));
         // Pré-lote: fornecedor prioritário no topo; dentro do grupo, por data.
         const prio = (n: Nota) => (n.fornecedor.prioridade ? 0 : 1);
         const ascPrio = (l: Nota[]) => [...l].sort((a, b) => prio(a) - prio(b) || a.created_at.localeCompare(b.created_at));

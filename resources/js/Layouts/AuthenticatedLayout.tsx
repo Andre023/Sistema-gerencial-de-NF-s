@@ -10,8 +10,9 @@ import AtalhosDaFila from '@/Components/painel/AtalhosDaFila';
 import Avatar from '@/Components/painel/Avatar';
 import { Link, usePage, router } from '@inertiajs/react';
 import { PropsWithChildren, ReactNode, useState, useEffect, useRef, useCallback } from 'react';
-import { User, Permissoes } from '@/types';
+import { User, Permissoes, ConfigTipoCard } from '@/types';
 import { useTheme } from '@/Contexts/ThemeContext';
+import { sincronizarTiposCard } from '@/lib/tema';
 
 interface FlashMessage {
     sucesso?: string;
@@ -51,7 +52,10 @@ export default function AuthenticatedLayout({
     header,
     children,
 }: PropsWithChildren<{ header?: ReactNode }>) {
-    const { auth, flash } = usePage().props as { auth: { user: User; can: Permissoes }; flash?: FlashMessage };
+    const { auth, flash, tiposCard } = usePage().props as { auth: { user: User; can: Permissoes }; flash?: FlashMessage; tiposCard?: ConfigTipoCard[] };
+    // Nome e cor de cada tipo de card, de Configurações › Tipos de card. Antes
+    // de desenhar qualquer coisa: a página inteira lê os mapas do tema.
+    sincronizarTiposCard(tiposCard);
     const user = auth.user;
     const can = auth.can;
     const { isDark, toggleTheme } = useTheme();

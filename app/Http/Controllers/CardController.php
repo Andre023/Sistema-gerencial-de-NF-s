@@ -6,6 +6,7 @@ use App\Events\NotaAtualizada;
 use App\Http\Controllers\Concerns\RespondeAcaoDeNota;
 use App\Models\Card;
 use App\Models\Nota;
+use App\Models\TipoCard;
 use App\Services\Notificador;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -46,18 +47,18 @@ class CardController extends Controller
         // Quem FECHA cada um é outra história, e mora em
         // Card::podeSerCorrigidoPor() — o cadastro continua sendo de compras,
         // e a regra continua sendo resolvida pelo pré-lote.
+        //
+        // Hoje "quem abre" vem da configuração de cada tipo (Configurações ›
+        // Tipos de card). Fica fixo só o que é do fluxo: o admin abre tudo e,
+        // em nota de CEASA, compras também.
         $user = $request->user();
-        $tipo = $request->input('tipo');
+        $config = TipoCard::porSlug((string) $request->input('tipo'));
 
-        $deTodos    = in_array($tipo, Card::abertosPorQualquerPapel(), true);
-        $deCadastro = in_array($tipo, Card::TIPOS_RECEBIMENTO, true);
-        $deRegra    = in_array($tipo, Card::TIPOS_COMPRAS_ABRE, true);
-
-        $podeAbrir = $user->podeGerirCards()
+        $podeAbrir = $user->isAdmin()
             || ($nota->ceasa && $user->podeCorrigirCard())
-            || ($deTodos && ($user->podeLancarNota() || $user->podeCorrigirCard()))
-            || ($deCadastro && $user->podeAbrirCardDeCadastro())
-            || ($deRegra && $user->podeAbrirCardDeRegra());
+            // Tipo que não existe: deixa passar para a validação dizer que não existe.
+            || $config === null
+            || $config->abertoPor($user);
 
         abort_unless($podeAbrir, 403);
 
@@ -66,13 +67,42 @@ class CardController extends Controller
         }
 
         $dados = $request->validate([
-            'tipo'    => ['required', Rule::in(Card::TIPOS)],
+            'tipo'    => ['required', Rule::in(TipoCard::slugsAtivos())],
             'detalhe' => 'nullable|string|max:500',
         ]);
 
-        // "Reconferir" é pedido de nova conferência do CEASA — não existe fora dele
-        if (in_array($dados['tipo'], Card::TIPOS_SO_CEASA, true) && ! $nota->ceasa) {
-            return $this->acaoRecusada($request, ['tipo' => 'O card de reconferência é exclusivo de notas de CEASA.']);
+        $config = TipoCard::porSlug($dados['tipo']);
+
+        // "Reconferir" é pedido de nova conferência do CEASA — não existe fora
+        // dele. Vale também para o tipo que o admin marcou como só de CEASA.
+        if ($config->so_ceasa && ! $nota->ceasa) {
+            return $this->acaoRecusada($request, ['tipo' => $config->ehReconferir()
+                ? 'O pedido de reconferência é exclusivo de notas de CEASA.'
+                : 'O card de ' . $config->nome . ' é exclusivo de notas de CEASA.']);
+        }
+
+        /*
+         * Pedir reconferência é pôr a nota no MESMO estado de quando compras
+         * corrige uma pendência: "Reconferir". Antes era um card à parte, que
+         * ficava aberto como divergência até alguém resolvê-lo — dois
+         * "reconferir" diferentes na mesma tela. Agora o card nasce resolvido
+         * (fica no histórico de quem pediu e quando) e a nota cai no status
+         * Reconferir, que o pré-lote fecha ao liberar.
+         */
+        if ($config->ehReconferir()) {
+            $nota->cards()->create([
+                'tipo'          => $dados['tipo'],
+                'detalhe'       => $dados['detalhe'] ?? null,
+                'status'        => Card::STATUS_RESOLVIDO,
+                'aberto_por'    => $user->id,
+                'resolvido_por' => $user->id,
+                'resolvido_em'  => now(),
+            ]);
+
+            $nota->limparVisualizacao();
+            event(new NotaAtualizada($nota));
+
+            return $this->acaoConcluida($request, $nota, 'Nota enviada para reconferir.');
         }
 
         // Um card ativo por tipo: se cadastro já está aberto, não abre outro igual
@@ -82,7 +112,7 @@ class CardController extends Controller
             ->exists();
 
         if ($jaExiste) {
-            return $this->acaoRecusada($request, ['tipo' => 'Já existe um card de ' . $dados['tipo'] . ' em aberto nesta nota.']);
+            return $this->acaoRecusada($request, ['tipo' => 'Já existe um card de ' . mb_strtolower($config->nome) . ' em aberto nesta nota.']);
         }
 
         $nota->cards()->create([

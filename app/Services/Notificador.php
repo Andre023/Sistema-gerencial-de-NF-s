@@ -6,6 +6,7 @@ use App\Events\NotificacoesAtualizadas;
 use App\Models\Card;
 use App\Models\Nota;
 use App\Models\Notificacao;
+use App\Models\TipoCard;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
@@ -205,7 +206,7 @@ class Notificador
         // ensina o comprador a ignorar o sino.
         $tipos = $nota->cards
             ->filter(fn($c) => $c->status === Card::STATUS_ABERTO)
-            ->filter(fn($c) => in_array($c->tipo, Card::TIPOS_COMPRAS, true))
+            ->filter(fn($c) => in_array($c->tipo, Card::tiposCompras(), true) && TipoCard::porSlug($c->tipo)?->avisa)
             ->pluck('tipo');
 
         if ($tipos->isEmpty()) {
@@ -220,7 +221,8 @@ class Notificador
             return;
         }
 
-        $compras = User::where('role', User::ROLE_COMPRAS)->get();
+        // Quem corrige estes tipos — compras, no padrão de fábrica.
+        $compras = User::whereIn('role', Card::papeisQueResolvem($tipos))->get();
 
         self::entregar($compras, $nota, $tipo, $tipos, $autor);
     }
@@ -246,9 +248,8 @@ class Notificador
             $nota,
             $autor,
             $semNovoAviso,
-            cards: Card::TIPOS_AVISAM_DOCA,
+            cards: Card::tiposAvisamDoca(),
             aviso: Notificacao::TIPO_DOCA,
-            papeis: [User::ROLE_PRE_LOTE, User::ROLE_RECEBIMENTO],
         );
     }
 
@@ -268,9 +269,8 @@ class Notificador
             $nota,
             $autor,
             $semNovoAviso,
-            cards: Card::TIPOS_AVISAM_PRE_LOTE,
+            cards: Card::tiposAvisamPreLote(),
             aviso: Notificacao::TIPO_REGRA,
-            papeis: [User::ROLE_PRE_LOTE],
         );
     }
 
@@ -282,9 +282,11 @@ class Notificador
      * diferentes — copiar o bloco uma terceira vez era garantir que a próxima
      * correção fosse feita num e esquecida no outro.
      *
+     * Quem é avisado são os papéis que RESOLVEM os cards abertos, como diz a
+     * configuração de cada tipo.
+     *
      * @param array<int,string> $cards  tipos de card que alimentam este aviso
      * @param string            $aviso  Notificacao::TIPO_* que recebe
-     * @param array<int,string> $papeis quem é avisado
      */
     private static function sincronizarPendencia(
         Nota $nota,
@@ -292,7 +294,6 @@ class Notificador
         bool $semNovoAviso,
         array $cards,
         string $aviso,
-        array $papeis,
     ): void {
         $nota->load('cards');
 
@@ -313,7 +314,7 @@ class Notificador
             return;
         }
 
-        $destinatarios = User::whereIn('role', $papeis)->get();
+        $destinatarios = User::whereIn('role', Card::papeisQueResolvem($tipos))->get();
 
         self::entregar($destinatarios, $nota, $aviso, $tipos, $autor);
     }
@@ -376,6 +377,11 @@ class Notificador
             }
 
             if (! $destinatario->notificacoes_ativas) {
+                continue;
+            }
+
+            // A pessoa desmarcou este aviso no perfil
+            if (in_array($tipo, $destinatario->notificacoes_desligadas ?? [], true)) {
                 continue;
             }
 

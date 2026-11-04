@@ -46,7 +46,55 @@ class Card extends Model
 
     public static function rotulo(string $tipo): string
     {
-        return self::ROTULOS[$tipo] ?? ucfirst(str_replace('_', ' ', $tipo));
+        return TipoCard::porSlug($tipo)?->nome ?? self::ROTULOS[$tipo] ?? ucfirst(str_replace('_', ' ', $tipo));
+    }
+
+    // ─── Os tipos, da configuração (Configurações › Tipos de card) ─────────────
+    //
+    // As constantes abaixo (TIPOS, TIPOS_COMPRAS…) são o padrão de fábrica: a
+    // migration create_tipos_card semeou a tabela com elas. O sistema lê as
+    // funções — é por elas que o tipo que o admin cria ou muda passa a valer.
+
+    /** @return list<string> todos os tipos, inclusive os desativados (as notas antigas os citam) */
+    public static function tipos(): array
+    {
+        return TipoCard::slugs();
+    }
+
+    /** @return list<string> os que compras corrige no ERP (o sino cobra compras) */
+    public static function tiposCompras(): array
+    {
+        return TipoCard::onde(fn(TipoCard $t) => $t->caminho === TipoCard::CAMINHO_COMPRAS);
+    }
+
+    /** @return list<string> os de quem tem a mercadoria na mão: avisam pré-lote e recebimento */
+    public static function tiposAvisamDoca(): array
+    {
+        return TipoCard::onde(fn(TipoCard $t) => $t->caminho === TipoCard::CAMINHO_DIRETO && $t->avisa
+            && in_array(User::ROLE_RECEBIMENTO, $t->resolvem ?? [], true));
+    }
+
+    /** @return list<string> os que o pré-lote resolve direto (como a Regra): avisam quem resolve */
+    public static function tiposAvisamPreLote(): array
+    {
+        return TipoCard::onde(fn(TipoCard $t) => $t->caminho === TipoCard::CAMINHO_DIRETO && $t->avisa
+            && ! in_array(User::ROLE_RECEBIMENTO, $t->resolvem ?? [], true));
+    }
+
+    /**
+     * Os papéis que resolvem estes tipos — quem o sino cobra.
+     *
+     * @param  iterable<string>  $tipos
+     * @return list<string>
+     */
+    public static function papeisQueResolvem(iterable $tipos): array
+    {
+        $papeis = [];
+        foreach ($tipos as $tipo) {
+            array_push($papeis, ...(TipoCard::porSlug($tipo)?->resolvem ?? []));
+        }
+
+        return array_values(array_unique($papeis));
     }
 
     /**
@@ -101,7 +149,7 @@ class Card extends Model
      */
     public static function abertosPorQualquerPapel(): array
     {
-        return [...self::TIPOS_TODOS, ...self::TIPOS_DOCA];
+        return TipoCard::onde(fn(TipoCard $t) => $t->ativo && array_diff(TipoCard::PAPEIS, $t->abrem ?? []) === []);
     }
 
     /**
@@ -128,7 +176,7 @@ class Card extends Model
      */
     public static function abertosPeloRecebimento(): array
     {
-        return [...self::abertosPorQualquerPapel(), ...self::TIPOS_RECEBIMENTO];
+        return TipoCard::onde(fn(TipoCard $t) => $t->ativo && in_array(User::ROLE_RECEBIMENTO, $t->abrem ?? [], true));
     }
 
     /**
@@ -158,7 +206,7 @@ class Card extends Model
      */
     public static function abertosPorCompras(): array
     {
-        return [...self::abertosPeloRecebimento(), ...self::TIPOS_COMPRAS_ABRE];
+        return TipoCard::onde(fn(TipoCard $t) => $t->ativo && in_array(User::ROLE_COMPRAS, $t->abrem ?? [], true));
     }
 
     /**
@@ -254,19 +302,9 @@ class Card extends Model
             return true;
         }
 
-        // "Importar NF": recebimento, pré-lote e compras marcam como feito.
-        if (in_array($this->tipo, self::TIPOS_TODOS, true)) {
-            return $user->podeLancarNota()   // recebimento + pré-lote
-                || $user->podeGerirCards()   // pré-lote
-                || $user->podeCorrigirCard(); // compras
-        }
-
-        // Recusa/devolução: fecha quem está com a mercadoria. podeLancarNota()
-        // é exatamente recebimento + pré-lote — compras não entra.
-        if (in_array($this->tipo, self::TIPOS_DOCA, true)) {
-            return $user->podeLancarNota();
-        }
-
-        return $user->podeCorrigirCard() && in_array($this->tipo, self::TIPOS_COMPRAS, true);
+        // Quem marca "Corrigido ✓" / feito é quem a configuração do tipo diz
+        // (Configurações › Tipos de card): compras nos que ela arruma no ERP,
+        // recebimento e pré-lote na recusa e na devolução, todos no Importar NF.
+        return (bool) TipoCard::porSlug($this->tipo)?->resolvidoPor($user);
     }
 }

@@ -17,6 +17,8 @@ export interface User {
     email: string;
     role: Papel;
     notificacoes_ativas?: boolean;
+    /** Os avisos do sino que a pessoa desmarcou no perfil. */
+    notificacoes_desligadas?: string[] | null;
     email_verified_at?: string;
     avatar?: Avatar;
 }
@@ -106,7 +108,26 @@ export interface Fornecedor {
     filiais?: string[];
 }
 
-export type TipoCard = 'cadastro' | 'regra' | 'bluesoft' | 'custo' | 'quantidade' | 'sem_pedido' | 'item_n_pedido' | 'importar_nf' | 'reconferir' | 'recusa' | 'devolucao';
+/**
+ * O slug do tipo de card. Era uma lista fechada; hoje o admin cria tipos em
+ * Configurações › Tipos de card, então é qualquer slug que venha do servidor.
+ */
+export type TipoCard = string;
+
+/** Um tipo de card como o servidor manda (TipoCard::paraTela). */
+export interface ConfigTipoCard {
+    slug: string;
+    nome: string;
+    cor: string | null;
+    ativo: boolean;
+    /** compras: compras corrige e a nota vai para Reconferir · direto: quem resolve marca como feito */
+    caminho: 'compras' | 'direto' | 'reconferir';
+    abrem: string[];
+    resolvem: string[];
+    avisa: boolean;
+    so_ceasa: boolean;
+    sistema: boolean;
+}
 export type StatusCard = 'aberto' | 'resolvido';
 
 export interface Card {
@@ -348,6 +369,7 @@ export interface PendenteChat {
 
 export type PageProps<T extends Record<string, unknown> = Record<string, unknown>> = T & {
     auth: { user: User; can: Permissoes };
+    tiposCard?: ConfigTipoCard[];
     flash?: { sucesso?: string; erro?: string };
     notificacoes?: EstadoSino | null;
     /** Quem está com mensagem por ler, do mais recente para o mais antigo */

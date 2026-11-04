@@ -311,6 +311,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/fornecedores/{fornecedor}', [ConfiguracaoController::class, 'excluirFornecedor'])->name('fornecedores.excluir');
         Route::delete('/fornecedores-campanha/{campanhaFornecedor}', [ConfiguracaoController::class, 'excluirFornecedorCampanha'])->name('fornecedores.campanha.excluir');
 
+        // Tipos de card: o admin cria, configura e desativa
+        Route::get('/tipos-card',            [\App\Http\Controllers\TipoCardController::class, 'index'])->name('tipos-card');
+        Route::post('/tipos-card',           [\App\Http\Controllers\TipoCardController::class, 'store'])->name('tipos-card.store');
+        Route::post('/tipos-card/ordem',     [\App\Http\Controllers\TipoCardController::class, 'ordenar'])->name('tipos-card.ordenar');
+        Route::patch('/tipos-card/{tipo}',   [\App\Http\Controllers\TipoCardController::class, 'update'])->name('tipos-card.update');
+        Route::delete('/tipos-card/{tipo}',  [\App\Http\Controllers\TipoCardController::class, 'destroy'])->name('tipos-card.destroy');
+
         // Novidades: o admin escreve, o Hipermon conta no chat para todo mundo
         Route::get('/novidades',  [NovidadeController::class, 'index'])->name('novidades');
         Route::post('/novidades', [NovidadeController::class, 'publicar'])->name('novidades.publicar');

@@ -102,7 +102,7 @@ class DossieController extends Controller
             ->selectRaw('cards.tipo, COUNT(*) as total')
             ->groupBy('cards.tipo')->pluck('total', 'cards.tipo');
 
-        $divergencias = collect(Card::TIPOS)->map(function ($tipo) use ($doFornecedor, $daRede, $total, $totalRede) {
+        $divergencias = collect(Card::tipos())->map(function ($tipo) use ($doFornecedor, $daRede, $total, $totalRede) {
             $qtd = (int) ($doFornecedor[$tipo] ?? 0);
             // Taxa por 100 notas — só assim dá para comparar quem tem volumes diferentes
             $taxa     = $total > 0 ? round(($qtd / $total) * 100, 1) : 0;
