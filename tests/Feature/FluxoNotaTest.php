@@ -537,14 +537,17 @@ class FluxoNotaTest extends TestCase
         $this->assertSame(['removida' => 42], $payload);
     }
 
-    // ── Estatísticas continuam só de admin ────────────────────────────────────
+    // ── Estatísticas e dossiê: admin e compras ────────────────────────────────
 
-    public function test_estatisticas_somente_admin(): void
+    public function test_estatisticas_e_dossie_so_admin_e_compras(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
 
-        $this->actingAs($this->preLote)->get(route('estatisticas.index'))->assertForbidden();
-        $this->actingAs($this->recebimento)->get(route('estatisticas.index'))->assertForbidden();
-        $this->assertTrue($admin->podeVerEstatisticas());
+        foreach (['estatisticas.index', 'dossie.index'] as $rota) {
+            $this->actingAs($this->preLote)->get(route($rota))->assertForbidden();
+            $this->actingAs($this->recebimento)->get(route($rota))->assertForbidden();
+            $this->actingAs($this->compras)->get(route($rota))->assertOk();
+            $this->actingAs($admin)->get(route($rota))->assertOk();
+        }
     }
 }

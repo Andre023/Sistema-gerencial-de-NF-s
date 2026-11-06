@@ -313,20 +313,20 @@ class User extends Authenticatable
         return $this->isAdmin();
     }
 
-    /** Ver Estatísticas — só admin */
+    /** Ver Estatísticas — admin e compras */
     public function podeVerEstatisticas(): bool
     {
-        return $this->isAdmin();
+        return $this->ehUmDe(self::ROLE_COMPRAS);
     }
 
     /**
-     * Ver o dossiê do fornecedor — hoje só admin, como Estatísticas.
-     * Fica separado de propósito: liberar para compras/pré-lote (que negociam
-     * com o fornecedor) é trocar esta linha, sem mexer em mais nada.
+     * Ver o dossiê do fornecedor — admin e compras (quem negocia com o
+     * fornecedor). Fica separado de Estatísticas de propósito: liberar para
+     * outro papel é trocar esta linha, sem mexer em mais nada.
      */
     public function podeVerDossie(): bool
     {
-        return $this->isAdmin();
+        return $this->ehUmDe(self::ROLE_COMPRAS);
     }
 
     /** Gerenciar usuários — só admin */

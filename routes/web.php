@@ -166,7 +166,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/{filial}/matriz',      [FornecedorVinculoController::class, 'desvincular'])->name('desvincular');
     });
 
-    // ── Estatísticas (só admin) ────────────────────────────────────────────────
+    // ── Estatísticas (admin e compras)───────────────────────────────────────────
     Route::get('/estatisticas', [EstatisticaController::class, 'index'])
         ->middleware('can:ver-estatisticas')
         ->name('estatisticas.index');
