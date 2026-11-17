@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, usePage } from '@inertiajs/react';
 import { format, parseISO, addDays, subDays } from 'date-fns';
@@ -18,6 +18,7 @@ import Avatar from '@/Components/painel/Avatar';
 import SelosFornecedor from '@/Components/painel/SelosFornecedor';
 import AvisosDeSetor, { CardDeSetor } from '@/Components/painel/AvisosDeSetor';
 import { useOrdenacao, Valores } from '@/lib/ordenacao';
+import { idadeNaData, listaDaNota, passaNosChips, temCardAtivo } from '@/lib/filaNotas';
 
 interface Props {
     recebimento: Nota[];
@@ -28,9 +29,6 @@ interface Props {
     /** Chega só quando o formulário pede (Inertia::optional no controller). */
     fornecedores?: Fornecedor[];
     dataFiltro: string;
-    resumoAlertas: ResumoAlertas;
-    resumoTipos: ResumoTipos;
-    totalReconferir: number;
     filtros: FiltrosAtivos;
     opcoes: OpcoesSistema;
     /** Os cards Padaria / Sushi / Restaurante (passo 5 da cotação). */
@@ -1162,8 +1160,8 @@ function LinhaFila({ nota, onCards, onComentar, onAnexos, onDevolucao, onEditar,
  * jeito — sem isso os avisos de sucesso e erro parariam de aparecer.
  */
 const PROPS_DA_FILA = [
+    // Os contadores dos chips não entram: a tela os deriva das próprias listas.
     'recebimento', 'preLote', 'liberadas', 'canceladas',
-    'resumoAlertas', 'resumoTipos', 'totalReconferir',
 ] as const;
 
 /**
@@ -1222,7 +1220,7 @@ type AcaoRapida = {
 
 // ─── Página ─────────────────────────────────────────────────────────────────────
 
-export default function Index({ recebimento, preLote, liberadas, canceladas, devolucoes, fornecedores, dataFiltro, resumoAlertas, resumoTipos, totalReconferir, filtros, opcoes, avisosSetor }: Props) {
+export default function Index({ recebimento, preLote, liberadas, canceladas, devolucoes, fornecedores, dataFiltro, filtros, opcoes, avisosSetor }: Props) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const { can, user } = usePage().props.auth;
@@ -1334,16 +1332,41 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
 
     // Ordenação por coluna, uma por tabela: ordenar o recebimento não mexe no
     // pré-lote. Vale para a tabela do desktop e para os cartões do celular.
-    const ordRecebimento = useOrdenacao(recebimentoL, VALORES_NOTA);
-    const ordPreLote     = useOrdenacao(preLoteL, VALORES_NOTA);
+    /*
+     * As listas locais guardam a fila INTEIRA (o servidor só corta por data,
+     * loja e busca). Os chips — prazo, reconferir, tipo — cortam aqui, na hora
+     * de desenhar: é o que deixa os contadores e as linhas serem mantidos pelo
+     * navegador a cada evento, sem pedir a página de novo (lib/filaNotas.ts).
+     */
+    const recebimentoV = useMemo(() => recebimentoL.filter(n => passaNosChips(n, filtros)),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [recebimentoL, filtros.nivel, filtros.status, filtros.tipo]);
+    const preLoteV = useMemo(() => preLoteL.filter(n => passaNosChips(n, filtros)),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [preLoteL, filtros.nivel, filtros.status, filtros.tipo]);
+
+    const ordRecebimento = useOrdenacao(recebimentoV, VALORES_NOTA);
+    const ordPreLote     = useOrdenacao(preLoteV, VALORES_NOTA);
     const ordLiberadas   = useOrdenacao(liberadasFiltradas, VALORES_NOTA);
     const ordCanceladas  = useOrdenacao(canceladasL, VALORES_NOTA);
 
     const isHoje = dataFiltro === hoje();
-    // Visão "simples" (hoje, sem filtros): dá pra atualizar a linha no cliente com segurança
-    const visaoSimples = isHoje && !filtros.busca && !filtros.loja?.length && !filtros.nivel && !filtros.status && !filtros.tipo;
-    const visaoSimplesRef = useRef(visaoSimples);
-    visaoSimplesRef.current = visaoSimples;
+    /*
+     * Dá para aplicar só a linha que mudou? Sempre, menos com BUSCA por texto:
+     * ela consulta nomes de filiais no banco, e o navegador não tem como saber
+     * se a nota alterada ainda casa. Loja, data e chips ele decide sozinho.
+     *
+     * Era "só hoje e sem filtro nenhum" — e como quase todo mundo trabalha com
+     * filtro, quase toda tela recarregava a fila inteira a cada evento.
+     */
+    const podePatchar = !filtros.busca;
+    const podePatcharRef = useRef(podePatchar);
+    podePatcharRef.current = podePatchar;
+
+    // O que a patch() precisa saber da visão atual, sempre no valor mais novo:
+    // ela é chamada de dentro do listener do Reverb, registrado uma vez só.
+    const visaoRef = useRef({ dataFiltro, lojas: filtros.loja ?? [], sla: opcoes.sla });
+    visaoRef.current = { dataFiltro, lojas: filtros.loja ?? [], sla: opcoes.sla };
 
     /*
      * Reload de segurança (debounced) para os casos que não dá pra patchar no
@@ -1374,11 +1397,10 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
         reloadTimer.current = setTimeout(() => {
             reloadNoAr.current = true;
             router.reload({
-                // 'canceladas' entra junto: o caminho do patch (visaoSimples)
-                // mexe nessa lista, e sem ela aqui a nota cancelada sumia da
-                // fila mas não aparecia em "Canceladas neste dia" — sempre que
-                // houvesse filtro ativo, que é quando este reload manda.
-                only: ['recebimento', 'preLote', 'liberadas', 'canceladas', 'resumoAlertas', 'resumoTipos', 'totalReconferir'],
+                // 'canceladas' entra junto: o caminho do patch mexe nessa
+                // lista, e sem ela aqui a nota cancelada sumia da fila mas não
+                // aparecia em "Canceladas neste dia".
+                only: [...PROPS_DA_FILA],
                 async: true,
                 onFinish: () => {
                     reloadNoAr.current = false;
@@ -1401,32 +1423,19 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
             setCanceladasL(l => l.filter(n => n.id !== id));
             return;
         }
-        const nota = e.nota;
-        if (!nota) return;
+        if (!e.nota) return;
 
-        // Cancelada sai de todas as filas e vai para a seção própria (do dia)
-        const cancelada = nota.status === 'cancelada';
-        const canceladaHoje = cancelada && (nota.cancelada_em ?? '').slice(0, 10) === hoje();
-        setCanceladasL(l => {
-            const sem = l.filter(n => n.id !== nota.id);
-            return canceladaHoje
-                ? [...sem, nota].sort((a, b) => (b.cancelada_em ?? '').localeCompare(a.cancelada_em ?? ''))
-                : sem;
-        });
-        if (cancelada) {
-            setRecebimentoL(l => l.filter(n => n.id !== nota.id));
-            setPreLoteL(l => l.filter(n => n.id !== nota.id));
-            setLiberadasL(l => l.filter(n => n.id !== nota.id));
-            return;
-        }
+        const { dataFiltro: data, lojas, sla } = visaoRef.current;
 
-        const naFila = nota.status !== 'liberada';
-        // Liberadas mostra as do dia; evita puxar p/ hoje uma liberada em dia passado
-        // — salvo se o caminhão a trouxe hoje (recebida_em), aí ela entra na lista.
-        const liberadaHoje = !naFila && (
-            (nota.liberada_em ?? '').slice(0, 10) === hoje() ||
-            (nota.recebida_em ?? '').slice(0, 10) === hoje()
-        );
+        // O evento traz a idade de HOJE; numa tela de outro dia vale a daquele dia.
+        const nota: Nota = data === hoje() || !sla
+            ? e.nota
+            : { ...e.nota, ...idadeNaData(e.nota, data, sla) };
+
+        // Em qual lista ela mora NESTA visão (data + lojas) — ou em nenhuma: a
+        // nota de outra loja, ou liberada num dia que não é o da tela, só sai.
+        const destino = listaDaNota(nota, data, lojas);
+
         const sem = (l: Nota[]) => l.filter(n => n.id !== nota.id);
         // Caminhão na porta: pela hora em que chegou à doca — a nota que veio do
         // pré-lote conta da troca de fila (origem_alterada_em), não do lançamento.
@@ -1436,23 +1445,25 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
         const prio = (n: Nota) => (n.fornecedor.prioridade ? 0 : 1);
         const ascPrio = (l: Nota[]) => [...l].sort((a, b) => prio(a) - prio(b) || a.created_at.localeCompare(b.created_at));
         const desc = (l: Nota[]) => [...l].sort((a, b) => (b.liberada_em ?? '').localeCompare(a.liberada_em ?? ''));
-        setRecebimentoL(l => naFila && nota.origem === 'recebimento' ? asc([...sem(l), nota]) : sem(l));
-        setPreLoteL(l => naFila && nota.origem === 'pre_lote' ? ascPrio([...sem(l), nota]) : sem(l));
-        setLiberadasL(l => liberadaHoje ? desc([...sem(l), nota]) : sem(l));
+        const descCancel = (l: Nota[]) => [...l].sort((a, b) => (b.cancelada_em ?? '').localeCompare(a.cancelada_em ?? ''));
+
+        setRecebimentoL(l => destino === 'recebimento' ? asc([...sem(l), nota]) : sem(l));
+        setPreLoteL(l => destino === 'preLote' ? ascPrio([...sem(l), nota]) : sem(l));
+        setLiberadasL(l => destino === 'liberadas' ? desc([...sem(l), nota]) : sem(l));
+        setCanceladasL(l => destino === 'canceladas' ? descCancel([...sem(l), nota]) : sem(l));
     };
 
     /**
      * Executa uma ação da fila pelo caminho curto quando dá, pelo antigo quando
      * não dá. Ver o comentário de AcaoRapida, acima, para os números.
      *
-     * Com filtro ativo cai no Inertia de sempre: a tela não tem como saber se a
-     * nota alterada ainda pertence à lista filtrada, e aplicar a linha por conta
-     * própria a deixaria visível num filtro que ela já não satisfaz.
+     * Com BUSCA ativa cai no Inertia de sempre: a tela não tem como saber se a
+     * nota alterada ainda casa com o texto buscado (ver podePatchar).
      *
-     * Exceção: com o modal de cards aberto, a linha é aplicada mesmo com filtro.
+     * Exceção: com o modal de cards aberto, a linha é aplicada mesmo com busca.
      * Quem está no modal quer ver o card mudar e seguir (resolver a regra e
      * liberar a nota em seguida); a nota sair da lista no meio disso fechava o
-     * modal. O filtro volta a valer quando o modal fecha (fecharCards).
+     * modal. A busca volta a valer quando o modal fecha (fecharCards).
      */
     const executarAcao = async (
         acao: AcaoRapida,
@@ -1464,7 +1475,7 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
             onCancel?: () => void;
         } = {},
     ): Promise<void> => {
-        if (!visaoSimplesRef.current && cardsIdRef.current === null) {
+        if (!podePatcharRef.current && cardsIdRef.current === null) {
             const { metodo, url, dados } = acao;
             router[metodo](url, (dados ?? {}) as any, acaoNaFila({
                 onSuccess: cb.onSuccess,
@@ -1511,10 +1522,10 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
     useEffect(() => {
         window.Echo.private('notas').listen('.NotaAtualizada', (e: { nota?: Nota; removida?: number }) => {
             setEchoTick(t => t + 1); // recarrega a thread aberta de comentários
-            if (visaoSimplesRef.current && (e?.nota || e?.removida)) {
-                patch(e);            // atualiza só a linha
+            if (e?.removida || (podePatcharRef.current && e?.nota)) {
+                patch(e);            // atualiza só a linha (tirar uma linha vale sempre)
             } else {
-                reloadDebounced();   // casos estruturais/filtrados: reload leve
+                reloadDebounced();   // busca por texto ativa, ou evento sem a nota
             }
         });
         return () => {
@@ -1549,32 +1560,25 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
         setCardsId(null);
         ultimaNotaCards.current = null;
         // As ações feitas com o modal aberto aplicaram a linha por conta própria;
-        // com filtro ativo, é agora que a lista volta a obedecer ao filtro.
-        if (!visaoSimplesRef.current) reloadDebounced();
+        // com busca ativa, é agora que a lista volta a obedecer à busca.
+        if (!podePatcharRef.current) reloadDebounced();
     };
 
-    // Contadores: na visão simples derivam das listas locais (refletem os patches);
-    // com filtros ativos, vêm do servidor (as listas estão filtradas)
+    // Contadores dos chips: sempre das listas locais, que guardam a fila
+    // inteira da visão (antes dos chips) e acompanham cada linha aplicada.
     const filaLocal = [...recebimentoL, ...preLoteL];
-    const resumoEfetivo = visaoSimples ? {
+    const resumoEfetivo = {
         critico: filaLocal.filter(n => n.nivel === 'critico').length,
         alerta:  filaLocal.filter(n => n.nivel === 'alerta').length,
         atencao: filaLocal.filter(n => n.nivel === 'atencao').length,
-    } : resumoAlertas;
-    const totalReconferirEfetivo = visaoSimples
-        ? filaLocal.filter(n => n.status === 'reconferir').length
-        : totalReconferir;
+    };
+    const totalReconferirEfetivo = filaLocal.filter(n => n.status === 'reconferir').length;
 
     // Idem para os tipos de divergência: card resolvido não conta, só o que pede ação
-    const temCardAtivo = (n: Nota, tipo: TipoCard) =>
-        n.cards.some(c => c.tipo === tipo && c.status !== 'resolvido');
-
-    const resumoTiposEfetivo: ResumoTipos = visaoSimples
-        ? (opcoes.tipos.reduce((acc, t) => {
-            acc[t] = filaLocal.filter(n => temCardAtivo(n, t)).length;
-            return acc;
-        }, {} as ResumoTipos))
-        : resumoTipos;
+    const resumoTiposEfetivo: ResumoTipos = opcoes.tipos.reduce((acc, t) => {
+        acc[t] = filaLocal.filter(n => temCardAtivo(n, t)).length;
+        return acc;
+    }, {} as ResumoTipos);
 
     const paramsAtuais = () => ({
         data: dataFiltro,
@@ -2104,7 +2108,7 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
                 </div>
 
                 {/* ── Filas ───────────────────────────────────────────────────── */}
-                {secaoFila('secao-recebimento', 'Recebimento', 'caminhão na porta — prioridade', recebimentoL, p.RED, ordRecebimento)}
+                {secaoFila('secao-recebimento', 'Recebimento', 'caminhão na porta — prioridade', recebimentoV, p.RED, ordRecebimento)}
 
                 {/* ── Devoluções ────────────────────────────────────────
                     Logo abaixo do recebimento, e não depois das duas filas: a
@@ -2127,7 +2131,7 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
                     </div>
                 )}
 
-                {secaoFila('secao-pre-lote', 'Pré-lote', 'notas antecipadas', preLoteL, p.ACCENT, ordPreLote)}
+                {secaoFila('secao-pre-lote', 'Pré-lote', 'notas antecipadas', preLoteV, p.ACCENT, ordPreLote)}
 
                 {/* ── Liberadas ───────────────────────────────────────────────── */}
                 <div id="secao-liberadas" className="rounded-xl overflow-hidden scroll-mt-20" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>

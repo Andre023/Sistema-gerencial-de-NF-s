@@ -84,12 +84,14 @@ class AlertaEnvelhecimentoTest extends TestCase
                 ->where('resumoAlertas.critico', 1)
                 ->has('recebimento', 4));
 
-        // Filtro reduz a lista mas os contadores mantêm o panorama
+        // Com o chip ligado a fila vem inteira (quem corta é a tela, pelo nível
+        // que cada nota leva — lib/filaNotas.ts) e os contadores mantêm o panorama
         $this->actingAs($user)
             ->get(route('notas.index', ['nivel' => Nota::NIVEL_CRITICO]))
             ->assertInertia(fn($page) => $page
-                ->has('recebimento', 1)
+                ->has('recebimento', 4)
                 ->where('recebimento.0.nivel', 'critico')
+                ->where('filtros.nivel', 'critico')
                 ->where('resumoAlertas.atencao', 1));
     }
 }

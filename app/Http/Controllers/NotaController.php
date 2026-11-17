@@ -103,15 +103,17 @@ class NotaController extends Controller
             ->mapWithKeys(fn($t) => [$t => $fila->filter(fn($n) => $this->temCardAtivo($n, $t))->count()])
             ->all();
 
-        if ($nivel) {
-            $fila = $fila->where('nivel', $nivel)->values();
-        }
-        if ($status) {
-            $fila = $fila->where('status', $status)->values();
-        }
-        if ($tipo) {
-            $fila = $fila->filter(fn($n) => $this->temCardAtivo($n, $tipo))->values();
-        }
+        /*
+         * Os chips (nível, reconferir, tipo) NÃO cortam a fila aqui: eles vão
+         * validados em `filtros` e quem corta é a tela (lib/filaNotas.ts).
+         *
+         * Com a fila já cortada, o navegador não tinha como manter a lista e os
+         * contadores sozinho — e a cada nota mexida por qualquer pessoa, toda
+         * tela com chip ligado pedia esta página inteira de novo. Em 17/11/2026
+         * foram 3.348 recargas num dia, e o PHP-FPM bateu no teto 371 vezes.
+         * A fila tem dezenas de linhas; mandá-la inteira custa quase nada perto
+         * disso. Loja, busca e data continuam cortando aqui, no banco.
+         */
 
         // A separação que a antiga tela de Cadastros fazia, agora em seções:
         // recebimento (caminhão na porta, prioridade) × pré-lote (antecipadas)

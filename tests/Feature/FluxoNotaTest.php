@@ -504,14 +504,16 @@ class FluxoNotaTest extends TestCase
                 ->where('totalReconferir', 1)
                 ->has('recebimento', 3));
 
-        // Filtrando: só a RECON aparece, mas o contador segue mostrando o todo
+        // Filtrando: a fila continua vindo inteira — quem corta pelo chip é a
+        // tela (lib/filaNotas.ts), com o status que cada nota leva. O filtro
+        // validado volta em `filtros` e o contador segue mostrando o todo.
         $this->actingAs($this->preLote)
             ->get(route('notas.index', ['status' => 'reconferir']))
             ->assertInertia(fn($page) => $page
                 ->where('totalReconferir', 1)
-                ->has('recebimento', 1)
-                ->where('recebimento.0.numero_nota', 'RECON')
-                ->where('recebimento.0.status', 'reconferir')
+                ->has('recebimento', 3)
+                ->where('recebimento.2.numero_nota', 'RECON')
+                ->where('recebimento.2.status', 'reconferir')
                 ->where('filtros.status', 'reconferir'));
     }
 

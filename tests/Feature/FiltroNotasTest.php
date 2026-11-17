@@ -101,26 +101,60 @@ class FiltroNotasTest extends TestCase
         $this->assertSame(['7002'], $this->numerosNaFila(['busca' => 'SPAL']));
     }
 
-    // ── Chips de envelhecimento e fase ────────────────────────────────────────
+    // ── Chips de envelhecimento, fase e tipo ──────────────────────────────────
+    //
+    // Os chips NÃO cortam a fila no servidor: ele valida o filtro, devolve em
+    // `filtros` e manda a fila inteira com o que a tela precisa para cortar
+    // (nivel, status e os cards de cada nota). Quem corta é lib/filaNotas.ts.
+    // Com a fila já cortada, o navegador não conseguia manter a lista sozinho e
+    // recarregava a página a cada nota mexida por qualquer pessoa.
 
-    public function test_filtra_por_nivel_critico(): void
+    /** A linha da nota como a tela a recebe. */
+    private function linhas(array $params): \Illuminate\Support\Collection
+    {
+        $page = $this->actingAs($this->preLote)->get(route('notas.index', $params))
+            ->assertOk()->viewData('page')['props'];
+
+        return collect([...$page['recebimento'], ...$page['preLote']])->keyBy('numero_nota');
+    }
+
+    public function test_chip_de_nivel_nao_corta_a_fila_e_cada_nota_leva_o_seu_nivel(): void
     {
         $this->nota(['numero_nota' => 'NOVA']);
         $this->nota(['numero_nota' => 'VELHA', 'created_at' => now()->subDays(10)]);
 
-        $this->assertSame(['VELHA'], $this->numerosNaFila(['nivel' => 'critico']));
+        $linhas = $this->linhas(['nivel' => 'critico']);
+
+        $this->assertSame(['NOVA', 'VELHA'], $linhas->keys()->sort()->values()->all());
+        $this->assertSame('critico', $linhas['VELHA']['nivel']);
+        $this->assertSame('normal', $linhas['NOVA']['nivel']);
     }
 
-    public function test_filtra_por_status_reconferir(): void
+    public function test_chip_reconferir_nao_corta_a_fila_e_cada_nota_leva_o_seu_status(): void
     {
-        $pendente = $this->nota(['numero_nota' => 'PEND']);
-        $aberta   = $this->nota(['numero_nota' => 'ABERTA']);
+        $this->nota(['numero_nota' => 'PEND']);
+        $aberta = $this->nota(['numero_nota' => 'ABERTA']);
         $this->card($aberta, 'cadastro');
         $pronta = $this->nota(['numero_nota' => 'PRONTA']);
         $this->card($pronta, 'custo', Card::STATUS_RESOLVIDO);
 
-        $this->assertSame(['PRONTA'], $this->numerosNaFila(['status' => 'reconferir']));
-        $this->assertNotNull($pendente);
+        $linhas = $this->linhas(['status' => 'reconferir']);
+
+        $this->assertCount(3, $linhas);
+        $this->assertSame('reconferir', $linhas['PRONTA']['status']);
+        $this->assertSame('com_divergencia', $linhas['ABERTA']['status']);
+        $this->assertSame('pendente', $linhas['PEND']['status']);
+    }
+
+    public function test_filtro_validado_volta_em_filtros(): void
+    {
+        $this->actingAs($this->preLote)
+            ->get(route('notas.index', ['nivel' => 'critico', 'status' => 'reconferir', 'tipo' => 'custo']))
+            ->assertInertia(fn($page) => $page
+                ->where('filtros.nivel', 'critico')
+                ->where('filtros.status', 'reconferir')
+                ->where('filtros.tipo', 'custo')
+            );
     }
 
     public function test_contadores_mantem_o_panorama_do_dia_mesmo_com_nivel_filtrado(): void
@@ -133,37 +167,29 @@ class FiltroNotasTest extends TestCase
             ->assertInertia(fn($page) => $page
                 ->where('resumoAlertas.critico', 1)
                 ->where('resumoAlertas.alerta', 1)   // continua contando, mesmo filtrado
-                ->has('recebimento', 1)
+                ->has('recebimento', 2)              // a fila vem inteira; a tela corta
             );
     }
 
-    // ── Tipo de divergência (card) ────────────────────────────────────────────
-
-    public function test_filtra_por_tipo_de_card(): void
+    public function test_chip_de_tipo_nao_corta_a_fila_e_cada_nota_leva_os_seus_cards(): void
     {
         $comCadastro = $this->nota(['numero_nota' => 'CAD']);
         $this->card($comCadastro, 'cadastro');
 
-        $comCusto = $this->nota(['numero_nota' => 'CUS']);
-        $this->card($comCusto, 'custo');
-
-        $this->nota(['numero_nota' => 'SEMCARD']);
-
-        $this->assertSame(['CAD'], $this->numerosNaFila(['tipo' => 'cadastro']));
-        $this->assertSame(['CUS'], $this->numerosNaFila(['tipo' => 'custo']));
-    }
-
-    public function test_filtro_de_tipo_considera_so_o_card_ativo(): void
-    {
-        // Divergência de cadastro que JÁ foi resolvida: a nota não deve mais
-        // aparecer como "tem cadastro pendente".
+        // Divergência JÁ resolvida: vai com o status, para a tela não contá-la
+        // como "tem cadastro pendente".
         $resolvida = $this->nota(['numero_nota' => 'RESOLV']);
         $this->card($resolvida, 'cadastro', Card::STATUS_RESOLVIDO);
 
-        $aberta = $this->nota(['numero_nota' => 'ABERTA']);
-        $this->card($aberta, 'cadastro');
+        $this->nota(['numero_nota' => 'SEMCARD']);
 
-        $this->assertSame(['ABERTA'], $this->numerosNaFila(['tipo' => 'cadastro']));
+        $linhas = $this->linhas(['tipo' => 'cadastro']);
+
+        $this->assertCount(3, $linhas);
+        $this->assertSame(Card::STATUS_ABERTO, $linhas['CAD']['cards'][0]['status']);
+        $this->assertSame('cadastro', $linhas['CAD']['cards'][0]['tipo']);
+        $this->assertSame(Card::STATUS_RESOLVIDO, $linhas['RESOLV']['cards'][0]['status']);
+        $this->assertSame([], $linhas['SEMCARD']['cards']);
     }
 
     public function test_tipo_invalido_e_ignorado(): void
@@ -192,7 +218,7 @@ class FiltroNotasTest extends TestCase
                 ->where('resumoTipos.cadastro', 1)     // só a de B, a de C está resolvida
                 ->where('resumoTipos.regra', 0)
                 ->where('resumoTipos.quantidade', 0)
-                ->has('recebimento', 2)                 // o filtro trouxe A e B
+                ->has('recebimento', 3)                 // A, B e C: a tela é quem corta
                 ->where('filtros.tipo', 'custo')
             );
     }
