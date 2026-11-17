@@ -279,7 +279,7 @@ class NotaController extends Controller
 
     // ─── STORE ────────────────────────────────────────────────────────────────
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request): RedirectResponse|JsonResponse
     {
         Gate::authorize('lancar-nota');
 
@@ -324,7 +324,9 @@ class NotaController extends Controller
         // Nota nova esperando análise: o pré-lote precisa saber
         Notificador::notaLancada($nota, $request->user());
 
-        return back()->with('sucesso', 'Nota lançada.');
+        // Só a nota nova, quando a tela pede JSON — em vez de POST → 302 → GET
+        // da fila inteira para mostrar uma linha (ver RespondeAcaoDeNota).
+        return $this->acaoConcluida($request, $nota, 'Nota lançada.');
     }
 
     /**
@@ -337,7 +339,7 @@ class NotaController extends Controller
      *      fila (o frontend pergunta; ao confirmar, reenvia com confirmar_mover).
      *      Ao mover, os cards/divergências vão junto — é a mesma nota.
      */
-    private function tratarDuplicada(Request $request, Nota $existente, array $dados): RedirectResponse
+    private function tratarDuplicada(Request $request, Nota $existente, array $dados): RedirectResponse|JsonResponse
     {
         // CANCELADA vem antes de tudo. Ela não está em fila nenhuma, então o
         // teste de origem lá embaixo mandava procurar "no recebimento" uma nota
@@ -361,7 +363,7 @@ class NotaController extends Controller
             $existente->update(['recebida_em' => now()]);
             event(new NotaAtualizada($existente));
 
-            return back()->with('sucesso', sprintf(
+            return $this->acaoConcluida($request, $existente, sprintf(
                 'Esta nota já foi liberada no pré-lote em %s — marcada como recebida hoje.',
                 $existente->liberada_em->format('d/m'),
             ));
@@ -400,12 +402,12 @@ class NotaController extends Controller
             Notificador::notaLancada($existente, $request->user());
         }
 
-        return back()->with('sucesso', 'Nota movida para ' . Nota::ORIGEM_LABEL[$dados['origem']] . '.');
+        return $this->acaoConcluida($request, $existente, 'Nota movida para ' . Nota::ORIGEM_LABEL[$dados['origem']] . '.');
     }
 
     // ─── UPDATE ───────────────────────────────────────────────────────────────
 
-    public function update(Request $request, Nota $nota): RedirectResponse
+    public function update(Request $request, Nota $nota): RedirectResponse|JsonResponse
     {
         Gate::authorize('editar-notas');
 
@@ -447,7 +449,7 @@ class NotaController extends Controller
 
         event(new NotaAtualizada($nota));
 
-        return back()->with('sucesso', 'Nota atualizada.');
+        return $this->acaoConcluida($request, $nota, 'Nota atualizada.');
     }
 
     // ─── LIBERAR (o ✅ — ato explícito do pré-lote) ────────────────────────────

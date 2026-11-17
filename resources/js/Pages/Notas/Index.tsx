@@ -1610,9 +1610,54 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
     };
     const filtrosAtivos = !!(filtros.busca || filtros.loja?.length || filtros.nivel || filtros.status || filtros.tipo);
 
+    /**
+     * Envia um formulário de nota (lançar ou editar) e aplica só a linha que
+     * voltou — o mesmo caminho curto das outras ações da fila (executarAcao).
+     *
+     * Eram as duas últimas ações no POST → 302 → GET da fila inteira: lançar uma
+     * nota remontava e baixava todas as outras para mostrar uma linha nova.
+     *
+     * Diferente do executarAcao, os erros voltam POR CAMPO: o formulário pinta
+     * o campo errado, e a nota duplicada em outra fila chega em `duplicada`.
+     *
+     * Com busca por texto ativa continua no Inertia, pelo mesmo motivo de
+     * sempre: a tela não sabe dizer se a nota casa com o texto buscado.
+     */
+    const enviarFormulario = async (
+        metodo: 'post' | 'patch',
+        url: string,
+        dados: Record<string, unknown>,
+        cb: { onSuccess: () => void; onError: (e: Record<string, string>) => void; onFinish: () => void },
+    ): Promise<void> => {
+        if (!podePatcharRef.current) {
+            router[metodo](url, dados as any, acaoNaFila(cb));
+            return;
+        }
+
+        try {
+            const { data } = await window.axios.request({ method: metodo, url, data: dados });
+
+            if (data?.nota) patch({ nota: data.nota });
+            if (data?.sucesso) avisar({ sucesso: data.sucesso });
+            cb.onSuccess();
+        } catch (e: any) {
+            // 422 do Laravel: { errors: { campo: [mensagem, ...] } } — o formulário
+            // quer a primeira de cada campo, como o Inertia entrega.
+            const porCampo = (e?.response?.data?.errors ?? {}) as Record<string, string[]>;
+            const erros = Object.fromEntries(Object.entries(porCampo).map(([k, v]) => [k, v?.[0] ?? '']));
+
+            if (!Object.keys(erros).length) {
+                avisar({ erro: e?.response?.data?.erro ?? e?.response?.data?.message ?? 'Não foi possível salvar. Tente de novo.' });
+            }
+            cb.onError(erros);
+        } finally {
+            cb.onFinish();
+        }
+    };
+
     const criar = (dados: any, confirmarMover = false) => {
         setSubmetendo(true);
-        router.post(route('notas.store'), { ...dados, confirmar_mover: confirmarMover }, acaoNaFila({
+        enviarFormulario('post', route('notas.store'), { ...dados, confirmar_mover: confirmarMover }, {
             onSuccess: () => { setModalNova(false); setErros({}); },
             onError: e => {
                 // A nota já existe na outra fila: o backend devolve a fila atual
@@ -1629,17 +1674,17 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
                 setErros(e);
             },
             onFinish: () => setSubmetendo(false),
-        }));
+        });
     };
 
     const salvarEdicao = (dados: any) => {
         if (!modalEditar) return;
         setSubmetendo(true);
-        router.patch(route('notas.update', modalEditar.id), dados, acaoNaFila({
+        enviarFormulario('patch', route('notas.update', modalEditar.id), dados, {
             onSuccess: () => { setModalEditar(null); setErros({}); },
             onError: e => setErros(e),
             onFinish: () => setSubmetendo(false),
-        }));
+        });
     };
 
     const liberarRapido = (n: Nota) => {

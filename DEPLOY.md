@@ -140,6 +140,36 @@ server {
     location ~ /\.(?!well-known).* { deny all; }
 }
 ```
+### 7.1 Tempo de cada requisição no log
+
+Sem isto, lentidão só se deduz. Crie `/etc/nginx/conf.d/nfs-log.conf`:
+
+```nginx
+log_format nfs '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" rt=$request_time urt=$upstream_response_time';
+```
+
+e, dentro do `server` do site, `access_log /var/log/nginx/access.log nfs;`.
+`rt` é o tempo total em segundos; `urt`, só o do PHP.
+
+### 7.2 PHP-FPM e opcache
+
+Em `/etc/php/8.3/fpm/pool.d/www.conf`: `pm = ondemand`, `pm.max_children = 6`
+e `pm.process_idle_timeout = 300s` (com 10s o processo morria entre um clique e
+outro e renascia no seguinte).
+
+Em `/etc/php/8.3/fpm/conf.d/99-nfs.ini`:
+
+```ini
+opcache.interned_strings_buffer=16
+opcache.max_accelerated_files=20000
+opcache.revalidate_freq=60
+realpath_cache_ttl=600
+```
+
+O `revalidate_freq=60` só é seguro porque o `deploy.sh` recarrega o php-fpm:
+sem o reload, o site serviria arquivos velhos e novos misturados por até um
+minuto depois de cada deploy.
+
 ```bash
 sudo ln -s /etc/nginx/sites-available/nfs /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx

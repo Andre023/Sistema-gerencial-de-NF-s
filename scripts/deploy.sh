@@ -190,6 +190,19 @@ echo "→ Permissões..."
 sudo chown -R ubuntu:www-data storage bootstrap/cache
 sudo chmod -R ug+rwX storage bootstrap/cache
 
+# O php-fpm guarda o código compilado na memória (opcache) e só confere no disco
+# se o arquivo mudou de tempos em tempos (opcache.revalidate_freq, 60 s desde
+# 17/11/2026). Sem este reload, o site serviria uma MISTURA de arquivos velhos e
+# novos por até um minuto depois do deploy. O reload é gracioso: quem está no
+# meio de um pedido termina antes.
+echo "→ Recarregando o PHP-FPM..."
+FPM="$(systemctl list-units --type=service --no-legend 'php*-fpm.service' | awk '{print $1}' | head -1)"
+if [[ -n "$FPM" ]]; then
+    sudo systemctl reload "$FPM"
+else
+    echo "  (nenhum serviço php-fpm encontrado — confira na mão)" >&2
+fi
+
 echo "→ Reiniciando Reverb e worker..."
 sudo systemctl restart nfs-reverb nfs-queue
 

@@ -92,18 +92,25 @@ class Notificacao extends Model
     public const DIAS_NO_SINO = 3;
 
     /**
-     * Depois de quantos dias um aviso JÁ RESOLVIDO é apagado.
+     * Depois de quantos dias SEM MEXER um aviso já resolvido é apagado.
      *
      * Só vale para o que não pesa mais no sino — lido ou encerrado. O aviso
-     * ainda pendente nunca sai, por mais velho que seja: se ninguém agiu, ele
-     * continua sendo a cobrança.
+     * ainda pendente nunca sai, por mais velho que seja.
      *
-     * Dois meses porque este não é o livro de registro da nota — quem guarda o
-     * histórico é `ocorrencias`, e ele não some. Aqui é só a caixa de entrada.
+     * Uma semana. O encerrado é invisível desde o instante em que encerra, e o
+     * lido some da lista em DIAS_NO_SINO (3 dias): depois disso a linha não
+     * aparece em tela nenhuma. Eram 60 dias, e a tabela carregava 102 mil
+     * linhas (a maior do banco) das quais 96 mil já encerradas.
+     *
+     * Conta do `updated_at`, como a janela do sino: o aviso de uma nota antiga
+     * que foi reescrito ontem é de ontem, não da data da primeira divergência.
+     *
+     * Este não é o livro de registro da nota — quem guarda o histórico é
+     * `ocorrencias`, e ele não some. Aqui é só a caixa de entrada.
      *
      * Ver App\Console\Commands\LimparNotificacoesAntigas.
      */
-    public const DIAS_DE_VIDA = 60;
+    public const DIAS_DE_VIDA = 7;
 
     // ─── Relações ───────────────────────────────────────────────────────────────
 

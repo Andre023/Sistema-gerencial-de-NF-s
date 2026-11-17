@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Events\NotificacoesAtualizadas;
+use App\Jobs\AtualizarSinos;
 use App\Models\Card;
 use App\Models\Nota;
 use App\Models\Notificacao;
@@ -32,9 +32,49 @@ use Illuminate\Support\Collection;
  *   2. Ninguém é avisado da própria ação.
  *   3. A notificação morre quando o motivo morre. Se três pessoas de compras
  *      foram avisadas e uma corrigiu, o aviso some para as outras duas.
+ *
+ * E uma de custo: cada ação daqui empurra os sinos UMA vez, num job só
+ * (ver emLote e App\Jobs\AtualizarSinos).
  */
 class Notificador
 {
+    /** Quem precisa ter o sino atualizado ao fim da ação em curso (id => true). */
+    private static array $sinosPendentes = [];
+
+    /** Quantas ações estão abertas — só a de fora dispara o envio. */
+    private static int $acoesAbertas = 0;
+
+    /**
+     * Roda uma ação inteira do Notificador e, no fim, empurra os sinos de todo
+     * mundo que ela tocou — uma vez por pessoa, num job só.
+     *
+     * Uma ação passa pela mesma pessoa várias vezes: abrir um card encerra o
+     * "nota lançada", recalcula compras, doca e regra. Cada passagem disparava
+     * um evento próprio pela fila; em produção eram ~10 jobs por clique.
+     */
+    private static function emLote(callable $acao): void
+    {
+        self::$acoesAbertas++;
+
+        try {
+            $acao();
+        } finally {
+            if (--self::$acoesAbertas === 0) {
+                self::despacharSinos();
+            }
+        }
+    }
+
+    private static function despacharSinos(): void
+    {
+        $ids = array_keys(self::$sinosPendentes);
+        self::$sinosPendentes = [];
+
+        if ($ids) {
+            AtualizarSinos::dispatch($ids);
+        }
+    }
+
     // ─── SALTO 0: nota recém lançada → pré-lote ────────────────────────────────
 
     /**
@@ -58,102 +98,119 @@ class Notificador
 
         $preLote = User::where('role', User::ROLE_PRE_LOTE)->get();
 
-        self::entregar($preLote, $nota, Notificacao::TIPO_LANCADA, collect(), $autor);
+        self::emLote(fn() => self::entregar($preLote, $nota, Notificacao::TIPO_LANCADA, collect(), $autor));
     }
 
     // ─── SALTO 1: pré-lote abriu card → compras ────────────────────────────────
 
     public static function cardAberto(Nota $nota, User $autor): void
     {
-        // O pré-lote já olhou a nota (abriu divergência): ela deixou de ser "nova"
-        self::encerrar($nota, [Notificacao::TIPO_LANCADA]);
+        self::emLote(function () use ($nota, $autor) {
+            // Os cards como estão AGORA, uma vez só para os três recálculos.
+            $nota->load('cards');
 
-        self::sincronizarCompras($nota, $autor, Notificacao::TIPO_DIVERGENCIA);
-        self::sincronizarDoca($nota, $autor);
-        self::sincronizarRegra($nota, $autor);
+            // O pré-lote já olhou a nota (abriu divergência): ela deixou de ser "nova"
+            self::encerrar($nota, [Notificacao::TIPO_LANCADA]);
+
+            self::sincronizarCompras($nota, $autor, Notificacao::TIPO_DIVERGENCIA);
+            self::sincronizarDoca($nota, $autor);
+            self::sincronizarRegra($nota, $autor);
+        });
     }
 
     // ─── SALTO 1b: pré-lote reconferiu e continua errado → compras de novo ─────
 
     public static function cardReaberto(Nota $nota, User $autor): void
     {
-        // A reconferência aconteceu: o "compras corrigiu" já cumpriu seu papel
-        self::encerrar($nota, [Notificacao::TIPO_CORRIGIDO]);
+        self::emLote(function () use ($nota, $autor) {
+            $nota->load('cards');
 
-        self::sincronizarCompras($nota, $autor, Notificacao::TIPO_REABERTO);
-        // Reabrir um card de doca é pendência nova para quem fecha esses cards
-        self::sincronizarDoca($nota, $autor);
-        self::sincronizarRegra($nota, $autor);
+            // A reconferência aconteceu: o "compras corrigiu" já cumpriu seu papel
+            self::encerrar($nota, [Notificacao::TIPO_CORRIGIDO]);
+
+            self::sincronizarCompras($nota, $autor, Notificacao::TIPO_REABERTO);
+            // Reabrir um card de doca é pendência nova para quem fecha esses cards
+            self::sincronizarDoca($nota, $autor);
+            self::sincronizarRegra($nota, $autor);
+        });
     }
 
     // ─── SALTO 2: compras corrigiu → quem abriu o card ─────────────────────────
 
     public static function cardCorrigido(Nota $nota, Card $card, User $autor): void
     {
-        $nota->load('cards');
+        self::emLote(function () use ($nota, $card, $autor) {
+            $nota->load('cards');
 
-        // Some da fila de compras assim que não sobra nada para eles arrumarem
-        self::sincronizarCompras($nota, $autor, Notificacao::TIPO_DIVERGENCIA, semNovoAviso: true);
-        // Idem para a doca: recusa/devolução fechadas somem do sino dos dois setores
-        self::sincronizarDoca($nota, $autor, semNovoAviso: true);
-        self::sincronizarRegra($nota, $autor, semNovoAviso: true);
+            // Some da fila de compras assim que não sobra nada para eles arrumarem
+            self::sincronizarCompras($nota, $autor, Notificacao::TIPO_DIVERGENCIA, semNovoAviso: true);
+            // Idem para a doca: recusa/devolução fechadas somem do sino dos dois setores
+            self::sincronizarDoca($nota, $autor, semNovoAviso: true);
+            self::sincronizarRegra($nota, $autor, semNovoAviso: true);
 
-        $destinatarios = self::quemAbriu($card);
+            $destinatarios = self::quemAbriu($card);
 
-        $tipos = $nota->cards
-            ->filter(fn($c) => $c->status === Card::STATUS_RESOLVIDO && $c->corrigido_em !== null)
-            ->pluck('tipo');
+            $tipos = $nota->cards
+                ->filter(fn($c) => $c->status === Card::STATUS_RESOLVIDO && $c->corrigido_em !== null)
+                ->pluck('tipo');
 
-        self::entregar($destinatarios, $nota, Notificacao::TIPO_CORRIGIDO, $tipos, $autor);
+            self::entregar($destinatarios, $nota, Notificacao::TIPO_CORRIGIDO, $tipos, $autor);
+        });
     }
 
     // ─── Pré-lote resolveu direto (card de regra) ou apagou um aberto por engano ─
 
     public static function cardResolvido(Nota $nota, User $autor): void
     {
-        self::sincronizarCompras($nota, $autor, Notificacao::TIPO_DIVERGENCIA, semNovoAviso: true);
-        self::sincronizarDoca($nota, $autor, semNovoAviso: true);
-        self::sincronizarRegra($nota, $autor, semNovoAviso: true);
+        self::emLote(function () use ($nota, $autor) {
+            $nota->load('cards');
+
+            self::sincronizarCompras($nota, $autor, Notificacao::TIPO_DIVERGENCIA, semNovoAviso: true);
+            self::sincronizarDoca($nota, $autor, semNovoAviso: true);
+            self::sincronizarRegra($nota, $autor, semNovoAviso: true);
+        });
     }
 
     // ─── SALTO 3: nota liberada → quem lançou ──────────────────────────────────
 
     public static function notaLiberada(Nota $nota, User $autor): void
     {
-        // Nota liberada é fim de linha: nada mais na nota pede ação de ninguém
-        self::encerrar($nota, [
-            Notificacao::TIPO_DIVERGENCIA,
-            Notificacao::TIPO_REABERTO,
-            Notificacao::TIPO_CORRIGIDO,
-            Notificacao::TIPO_LANCADA,
-            Notificacao::TIPO_DOCA,
-            Notificacao::TIPO_REGRA,
-        ]);
+        self::emLote(function () use ($nota, $autor) {
+            // Nota liberada é fim de linha: nada mais na nota pede ação de ninguém
+            self::encerrar($nota, [
+                Notificacao::TIPO_DIVERGENCIA,
+                Notificacao::TIPO_REABERTO,
+                Notificacao::TIPO_CORRIGIDO,
+                Notificacao::TIPO_LANCADA,
+                Notificacao::TIPO_DOCA,
+                Notificacao::TIPO_REGRA,
+            ]);
 
-        $quemLancou = $nota->user_id ? User::find($nota->user_id) : null;
+            $quemLancou = $nota->user_id ? User::find($nota->user_id) : null;
 
-        // Nota antecipada é lançada pelo próprio pré-lote, que costuma ser quem
-        // libera — mirar em quem lançou (e não no setor) cobre os dois casos.
-        self::entregar(
-            $quemLancou ? collect([$quemLancou]) : collect(),
-            $nota,
-            Notificacao::TIPO_LIBERADA,
-            collect(),
-            $autor,
-        );
+            // Nota antecipada é lançada pelo próprio pré-lote, que costuma ser quem
+            // libera — mirar em quem lançou (e não no setor) cobre os dois casos.
+            self::entregar(
+                $quemLancou ? collect([$quemLancou]) : collect(),
+                $nota,
+                Notificacao::TIPO_LIBERADA,
+                collect(),
+                $autor,
+            );
+        });
     }
 
     // ─── Nota excluída: nada nela pede ação (o soft delete não cascateia) ──────
 
     public static function notaRemovida(Nota $nota): void
     {
-        self::encerrar($nota, Notificacao::TIPOS);
+        self::emLote(fn() => self::encerrar($nota, Notificacao::TIPOS));
     }
 
     /** Cancelada pelo fornecedor: some da fila, então nada nela pede ação. */
     public static function notaCancelada(Nota $nota): void
     {
-        self::encerrar($nota, Notificacao::TIPOS);
+        self::emLote(fn() => self::encerrar($nota, Notificacao::TIPOS));
     }
 
     // ─── Leitura para a tela ───────────────────────────────────────────────────
@@ -200,7 +257,8 @@ class Notificador
         string $tipo,
         bool $semNovoAviso = false,
     ): void {
-        $nota->load('cards');
+        // Os cards vêm carregados por quem chama (uma vez por ação).
+        $nota->loadMissing('cards');
 
         // Card de "regra" é o pré-lote que resolve — avisar compras dele só
         // ensina o comprador a ignorar o sino.
@@ -295,7 +353,7 @@ class Notificador
         array $cards,
         string $aviso,
     ): void {
-        $nota->load('cards');
+        $nota->loadMissing('cards');
 
         $tipos = $nota->cards
             ->filter(fn($c) => $c->status === Card::STATUS_ABERTO)
@@ -370,6 +428,15 @@ class Notificador
 
         $afetados = [];
 
+        // Os avisos vivos desta nota, de todos os destinatários, numa consulta
+        // só — antes era uma por pessoa, dentro do laço.
+        $vivas = $destinatarios->isEmpty() ? collect() : Notificacao::where('nota_id', $nota->id)
+            ->whereIn('user_id', $destinatarios->pluck('id'))
+            ->whereIn('tipo', $familia)
+            ->viva()
+            ->get()
+            ->keyBy('user_id');
+
         foreach ($destinatarios as $destinatario) {
             // Ninguém precisa de aviso do que acabou de fazer
             if ($destinatario->id === $autor->id) {
@@ -385,11 +452,7 @@ class Notificador
                 continue;
             }
 
-            $viva = Notificacao::where('user_id', $destinatario->id)
-                ->where('nota_id', $nota->id)
-                ->whereIn('tipo', $familia)
-                ->viva()
-                ->first();
+            $viva = $vivas->get($destinatario->id);
 
             if ($viva) {
                 $viva->update(['tipo' => $tipo, 'dados' => $dados, 'lida_em' => null]);
@@ -426,22 +489,18 @@ class Notificador
     }
 
     /**
-     * Empurra o novo estado do sino para os navegadores dos envolvidos.
-     *
-     * Uma query só para todo mundo: antes era um User::find() DENTRO do laço,
-     * então avisar as cinco pessoas de compras custava cinco viagens ao banco
-     * — no meio do request de quem só queria abrir um card.
+     * Anota quem precisa ter o sino atualizado. O envio acontece uma vez, no
+     * fim da ação (emLote) — cada pessoa uma vez, todas num job só.
      */
     private static function atualizarTelas(array $userIds): void
     {
-        $ids = array_unique($userIds);
-
-        if (! $ids) {
-            return;
+        foreach ($userIds as $id) {
+            self::$sinosPendentes[(int) $id] = true;
         }
 
-        foreach (User::whereIn('id', $ids)->get() as $user) {
-            event(new NotificacoesAtualizadas($user));
+        // Chamado fora de uma ação: não há fim para esperar, envia já.
+        if (self::$acoesAbertas === 0) {
+            self::despacharSinos();
         }
     }
 

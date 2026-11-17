@@ -71,7 +71,9 @@ class LimparNotificacoesAntigas extends Command
          * o que procuramos aqui é o contrário dele — qualquer um dos dois
          * carimbos preenchido basta.
          */
-        $vencidas = fn() => Notificacao::where('created_at', '<=', $corte)
+        // Pelo `updated_at`: é quando o aviso foi mexido pela última vez (criado,
+        // reescrito, lido ou encerrado) — a mesma régua da janela do sino.
+        $vencidas = fn() => Notificacao::where('updated_at', '<=', $corte)
             ->where(fn($q) => $q->whereNotNull('lida_em')->orWhereNotNull('encerrada_em'));
 
         $total = $vencidas()->count();
@@ -85,10 +87,10 @@ class LimparNotificacoesAntigas extends Command
         if ($this->option('simular')) {
             // As que ficam por serem pendentes: é o número que mostra que a
             // faxina não está levando cobrança viva junto.
-            $pendentesVelhas = Notificacao::where('created_at', '<=', $corte)->pendentes()->count();
+            $pendentesVelhas = Notificacao::where('updated_at', '<=', $corte)->pendentes()->count();
 
             $this->info("Seriam apagados {$total} avisos já lidos ou encerrados.");
-            $this->line("Corte: criados até {$corte->format('d/m/Y H:i')} ({$dias} dias).");
+            $this->line("Corte: sem mexer desde {$corte->format('d/m/Y H:i')} ({$dias} dias).");
             $this->line("Continuariam onde estão: {$pendentesVelhas} avisos velhos ainda PENDENTES.");
 
             return self::SUCCESS;

@@ -47,10 +47,16 @@ class LimparNotificacoesTest extends TestCase
         ], $extra));
     }
 
-    /** Envelhece o aviso: `created_at` é preenchido pelo Eloquent na criação. */
+    /**
+     * Envelhece o aviso. A faxina conta do `updated_at` (a última vez em que
+     * alguém mexeu nele), então é ele que precisa voltar no tempo — e com os
+     * carimbos automáticos desligados, senão o próprio save o traria para hoje.
+     */
     private function envelhecer(Notificacao $n, int $dias): Notificacao
     {
-        $n->forceFill(['created_at' => now()->subDays($dias)])->saveQuietly();
+        $n->timestamps = false;
+        $n->forceFill(['created_at' => now()->subDays($dias), 'updated_at' => now()->subDays($dias)])->saveQuietly();
+        $n->timestamps = true;
 
         return $n;
     }

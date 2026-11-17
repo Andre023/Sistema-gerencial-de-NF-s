@@ -164,4 +164,82 @@ class AcaoDeNotaEmJsonTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('erro', 'A nota ainda tem divergência em aberto — resolva os cards antes de liberar.');
     }
+
+    // ── Lançar e editar: as duas que ainda remontavam a fila inteira ──────────
+
+    public function test_lancar_devolve_so_a_nota_nova(): void
+    {
+        $this->actingAs($this->recebimento)
+            ->postJson(route('notas.store'), [
+                'numero_nota'   => '8001',
+                'fornecedor_id' => $this->nota->fornecedor_id,
+                'loja'          => 2,
+                'origem'        => 'recebimento',
+            ])
+            ->assertOk()
+            ->assertJsonPath('nota.numero_nota', '8001')
+            ->assertJsonPath('nota.loja', 2)
+            ->assertJsonPath('nota.status', 'pendente')
+            ->assertJsonPath('sucesso', 'Nota lançada.');
+
+        $this->assertDatabaseHas('notas', ['numero_nota' => '8001', 'loja' => 2]);
+    }
+
+    public function test_lancar_com_campo_errado_devolve_o_erro_por_campo(): void
+    {
+        $this->actingAs($this->recebimento)
+            ->postJson(route('notas.store'), ['numero_nota' => '', 'loja' => 999, 'origem' => 'recebimento'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['numero_nota', 'loja', 'fornecedor_id']);
+    }
+
+    /** A mesma nota na outra fila: a tela pergunta antes de mover, e precisa saber de qual fila. */
+    public function test_lancar_duplicada_em_outra_fila_avisa_e_move_com_confirmacao(): void
+    {
+        $dados = [
+            'numero_nota'   => $this->nota->numero_nota,
+            'fornecedor_id' => $this->nota->fornecedor_id,
+            'loja'          => 1,
+            'origem'        => 'pre_lote',
+        ];
+
+        $this->actingAs($this->preLote)
+            ->postJson(route('notas.store'), $dados)
+            ->assertStatus(422)
+            ->assertJsonPath('errors.duplicada.0', 'recebimento');
+
+        $this->actingAs($this->preLote)
+            ->postJson(route('notas.store'), $dados + ['confirmar_mover' => true])
+            ->assertOk()
+            ->assertJsonPath('nota.id', $this->nota->id)
+            ->assertJsonPath('nota.origem', 'pre_lote')
+            ->assertJsonPath('nota.origem_anterior', 'recebimento');
+
+        $this->assertSame(1, Nota::count());
+    }
+
+    public function test_editar_devolve_a_nota_alterada(): void
+    {
+        $this->actingAs($this->preLote)
+            ->patchJson(route('notas.update', $this->nota), ['observacao' => 'chega amanhã', 'loja' => 3])
+            ->assertOk()
+            ->assertJsonPath('nota.id', $this->nota->id)
+            ->assertJsonPath('nota.observacao', 'chega amanhã')
+            ->assertJsonPath('nota.loja', 3)
+            ->assertJsonPath('sucesso', 'Nota atualizada.');
+    }
+
+    /** Sem JavaScript (ou com busca ativa na tela) o redirect de sempre continua valendo. */
+    public function test_lancar_sem_pedir_json_continua_redirecionando(): void
+    {
+        $this->actingAs($this->recebimento)
+            ->post(route('notas.store'), [
+                'numero_nota'   => '8002',
+                'fornecedor_id' => $this->nota->fornecedor_id,
+                'loja'          => 1,
+                'origem'        => 'recebimento',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('sucesso', 'Nota lançada.');
+    }
 }

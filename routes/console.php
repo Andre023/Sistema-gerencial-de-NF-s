@@ -53,7 +53,7 @@ Schedule::command('devolucoes:limpar-anexos')->dailyAt('03:30');
 Schedule::command('chat:limpar-mensagens')->dailyAt('03:40');
 
 // A caixa de entrada do sino: aviso já lido ou encerrado sai depois de
-// Notificacao::DIAS_DE_VIDA (60 dias). O que continua PENDENTE nunca sai, por
+// Notificacao::DIAS_DE_VIDA (7 dias sem mexer). O que continua PENDENTE nunca sai, por
 // mais velho que seja — se ninguém agiu, aquele aviso ainda é a cobrança.
 //
 // A tabela era a maior do banco (40 mil linhas, 10,4 MB) e nada a limpava. Não
