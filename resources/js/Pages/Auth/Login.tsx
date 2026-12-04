@@ -5,6 +5,7 @@ import PrimaryButton from '@/Components/PrimaryButton';
 import TextInput from '@/Components/TextInput';
 import GuestLayout from '@/Layouts/GuestLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
+import axios from 'axios';
 import { FormEventHandler } from 'react';
 
 export default function Login({
@@ -20,8 +21,28 @@ export default function Login({
         remember: false as boolean,
     });
 
-    const submit: FormEventHandler = (e) => {
+    const submit: FormEventHandler = async (e) => {
         e.preventDefault();
+
+        /*
+         * Renova a sessão antes de postar.
+         *
+         * A tela de login costuma ficar horas aberta — é onde a pessoa cai
+         * quando o sistema desloga por inatividade. Quando ela volta e clica em
+         * Entrar, a sessão DESTA tela já expirou também, o token CSRF não vale
+         * mais e o Laravel responde 419. O Inertia mostrava isso numa janela
+         * quase toda branca ("419 | Page Expired"), e só o F5 resolvia.
+         *
+         * O /sanctum/csrf-cookie devolve 204 e um cookie XSRF-TOKEN novo, que o
+         * axios do Inertia lê no post logo abaixo. Se falhar (rede), segue com o
+         * token que já tem — no pior caso, o tratamento de 419 do app.tsx
+         * recarrega a página.
+         */
+        try {
+            await axios.get('/sanctum/csrf-cookie');
+        } catch {
+            /* segue com o token atual */
+        }
 
         post(route('login'), {
             onFinish: () => reset('password'),

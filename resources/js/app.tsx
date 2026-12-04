@@ -27,6 +27,21 @@ createInertiaApp({
         sincronizarTiposCard((props.initialPage.props as any).tiposCard);
         router.on('navigate', e => sincronizarTiposCard((e.detail.page.props as any).tiposCard));
 
+        /*
+         * 419 = a sessão expirou e o token CSRF da página não vale mais.
+         *
+         * Sem isto o Inertia abre a resposta crua numa janela por cima da tela
+         * ("419 | Page Expired", quase toda branca) e a pessoa só sai com F5.
+         * Recarregar é exatamente o que o F5 faz: quem ainda está logado volta
+         * para a mesma tela com token novo; quem não está cai no login.
+         */
+        router.on('invalid', e => {
+            if (e.detail.response.status === 419) {
+                e.preventDefault();
+                window.location.reload();
+            }
+        });
+
         const root = createRoot(el);
         root.render(
             <ThemeProvider>
