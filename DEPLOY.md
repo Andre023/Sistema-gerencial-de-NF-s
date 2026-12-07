@@ -14,7 +14,7 @@ Node 18+, git, certbot. Se faltar algum, instale antes.
 sudo mkdir -p /var/www/nfs && sudo chown $USER:$USER /var/www/nfs
 git clone <URL_DO_REPO> /var/www/nfs
 cd /var/www/nfs
-git checkout melhorias/correcoes-papeis-e-refactor   # ou main, após o merge
+git checkout main   # main é a branch de produção; o trabalho entra nela por PR
 
 composer install --no-dev --optimize-autoloader
 npm ci
