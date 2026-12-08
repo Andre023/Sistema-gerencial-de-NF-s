@@ -17,7 +17,18 @@ interface Usuario {
     /** Faz recebimento e pré-lote: o que lança avisa o pré-lote (loja 12) */
     acumula_recebimento: boolean;
     created_at: string;
+    /** Áreas vindas do Hiper Compras */
+    acesso_padaria: boolean;
+    acesso_cadastro: boolean;
+    perfil_cadastro: PerfilCadastro | null;
 }
+
+type PerfilCadastro = 'comprador' | 'auxiliar';
+
+const PERFIL_CADASTRO_LABEL: Record<PerfilCadastro, string> = {
+    comprador: 'Comprador — dá o parecer',
+    auxiliar: 'Auxiliar — cadastra no ERP',
+};
 
 interface Props {
     usuarios: Usuario[];
@@ -45,7 +56,11 @@ function papelCor(papel: Papel, p: Palette): string {
 interface DadosForm {
     name: string; email: string; password: string; password_confirmation: string; role: Papel;
     acumula_recebimento: boolean;
+    acesso_padaria: boolean; acesso_cadastro: boolean; perfil_cadastro: PerfilCadastro;
 }
+
+/** Admin tem as duas áreas sempre; visitante é só leitura e não entra nelas. */
+const usaAreasNovas = (papel: Papel) => papel !== 'admin' && papel !== 'visitante';
 
 function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros, labelSubmit, edicao, p }: {
     papeis: Papel[]; inicial?: Usuario; onSubmit: (d: DadosForm) => void; onCancelar: () => void;
@@ -55,6 +70,9 @@ function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros,
         name: inicial?.name ?? '', email: inicial?.email ?? '',
         password: '', password_confirmation: '', role: inicial?.role ?? 'recebimento',
         acumula_recebimento: inicial?.acumula_recebimento ?? false,
+        acesso_padaria: inicial?.acesso_padaria ?? false,
+        acesso_cadastro: inicial?.acesso_cadastro ?? false,
+        perfil_cadastro: inicial?.perfil_cadastro ?? 'auxiliar',
     });
 
     const set = <K extends keyof DadosForm>(k: K, v: DadosForm[K]) => setForm(prev => ({ ...prev, [k]: v }));
@@ -129,6 +147,45 @@ function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros,
                     </span>
                 </label>
             )}
+            {/* Áreas que vieram do Hiper Compras. Ficam em tabela própria
+                (usuario_acessos): o papel acima continua mandando na fila. */}
+            {usaAreasNovas(form.role) && (
+                <fieldset className="rounded-lg px-3 py-2.5 space-y-2.5"
+                    style={{ background: p.INPUT_BG, border: `1px solid ${p.INPUT_BORDER}` }}>
+                    <legend className="px-1 text-sm font-medium" style={{ color: p.MUTED }}>Áreas do Hiper Compras</legend>
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input type="checkbox" checked={form.acesso_padaria}
+                            onChange={e => set('acesso_padaria', e.target.checked)}
+                            className="mt-0.5 rounded" style={{ accentColor: p.ACCENT }} />
+                        <span className="text-sm" style={{ color: p.TEXT }}>
+                            Padaria
+                            <span className="block text-xs mt-0.5" style={{ color: p.MUTED }}>
+                                Compras da padaria, relatórios, produtos, curva ABC e transferências.
+                            </span>
+                        </span>
+                    </label>
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input type="checkbox" checked={form.acesso_cadastro}
+                            onChange={e => set('acesso_cadastro', e.target.checked)}
+                            className="mt-0.5 rounded" style={{ accentColor: p.ACCENT }} />
+                        <span className="text-sm" style={{ color: p.TEXT }}>
+                            Cadastro de produtos
+                            <span className="block text-xs mt-0.5" style={{ color: p.MUTED }}>
+                                As fichas que os fornecedores mandam pelo link público.
+                            </span>
+                        </span>
+                    </label>
+                    {form.acesso_cadastro && campo('Função no Cadastro', true,
+                        <select value={form.perfil_cadastro} onChange={e => set('perfil_cadastro', e.target.value as PerfilCadastro)}
+                            className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
+                            style={inputStyle(!!erros.perfil_cadastro)}>
+                            {(Object.keys(PERFIL_CADASTRO_LABEL) as PerfilCadastro[]).map(k => (
+                                <option key={k} value={k}>{PERFIL_CADASTRO_LABEL[k]}</option>
+                            ))}
+                        </select>, erros.perfil_cadastro
+                    )}
+                </fieldset>
+            )}
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 pt-3 mt-1" style={{ borderTop: `1px solid ${p.BORDER}` }}>
                 <button type="button" onClick={onCancelar} className="px-4 py-2.5 text-sm rounded-lg" style={{ color: p.MUTED }}>
                     Cancelar
@@ -172,11 +229,22 @@ export default function Index({ usuarios, papeis }: Props) {
         papel: u => PAPEL_LABEL[u.role],
     });
 
+    /** As áreas do Hiper Compras como o servidor espera (sem Cadastro, sem função). */
+    const areas = (dados: DadosForm) => {
+        const usa = usaAreasNovas(dados.role);
+        return {
+            acesso_padaria: usa && dados.acesso_padaria,
+            acesso_cadastro: usa && dados.acesso_cadastro,
+            perfil_cadastro: usa && dados.acesso_cadastro ? dados.perfil_cadastro : null,
+        };
+    };
+
     const criar = (dados: DadosForm) => {
         setSubmetendo(true);
         const payload = {
             ...dados,
             acumula_recebimento: dados.role === 'pre_lote' && dados.acumula_recebimento,
+            ...areas(dados),
         };
         router.post(route('usuarios.store'), payload as any, {
             onSuccess: () => { setModalNovo(false); setErros({}); },
@@ -193,6 +261,7 @@ export default function Index({ usuarios, papeis }: Props) {
             // Só vale para o pré-lote; em outro papel a marca fica falsa, senão
             // ela sobreviveria escondida a uma troca de papel e voltaria sozinha.
             acumula_recebimento: dados.role === 'pre_lote' && dados.acumula_recebimento,
+            ...areas(dados),
         };
         if (dados.password) { payload.password = dados.password; payload.password_confirmation = dados.password_confirmation; }
         router.patch(route('usuarios.update', modalEditar.id), payload as any, {
@@ -297,6 +366,12 @@ export default function Index({ usuarios, papeis }: Props) {
                                                 style={{ background: papelCor(u.role, p) + '1a', color: papelCor(u.role, p), border: `1px solid ${papelCor(u.role, p)}40` }}>
                                                 {PAPEL_LABEL[u.role]}
                                             </span>
+                                            {/* Áreas do Hiper Compras, discretas ao lado do papel */}
+                                            {usaAreasNovas(u.role) && (u.acesso_padaria || u.acesso_cadastro) && (
+                                                <span className="ml-1.5 text-xs" style={{ color: p.MUTED }}>
+                                                    {[u.acesso_padaria && 'Padaria', u.acesso_cadastro && `Cadastro${u.perfil_cadastro === 'comprador' ? ' (comprador)' : ''}`].filter(Boolean).join(' · ')}
+                                                </span>
+                                            )}
                                         </td>
                                         <td className="px-3 sm:px-4 py-3 text-right">
                                             <div className="flex items-center justify-end gap-0.5 acoes-hover">

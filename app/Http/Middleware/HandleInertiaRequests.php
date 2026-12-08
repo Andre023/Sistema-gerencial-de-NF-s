@@ -65,6 +65,12 @@ class HandleInertiaRequests extends Middleware
                     'gerenciarConfiguracoes'  => $user->podeGerenciarConfiguracoes(),
                     'vincularFornecedores'    => $user->podeVincularFornecedores(),
                     'marcarFornecedores'      => $user->podeMarcarFornecedores(),
+                    'usarCadastro'            => $user->podeUsarCadastro(),
+                    'compradorDoCadastro'     => $user->ehCompradorDoCadastro(),
+                    'darParecerNaFicha'       => $user->podeDarParecerNaFicha(),
+                    'tratarFicha'             => $user->podeTratarFicha(),
+                    'gerenciarCadastro'       => $user->podeGerenciarCadastro(),
+                    'usarPadaria'             => $user->podeUsarPadaria(),
                 ] : null,
             ],
             /*

@@ -62,3 +62,8 @@ Schedule::command('chat:limpar-mensagens')->dailyAt('03:40');
 // Por último de propósito: é a faxina mais pesada na primeira noite (dezenas de
 // milhares de linhas de uma vez), e às 03:50 as outras três já terminaram.
 Schedule::command('notificacoes:limpar')->dailyAt('03:50');
+
+// As fotos das fichas de cadastro, 14 dias depois de a ficha ser resolvida
+// (cadastrada ou rejeitada). Ficha em aberto nunca perde foto: o prazo só
+// começa quando ela sai das pendentes (ver App\Support\Cadastro\FotosDaFicha).
+Schedule::command('cadastro:limpar-fotos')->dailyAt('03:35');

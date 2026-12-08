@@ -8,6 +8,7 @@ import ChatProvider from '@/Components/chat/ChatProvider';
 import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/AtalhosDaFila';
 import Avatar from '@/Components/painel/Avatar';
 import Icone from '@/Components/painel/Icone';
+import usePendentesCadastro from '@/Components/cadastro/usePendentesCadastro';
 import { animacaoPainel, estiloNav, SetaMenu } from '@/Components/painel/estiloNav';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { Link, usePage, router } from '@inertiajs/react';
@@ -123,6 +124,7 @@ export default function AuthenticatedLayout({
     const pageBg = isDark ? 'bg-[#0d1117]' : 'bg-gray-100';
     const primeiroNome = user.name.split(' ')[0];
     const atalhos = atalhosDaFila(!!can.usarDevolucoes);
+    const pendentesCadastro = usePendentesCadastro(!!can.usarCadastro);
 
     /** No celular, o atalho fecha o menu antes de rolar, senão rola por baixo dele. */
     const irPeloCelular = (id: string) => {
@@ -202,6 +204,17 @@ export default function AuthenticatedLayout({
                                 {can.usarCotacao && (
                                     <NavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
                                         Cotação
+                                    </NavLink>
+                                )}
+                                {can.usarCadastro && (
+                                    <NavLink href={route('cadastro.fichas')} active={route().current('cadastro.*')}>
+                                        Cadastro
+                                        {pendentesCadastro > 0 && (
+                                            <span className={`ml-1.5 rounded-full px-1.5 text-[11px] font-semibold leading-[18px] tabular-nums ${isDark ? 'bg-[#2f81f7] text-white' : 'bg-[#0969da] text-white'}`}
+                                                aria-label={`${pendentesCadastro} ficha(s) pendente(s)`}>
+                                                {pendentesCadastro > 99 ? '99+' : pendentesCadastro}
+                                            </span>
+                                        )}
                                     </NavLink>
                                 )}
                                 {/* Configurações é de todo mundo: o que muda por
@@ -319,6 +332,11 @@ export default function AuthenticatedLayout({
                         {can.usarCotacao && (
                             <ResponsiveNavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
                                 Cotação
+                            </ResponsiveNavLink>
+                        )}
+                        {can.usarCadastro && (
+                            <ResponsiveNavLink href={route('cadastro.fichas')} active={route().current('cadastro.*')}>
+                                Cadastro{pendentesCadastro > 0 ? ` (${pendentesCadastro})` : ''}
                             </ResponsiveNavLink>
                         )}
                         <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
