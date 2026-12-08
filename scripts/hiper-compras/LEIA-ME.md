@@ -1,9 +1,14 @@
 # Trazer os dados do Hiper Compras
 
-O Hiper Compras (Padaria e Cadastro de produtos) agora mora neste sistema. Este
-roteiro copia para cá o que já existe lá: lojas, notas da Padaria,
-transferências, fichas do Cadastro (com fotos e comentários) e o formulário da
-ficha. A Campanha de aniversário fica de fora.
+O Hiper Compras (Padaria, Cadastro de produtos e o controle da Campanha de
+aniversário) agora mora neste sistema. Este roteiro copia para cá o que já
+existe lá: lojas, notas da Padaria, transferências, os acordos da campanha (com
+plano de parcelas e pagamentos) e as notas que os abatem, as fichas do Cadastro
+(com fotos e comentários) e o formulário da ficha.
+
+A carta da campanha (texto, base de faturamento e prévia) continua a deste
+sistema. A lista de "atendidos" que existia aqui vira acordos pelo comando
+`campanha:trazer-atendidos` (passo 3), sem mudar as tabelas antigas.
 
 São dois passos: **exportar** do MongoDB do Hiper Compras (só leitura) e
 **importar** aqui (só nas tabelas novas).
@@ -20,7 +25,10 @@ São dois passos: **exportar** do MongoDB do Hiper Compras (só leitura) e
   fornecedor que já existe (pelo CNPJ ou nome) ou fica só com o nome que veio.
   Para criar os que faltam, use `--criar-fornecedores`.
 - As contas casam pelo e-mail. Quem não tem conta aqui continua com o nome nas
-  fichas, mas sem receber avisos.
+  fichas e nos acordos, mas sem receber avisos.
+- Acordo excluído no Hiper vem escondido (como lá); pagamento estornado vem
+  marcado como estornado. A NF-e da campanha que já existir aqui (na Campanha ou
+  na Padaria) é pulada e aparece no relatório.
 - Foto com o prazo de 14 dias vencido não vem (no Hiper ela já teria sumido).
 
 ## Quando fazer
@@ -59,6 +67,18 @@ Antes, um backup:
 cd /var/www/nfs && sudo bash scripts/backup.sh
 ```
 
+Primeiro, a lista de atendidos da campanha que já existia aqui vira acordos
+(simule antes; as tabelas antigas só são lidas):
+
+```bash
+php artisan campanha:trazer-atendidos --simular
+php artisan campanha:trazer-atendidos
+```
+
+Ele avisa os atendidos sem meta (não viram acordo) e, depois da importação
+abaixo, o relatório do Hiper avisa os fornecedores que estavam nas duas listas:
+confira esses em **Campanha → Acordos** (buscar pelo nome) e exclua o repetido.
+
 Primeiro **simule**: confere tudo e mostra o relatório, sem gravar nada.
 
 ```bash
@@ -75,7 +95,9 @@ php artisan hiper:importar /tmp/hiper-exportacao --com-acessos
 
 - `--com-acessos` libera a Padaria e o Cadastro para as contas daqui com o
   mesmo e-mail de quem tinha essas áreas no Hiper Compras (só liga; nunca tira
-  área de ninguém). Sem ele, libere em **Usuários**.
+  área de ninguém). Sem ele, libere em **Usuários**. A Campanha daqui é de quem
+  tem o papel Compras (e do admin): o relatório lista quem usava a campanha no
+  Hiper e aqui não é de compras.
 - `--criar-fornecedores` cria no cadastro de fornecedores os que as notas
   trazem e não existem aqui (em maiúsculas, com o CNPJ formatado). Sem ele, o
   cadastro fica como está.
@@ -91,5 +113,7 @@ rm -rf /tmp/hiper-exportacao
 E apague também a pasta de exportação do computador.
 
 Confira no sistema: **Padaria → Visão geral** (totais), **Padaria → Lojas**
-(CNPJ de cada loja, que escolhe a loja sozinho na DANFE) e **Cadastro** (fichas
-em aberto). Quem vai usar precisa da área marcada em **Usuários**.
+(CNPJ de cada loja, que escolhe a loja sozinho na DANFE), **Campanha →
+Acordos** e **Campanha → Painel** (saldos) e **Cadastro** (fichas em aberto).
+Quem vai usar precisa da área marcada em **Usuários** (Padaria e Cadastro) ou
+do papel Compras (Campanha).

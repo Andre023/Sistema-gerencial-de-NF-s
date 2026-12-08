@@ -2,6 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Models\CampanhaAcordo;
+use App\Models\CampanhaFornecedor;
+use App\Models\CampanhaNota;
 use App\Models\CompraPadaria;
 use App\Models\FichaCadastro;
 use App\Models\FichaFoto;
@@ -17,14 +20,15 @@ use App\Support\Padaria\ProdutoPadaria;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use SplFileObject;
 
 /**
  * Traz para cá os dados do Hiper Compras exportados por
  * scripts/hiper-compras/exportar.cjs: lojas, notas da Padaria,
- * transferências, fichas do Cadastro (fotos e comentários) e o formulário.
+ * transferências, a Campanha de aniversário (acordos com plano e pagamentos,
+ * e as notas que os abatem), fichas do Cadastro (fotos e comentários) e o
+ * formulário.
  *
  * Regras (as do banco de produção):
  * - Só grava nas tabelas novas. Nada que já existe aqui é alterado.
@@ -57,6 +61,8 @@ class ImportarHiperCompras extends Command
     private array $lojas = [];
     /** "CNPJ|NOME" → id do fornecedor (ou null). */
     private array $fornecedores = [];
+    /** _id do acordo no Hiper → id do acordo aqui. */
+    private array $acordos = [];
 
     private array $relatorio = [];
     private array $avisos = [];
@@ -65,7 +71,7 @@ class ImportarHiperCompras extends Command
     {
         $this->pasta = rtrim((string) $this->argument('pasta'), '/\\');
         $this->simular = (bool) $this->option('simular');
-        $this->usuarios = $this->nomes = $this->lojas = $this->fornecedores = $this->relatorio = $this->avisos = [];
+        $this->usuarios = $this->nomes = $this->lojas = $this->fornecedores = $this->acordos = $this->relatorio = $this->avisos = [];
 
         $manifesto = $this->lerJson('manifesto.json');
         if (($manifesto['formato'] ?? null) !== 1) {
@@ -84,6 +90,8 @@ class ImportarHiperCompras extends Command
             $this->usuarios();
             $this->lojas();
             $this->compras();
+            $this->acordos();
+            $this->campanhaNotas();
             $this->transferencias();
             $fichas = $this->fichas();
             $this->fotos($fichas);
@@ -273,6 +281,130 @@ class ImportarHiperCompras extends Command
         return $this->fornecedores[$chave] = $id;
     }
 
+    // ─── Campanha de aniversário: acordos e notas ────────────────────────────
+
+    /**
+     * Os acordos (valores a receber) da campanha, com o plano de parcelas e os
+     * pagamentos fora da nota — estornados inclusive, para o histórico ficar
+     * igual. Exportação antiga, sem acordos.ndjson: pula.
+     */
+    private function acordos(): void
+    {
+        foreach ($this->linhas('acordos.ndjson', opcional: true) as $r) {
+            $this->emTransacao(function () use ($r) {
+                if ($ja = CampanhaAcordo::where('importado_de', $r['_id'])->value('id')) {
+                    $this->acordos[$r['_id']] = $ja;
+                    $this->contar('Acordos da campanha já importados antes');
+
+                    return;
+                }
+
+                $nome = mb_substr(trim((string) ($r['fornecedor'] ?? '')) ?: 'Fornecedor não informado', 0, 160);
+                $cnpj = preg_replace('/\D/', '', (string) ($r['cnpjFornecedor'] ?? ''));
+                $cnpj = in_array(strlen($cnpj), [11, 14], true) ? $cnpj : '';
+                $chave = CampanhaFornecedor::chaveDe($nome);
+                if (CampanhaAcordo::visiveis()->where('chave', $chave)->whereNotNull('atendimento_id')->exists()) {
+                    $this->contar('Acordos do Hiper com fornecedor que já estava na lista de atendidos (confira)');
+                    $this->avisos[] = "Confira: {$nome} tem acordo no Hiper Compras e também estava na lista de atendidos.";
+                }
+
+                $acordo = CampanhaAcordo::create([
+                    'fornecedor' => $nome, 'chave' => $chave, 'cnpj' => $cnpj, 'fornecedor_id' => $this->fornecedor($nome, $cnpj),
+                    'descricao' => mb_substr((string) ($r['descricaoAcordo'] ?? ''), 0, 120),
+                    'observacoes' => trim((string) ($r['observacoes'] ?? '')) ?: null,
+                    'comprador_id' => $this->usuarios[$r['compradorId'] ?? ''] ?? null, 'comprador_nome' => (string) ($r['compradorNome'] ?? ''),
+                    'lancado_por_id' => $this->usuarios[$r['lancadoPorId'] ?? ''] ?? null, 'lancado_por_nome' => (string) ($r['lancadoPorNome'] ?? ''),
+                    'valor' => ((int) ($r['valorInicialCentavos'] ?? 0)) / 100,
+                    'vencimento' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($r['vencimentoNota'] ?? '')) ? $r['vencimentoNota'] : null,
+                    'ativo' => (bool) ($r['ativo'] ?? true), 'excluido_em' => $this->data($r['excluidoEm'] ?? null),
+                    'importado_de' => $r['_id'],
+                    'created_at' => $this->data($r['createdAt'] ?? null), 'updated_at' => $this->data($r['updatedAt'] ?? null),
+                ]);
+                $this->acordos[$r['_id']] = $acordo->id;
+                $this->contar($acordo->excluido_em ? 'Acordos da campanha importados (excluídos no Hiper, ficam escondidos)' : 'Acordos da campanha importados');
+                if (! empty($r['compradorId']) && ! isset($this->usuarios[$r['compradorId']])) {
+                    $this->contar('Acordos cujo comprador não tem conta aqui (fica o nome)');
+                }
+
+                $parcelas = [];
+                foreach (array_values($r['parcelasPagamento'] ?? []) as $ordem => $p) {
+                    $parcela = $acordo->parcelas()->create([
+                        'ordem' => $ordem, 'valor' => ((int) $p['valorCentavos']) / 100,
+                        'vencimento' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($p['vencimento'] ?? '')) ? $p['vencimento'] : null,
+                        'forma' => (string) ($p['forma'] ?? 'outro'), 'recebido_em' => $this->data($p['recebidoEm'] ?? null),
+                        'importado_de' => $p['_id'] ?? null,
+                    ]);
+                    $parcelas[(string) ($p['_id'] ?? '')] = $parcela->id;
+                    $this->contar('Parcelas de acordos importadas');
+                }
+
+                foreach ($r['pagamentosExternos'] ?? [] as $pg) {
+                    $acordo->pagamentos()->create([
+                        'uuid' => strtolower((string) $pg['_id']), 'parcela_id' => $parcelas[(string) ($pg['parcelaId'] ?? '')] ?? null,
+                        'valor' => ((int) $pg['valorCentavos']) / 100, 'data' => $pg['dataPagamento'], 'forma' => (string) $pg['forma'],
+                        'numero_nota' => (string) ($pg['numeroNota'] ?? ''), 'observacao' => mb_substr((string) ($pg['observacao'] ?? ''), 0, 200),
+                        'lote' => isset($pg['loteId']) ? strtolower((string) $pg['loteId']) : null,
+                        'registrado_por_id' => $this->usuarios[$pg['registradoPorId'] ?? ''] ?? null, 'registrado_por_nome' => (string) ($pg['registradoPorNome'] ?? ''),
+                        'estornado_em' => $this->data($pg['estornadoEm'] ?? null),
+                        'estornado_por_id' => $this->usuarios[$pg['estornadoPorId'] ?? ''] ?? null, 'estornado_por_nome' => (string) ($pg['estornadoPorNome'] ?? ''),
+                        'importado_de' => 'hiper:' . strtolower((string) $pg['_id']),
+                        'created_at' => $this->data($pg['registradoEm'] ?? null), 'updated_at' => $this->data($pg['estornadoEm'] ?? $pg['registradoEm'] ?? null),
+                    ]);
+                    $this->contar('Pagamentos fora da nota importados');
+                }
+            });
+        }
+    }
+
+    /** As notas da campanha, ligadas ao acordo que abatiam no Hiper. */
+    private function campanhaNotas(): void
+    {
+        foreach ($this->linhas('campanha-notas.ndjson', opcional: true) as $c) {
+            $this->emTransacao(function () use ($c) {
+                if (CampanhaNota::where('importado_de', $c['_id'])->exists()) {
+                    $this->contar('Notas da campanha já importadas antes');
+
+                    return;
+                }
+                $numero = ltrim(preg_replace('/\D/', '', (string) ($c['numeroNFe'] ?? '')), '0');
+                if ($numero !== '' && (CampanhaNota::where('numero_nfe', $numero)->exists() || CompraPadaria::where('numero_nfe', $numero)->exists())) {
+                    $this->contar('Notas da campanha puladas: NF-e já lançada aqui');
+                    $this->avisos[] = "NF-e {$numero} (campanha) já existe aqui e não foi importada de novo.";
+
+                    return;
+                }
+
+                $itens = array_values(array_filter($c['itens'] ?? [], fn($i) => trim((string) ($i['descricao'] ?? '')) !== ''));
+                $produtos = round(array_sum(array_map(fn($i) => (float) ($i['quantidade'] ?? 0) * (float) ($i['custoUnitario'] ?? 0), $itens)), 2);
+                $total = (float) ($c['valorTotalNota'] ?? 0) > 0 ? round((float) $c['valorTotalNota'], 2) : null;
+                $nome = trim((string) ($c['fornecedor'] ?? '')) ?: 'Fornecedor não informado';
+                $cnpj = preg_replace('/\D/', '', (string) ($c['cnpjFornecedor'] ?? ''));
+                $acordo = $this->acordos[$c['recebivelFornecedor'] ?? ''] ?? null;
+
+                $nota = CampanhaNota::create([
+                    'acordo_id' => $acordo, 'loja_id' => $this->lojas[$c['lojaDestino'] ?? ''] ?? null,
+                    'fornecedor_id' => $this->fornecedor($nome, $cnpj), 'fornecedor_nome' => mb_substr($nome, 0, 255),
+                    'fornecedor_cnpj' => mb_substr($cnpj, 0, 14), 'cnpj_destinatario' => mb_substr(preg_replace('/\D/', '', (string) ($c['cnpjDestinatario'] ?? '')), 0, 14),
+                    'numero_nfe' => $numero !== '' ? $numero : null, 'data_compra' => substr((string) $c['dataCompra'], 0, 10),
+                    'valor_produtos' => $produtos, 'valor_total_nota' => $total, 'valor_abatido' => $total ?: $produtos,
+                    'importado_de' => $c['_id'],
+                    'created_at' => $this->data($c['createdAt'] ?? null), 'updated_at' => $this->data($c['updatedAt'] ?? null),
+                ]);
+                foreach ($itens as $ordem => $i) {
+                    $nota->itens()->create([
+                        'ordem' => $ordem, 'descricao' => mb_substr(trim((string) $i['descricao']), 0, 255),
+                        'quantidade' => (float) ($i['quantidade'] ?? 0), 'custo_unitario' => (float) ($i['custoUnitario'] ?? 0),
+                        'gtin' => mb_substr(trim((string) ($i['gtin'] ?? '')), 0, 20), 'referencia_fornecedor' => mb_substr(trim((string) ($i['referenciaFornecedor'] ?? '')), 0, 60),
+                    ]);
+                }
+                $this->contar('Notas da campanha importadas');
+                if (! $acordo && ! empty($c['recebivelFornecedor'])) {
+                    $this->contar('Notas da campanha cujo acordo não veio (ficam sem acordo)');
+                }
+            });
+        }
+    }
+
     // ─── Transferências ──────────────────────────────────────────────────────
 
     private function transferencias(): void
@@ -454,6 +586,11 @@ class ImportarHiperCompras extends Command
         foreach ($this->linhas('usuarios.ndjson') as $u) {
             $userId = $this->usuarios[$u['_id']] ?? null;
             $areas = (array) ($u['areas'] ?? []);
+            // A Campanha daqui é do papel "compras" (e do admin), não de uma área marcável: só avisa.
+            if ($userId && in_array('aniversario', $areas, true) && ! User::whereKey($userId)->whereIn('role', [User::ROLE_COMPRAS, User::ROLE_ADMIN])->exists()) {
+                $this->contar('Contas com Aniversário no Hiper que aqui não são de compras (a Campanha não aparece para elas)');
+                $this->avisos[] = "{$u['nome']} usava a Campanha no Hiper; aqui a Campanha é de quem tem o papel Compras (mude em Usuários, se for o caso).";
+            }
             if (! $userId || ! array_intersect($areas, ['padaria', 'cadastro'])) {
                 continue;
             }
@@ -474,10 +611,13 @@ class ImportarHiperCompras extends Command
     // ─── Leitura da pasta ────────────────────────────────────────────────────
 
     /** Lê um .ndjson linha a linha (a exportação pode ser grande e a VM tem 1 GB). */
-    private function linhas(string $arquivo): \Generator
+    private function linhas(string $arquivo, bool $opcional = false): \Generator
     {
         $caminho = "{$this->pasta}/{$arquivo}";
         if (! is_file($caminho)) {
+            if ($opcional) {
+                return;
+            }
             throw new RuntimeException("Falta {$arquivo} na pasta da exportação.");
         }
 

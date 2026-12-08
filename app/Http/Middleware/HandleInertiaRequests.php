@@ -72,6 +72,7 @@ class HandleInertiaRequests extends Middleware
                     'gerenciarCadastro'       => $user->podeGerenciarCadastro(),
                     'usarPadaria'             => $user->podeUsarPadaria(),
                     'gerenciarPadaria'        => $user->isAdmin(),
+                    'gerenciarCampanha'       => $user->isAdmin(),
                 ] : null,
             ],
             /*

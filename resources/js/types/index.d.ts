@@ -84,6 +84,7 @@ export interface Permissoes {
     gerenciarCadastro: boolean;
     usarPadaria: boolean;
     gerenciarPadaria: boolean;
+    gerenciarCampanha: boolean;
 }
 
 /**

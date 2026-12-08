@@ -2,7 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\CampanhaAcordo;
+use App\Models\CampanhaNota;
+use App\Models\CampanhaPagamento;
 use App\Models\CompraPadaria;
+use App\Support\Campanha\PosicaoDoAcordo;
 use App\Models\FichaCadastro;
 use App\Models\FichaFoto;
 use App\Models\FichaFormulario;
@@ -99,6 +103,33 @@ class ImportarHiperComprasTest extends TestCase
                 'createdAt' => '2026-09-20T12:00:00.000Z', 'updatedAt' => '2026-10-01T10:00:00.000Z'],
         ]);
 
+        $this->ndjson('acordos.ndjson', [
+            ['_id' => str_repeat('a', 64), 'area' => 'aniversario', 'fornecedor' => 'Café Três Corações', 'cnpjFornecedor' => '17.467.515/0001-07',
+                'compradorId' => 'u1', 'compradorNome' => 'Carla Compradora', 'lancadoPorId' => 'u2', 'lancadoPorNome' => 'Pedro Sem Conta',
+                'valorInicialCentavos' => 100000, 'vencimentoNota' => '', 'observacoes' => 'Aniversário 2026', 'ativo' => true, 'excluidoEm' => null,
+                'parcelasPagamento' => [
+                    ['_id' => str_repeat('1', 24), 'valorCentavos' => 50000, 'vencimento' => '2026-12-10', 'forma' => 'pix', 'recebidoEm' => '2026-12-01T13:00:00.000Z'],
+                    ['_id' => str_repeat('2', 24), 'valorCentavos' => 50000, 'vencimento' => '2027-01-10', 'forma' => 'bonificacao', 'recebidoEm' => null],
+                ],
+                'pagamentosExternos' => [
+                    ['_id' => '11111111-1111-4111-8111-111111111111', 'valorCentavos' => 20000, 'dataPagamento' => '2026-12-02', 'parcelaId' => str_repeat('2', 24),
+                        'forma' => 'bonificacao', 'numeroNota' => '555', 'observacao' => '', 'loteId' => null, 'registradoEm' => '2026-12-02T12:00:00.000Z',
+                        'registradoPorId' => 'u1', 'registradoPorNome' => 'Carla Compradora', 'estornadoEm' => null],
+                    ['_id' => '22222222-2222-4222-8222-222222222222', 'valorCentavos' => 5000, 'dataPagamento' => '2026-11-20', 'parcelaId' => null,
+                        'forma' => 'pix', 'numeroNota' => '', 'registradoEm' => '2026-11-20T12:00:00.000Z', 'registradoPorId' => 'u2', 'registradoPorNome' => 'Pedro Sem Conta',
+                        'estornadoEm' => '2026-11-21T12:00:00.000Z', 'estornadoPorNome' => 'Carla Compradora'],
+                ],
+                'createdAt' => '2026-11-01T12:00:00.000Z', 'updatedAt' => '2026-12-02T12:00:00.000Z'],
+            ['_id' => str_repeat('b', 64), 'area' => 'aniversario', 'fornecedor' => 'Excluído Ltda', 'valorInicialCentavos' => 3000, 'ativo' => false,
+                'excluidoEm' => '2026-10-01T12:00:00.000Z', 'parcelasPagamento' => [], 'pagamentosExternos' => [], 'createdAt' => '2026-09-01T12:00:00.000Z'],
+        ]);
+        $this->ndjson('campanha-notas.ndjson', [
+            ['_id' => 'cn1', 'lojaDestino' => 'l1', 'fornecedor' => 'CAFE TRES CORACOES SA', 'cnpjFornecedor' => '17467515000107', 'numeroNFe' => '3101573',
+                'dataCompra' => '2026-11-27T00:00:00.000Z', 'valorTotalNota' => 300, 'custoTotalCompra' => 300, 'recebivelFornecedor' => str_repeat('a', 64),
+                'itens' => [['descricao' => 'Café 500g', 'quantidade' => 10, 'custoUnitario' => 25]]],
+            ['_id' => 'cn2', 'fornecedor' => 'Repetida', 'numeroNFe' => '00123', 'dataCompra' => '2026-11-28T00:00:00.000Z', 'itens' => [['descricao' => 'X', 'quantidade' => 1, 'custoUnitario' => 1]]],
+        ]);
+
         File::put("{$this->pasta}/fotos/p1.webp", $this->webp());
         File::put("{$this->pasta}/fotos/p2.webp", 'isto não é imagem');
         File::put("{$this->pasta}/fotos/p3.webp", $this->webp());
@@ -172,6 +203,25 @@ class ImportarHiperComprasTest extends TestCase
         Storage::disk(FichaFoto::DISCO)->assertExists($fotos[0]->caminho);
         $this->assertSame($fotos[0]->tamanho, $f1->fresh()->bytes_fotos);
 
+        // Campanha: acordo com plano, pagamentos (o estornado fica marcado) e a nota que o abate.
+        $acordo = CampanhaAcordo::where('importado_de', str_repeat('a', 64))->sole();
+        $this->assertSame($this->carla->id, $acordo->comprador_id);
+        $this->assertNull($acordo->lancado_por_id, 'Pedro não tem conta aqui: fica só o nome.');
+        $this->assertSame('17467515000107', $acordo->cnpj);
+        $this->assertSame(2, $acordo->parcelas()->count());
+        $this->assertNotNull($acordo->parcelas()->first()->recebido_em);
+        $bonus = CampanhaPagamento::where('uuid', '11111111-1111-4111-8111-111111111111')->sole();
+        $this->assertSame($acordo->parcelas()->orderBy('ordem')->get()[1]->id, $bonus->parcela_id);
+        $this->assertNotNull(CampanhaPagamento::where('uuid', '22222222-2222-4222-8222-222222222222')->value('estornado_em'));
+        $nota = CampanhaNota::where('importado_de', 'cn1')->sole();
+        $this->assertSame($acordo->id, $nota->acordo_id);
+        $this->assertEquals(300, $nota->valor_abatido);
+        $this->assertNull(CampanhaNota::where('importado_de', 'cn2')->first(), 'A NF-e 123 já era da Padaria.');
+        $posicao = PosicaoDoAcordo::lista(CampanhaAcordo::visiveis()->with(['parcelas', 'pagamentos'])->get());
+        $this->assertCount(1, $posicao, 'O acordo excluído no Hiper vem escondido.');
+        $this->assertEquals(0, $posicao[0]['saldo']);   // 1.000 − 300 (nota) − 500 (parcela) − 200 (bonificação)
+        $this->assertNotNull(CampanhaAcordo::where('importado_de', str_repeat('b', 64))->value('excluido_em'));
+
         $form = FichaFormulario::sole();
         $this->assertSame(7, $form->revision);
         $this->assertSame('Ficha do Hiper', $form->config['titulo']);
@@ -181,11 +231,13 @@ class ImportarHiperComprasTest extends TestCase
     public function test_rodar_de_novo_nao_duplica_nada(): void
     {
         $this->importar()->assertSuccessful();
-        $antes = [CompraPadaria::count(), $this->linhas('padaria_compra_itens'), Loja::count(), TransferenciaPadaria::count(), FichaCadastro::count(), FichaFoto::count(), $this->linhas('ficha_comentarios')];
+        $antes = [CompraPadaria::count(), $this->linhas('padaria_compra_itens'), Loja::count(), TransferenciaPadaria::count(), FichaCadastro::count(), FichaFoto::count(), $this->linhas('ficha_comentarios'),
+            CampanhaAcordo::count(), $this->linhas('campanha_acordo_parcelas'), CampanhaPagamento::count(), CampanhaNota::count(), $this->linhas('campanha_nota_itens')];
 
         $this->importar()->assertSuccessful();
 
-        $this->assertSame($antes, [CompraPadaria::count(), $this->linhas('padaria_compra_itens'), Loja::count(), TransferenciaPadaria::count(), FichaCadastro::count(), FichaFoto::count(), $this->linhas('ficha_comentarios')]);
+        $this->assertSame($antes, [CompraPadaria::count(), $this->linhas('padaria_compra_itens'), Loja::count(), TransferenciaPadaria::count(), FichaCadastro::count(), FichaFoto::count(), $this->linhas('ficha_comentarios'),
+            CampanhaAcordo::count(), $this->linhas('campanha_acordo_parcelas'), CampanhaPagamento::count(), CampanhaNota::count(), $this->linhas('campanha_nota_itens')]);
     }
 
     public function test_simular_nao_grava_nada(): void
@@ -196,6 +248,8 @@ class ImportarHiperComprasTest extends TestCase
         $this->assertSame(0, CompraPadaria::count());
         $this->assertSame(0, FichaCadastro::count());
         $this->assertSame(0, FichaFormulario::count());
+        $this->assertSame(0, CampanhaAcordo::count());
+        $this->assertSame(0, CampanhaNota::count());
         $this->assertSame([], Storage::disk(FichaFoto::DISCO)->allFiles());
     }
 
