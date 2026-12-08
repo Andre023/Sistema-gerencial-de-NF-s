@@ -98,7 +98,7 @@ class ImportarHiperComprasTest extends TestCase
                 'parecerEm' => '2026-12-01T15:00:00.000Z', 'responsavel' => 'u1', 'origemHash' => str_repeat('a', 64),
                 'comentarios' => [['texto' => 'Pode cadastrar na seção de frios.', 'autor' => 'Carla Compradora', 'autorId' => 'u1', 'criadoEm' => '2026-12-01T15:01:00.000Z']],
                 'createdAt' => '2026-12-01T12:00:00.000Z', 'updatedAt' => '2026-12-01T15:01:00.000Z'],
-            ['_id' => 'f2', 'razao' => 'Doces Lua', 'descricao' => 'Bala 1kg', 'status' => 'cadastrado', 'parecer' => '', 'responsavel' => 'u2',
+            ['_id' => 'f2', 'razao' => 'Doces Lua', 'descricao' => 'Bala 1kg', 'status' => 'cadastrado', 'responsavel' => 'u2',  // ficha antiga: sem o campo parecer
                 'tratadoPor' => 'Pedro Sem Conta', 'tratadoPorId' => 'u2', 'tratadoEm' => '2026-10-01T10:00:00.000Z', 'qtdFotos' => 1,
                 'createdAt' => '2026-09-20T12:00:00.000Z', 'updatedAt' => '2026-10-01T10:00:00.000Z'],
         ]);
@@ -194,6 +194,7 @@ class ImportarHiperComprasTest extends TestCase
         $f2 = FichaCadastro::where('origem_id', 'f2')->sole();
         $this->assertNull($f2->responsavel_id);
         $this->assertSame('Pedro Sem Conta', $f2->tratado_por);
+        $this->assertSame('', $f2->parecer, 'Ficha antiga, sem o campo parecer, entra sem parecer.');
 
         // Fotos: a válida da ficha aberta entra; a que não é imagem e a de prazo vencido, não.
         $fotos = FichaFoto::all();

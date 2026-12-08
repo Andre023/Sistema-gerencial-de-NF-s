@@ -501,7 +501,8 @@ class ImportarHiperCompras extends Command
                     'bytes_fotos' => null,
                     'fotos_sem_espaco' => isset($f['fotosSemEspaco']) ? (int) $f['fotosSemEspaco'] : null,
                     'status' => $status,
-                    'parecer' => in_array($f['parecer'] ?? '', FichaCadastro::PARECERES, true) ? $f['parecer'] : '',
+                    // Ficha antiga (de antes do parecer existir) não traz o campo: fica sem parecer.
+                    'parecer' => in_array((string) ($f['parecer'] ?? ''), FichaCadastro::PARECERES, true) ? (string) ($f['parecer'] ?? '') : '',
                     'parecer_por' => $f['parecerPor'] ?? null,
                     'parecer_em' => $this->data($f['parecerEm'] ?? null),
                     'responsavel_id' => $this->usuarios[$f['responsavel'] ?? ''] ?? null,
