@@ -75,7 +75,8 @@ export function agreementPayments(row) {
   return payments;
 }
 
-export const buyerKey = row => row.compradorId ? String(row.compradorId) : 'unassigned';
+// Comprador que veio do Hiper e ainda não tem conta aqui: agrupa pelo nome (e não some em "Sem comprador").
+export const buyerKey = row => row.compradorId ? String(row.compradorId) : row.compradorNome ? `nome:${row.compradorNome}` : 'unassigned';
 
 export function buyerOptions(rows = []) {
   const options = new Map();

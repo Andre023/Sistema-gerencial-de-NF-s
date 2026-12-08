@@ -123,14 +123,18 @@ export default function Acordos({ compradores, percentualSugerido }: { comprador
         } finally { setExcluindo(null); }
     }
 
-    const doComprador = comprador === 'todos' ? acordos : acordos.filter(a => (comprador === 'sem' ? !a.compradorId : String(a.compradorId) === comprador));
+    // Sem conta aqui (veio do Hiper), o comprador é filtrado pelo nome: chave "nome:…".
+    const chaveDoComprador = (a: Acordo) => (a.compradorId ? String(a.compradorId) : a.compradorNome ? `nome:${a.compradorNome}` : 'sem');
+    const doComprador = comprador === 'todos' ? acordos : acordos.filter(a => chaveDoComprador(a) === comprador);
     const visiveis = useMemo(() => doComprador.filter(a => acordoCombina(a, buscaAdiada)), [doComprador, buscaAdiada]);
     const pag = paginar(visiveis, pagina, 15);
     const escolhidos = acordos.filter(a => selecionados.includes(a.id) && pagavel(a));
     const daPagina = pag.itens.filter(pagavel);
     const todaPagina = daPagina.length > 0 && daPagina.every(a => selecionados.includes(a.id));
     const opcoesDeComprador = [...new Map([...compradores.map(c => [String(c.id), c.nome] as const),
-        ...acordos.filter(a => a.compradorId).map(a => [String(a.compradorId), a.compradorNome || 'Comprador anterior'] as const)]).entries()];
+        ...acordos.filter(a => a.compradorId).map(a => [String(a.compradorId), a.compradorNome || 'Comprador anterior'] as const),
+        ...acordos.filter(a => !a.compradorId && a.compradorNome).map(a => [`nome:${a.compradorNome}`, `${a.compradorNome} (sem conta)`] as const)]).entries()]
+        .sort((x, y) => x[1].localeCompare(y[1], 'pt-BR'));
     const entrada = { className: classeEntrada, style: estiloEntrada(p) };
     const emEdicao = acordos.find(a => a.id === editando);
 
@@ -197,7 +201,7 @@ export default function Acordos({ compradores, percentualSugerido }: { comprador
                         </Campo>
                         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar por comprador">
                             <span className="mr-1 text-xs font-medium" style={{ color: p.MUTED }}>Comprador</span>
-                            {[['todos', 'Todos'], ...opcoesDeComprador, ...(acordos.some(a => !a.compradorId) ? [['sem', 'Não registrado']] : [])].map(([v, r]) => (
+                            {[['todos', 'Todos'], ...opcoesDeComprador, ...(acordos.some(a => chaveDoComprador(a) === 'sem') ? [['sem', 'Não registrado']] : [])].map(([v, r]) => (
                                 <button key={v} type="button" aria-pressed={comprador === v} onClick={() => { setComprador(v); setPagina(1); }}
                                     className="rounded-md px-2.5 py-1 text-xs font-medium"
                                     style={comprador === v ? { background: p.ACCENT, color: '#fff' } : { color: p.TEXT, border: `1px solid ${p.BORDER}` }}>{r}</button>

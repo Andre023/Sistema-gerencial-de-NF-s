@@ -319,6 +319,15 @@ class ImportarHiperCompras extends Command
                 if ($ja = CampanhaAcordo::where('importado_de', $r['_id'])->value('id')) {
                     $this->acordos[$r['_id']] = $ja;
                     $this->contar('Acordos da campanha já importados antes');
+                    // Conta criada depois da primeira importação: liga agora (só onde estava vazio).
+                    $ligou = $this->ligarConta('campanha_acordos', ['id' => $ja], 'comprador_id', $r['compradorId'] ?? null)
+                        + $this->ligarConta('campanha_acordos', ['id' => $ja], 'lancado_por_id', $r['lancadoPorId'] ?? null);
+                    foreach ($r['pagamentosExternos'] ?? [] as $pg) {
+                        $ligou += $this->ligarConta('campanha_pagamentos', ['uuid' => strtolower((string) $pg['_id'])], 'registrado_por_id', $pg['registradoPorId'] ?? null);
+                    }
+                    if ($ligou) {
+                        $this->contar('Acordos ligados agora a contas criadas depois');
+                    }
 
                     return;
                 }
@@ -476,6 +485,11 @@ class ImportarHiperCompras extends Command
                 if ($ja = FichaCadastro::where('origem_id', $f['_id'])->value('id')) {
                     $mapa[$f['_id']] = $ja;
                     $this->contar('Fichas já importadas antes');
+                    $ligou = $this->ligarConta('fichas_cadastro', ['id' => $ja], 'responsavel_id', $f['responsavel'] ?? null)
+                        + $this->ligarConta('fichas_cadastro', ['id' => $ja], 'tratado_por_id', $f['tratadoPorId'] ?? null);
+                    if ($ligou) {
+                        $this->contar('Fichas ligadas agora a contas criadas depois');
+                    }
                     continue;
                 }
 
@@ -690,6 +704,30 @@ class ImportarHiperCompras extends Command
             }
         }
         $gravar();
+
+        // Contas criadas depois da primeira importação: o histórico delas passa a apontar para a conta.
+        $ligadas = 0;
+        foreach ($this->porEmail as $email => $userId) {
+            $ligadas += DB::table('hiper_historico')->whereNull('user_id')->where('usuario_email', $email)->update(['user_id' => $userId]);
+        }
+        if ($ligadas) {
+            $this->contar('Ações do histórico ligadas agora a contas criadas depois', $ligadas);
+        }
+    }
+
+    /**
+     * Preenche a conta daqui numa linha já importada, quando a pessoa do Hiper
+     * ganhou conta depois (mesmo e-mail). Só preenche o que está vazio: nada
+     * que alguém já escolheu aqui é trocado.
+     */
+    private function ligarConta(string $tabela, array $onde, string $coluna, ?string $hiperId): int
+    {
+        $userId = $this->usuarios[$hiperId ?? ''] ?? null;
+        if (! $userId) {
+            return 0;
+        }
+
+        return DB::table($tabela)->where($onde)->whereNull($coluna)->update([$coluna => $userId]);
     }
 
     // ─── Leitura da pasta ────────────────────────────────────────────────────

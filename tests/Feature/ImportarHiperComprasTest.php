@@ -347,6 +347,28 @@ class ImportarHiperComprasTest extends TestCase
         $this->assertSame(1, $this->actingAs($admin)->getJson(route('hiper.historico.lista', ['acao' => 'LOGIN']))->json('total'));
     }
 
+    public function test_conta_criada_depois_e_ligada_ao_rodar_de_novo(): void
+    {
+        $this->ndjson('historico.ndjson', [
+            ['_id' => 'log9', 'acao' => 'LOGIN', 'entidade' => 'User', 'usuarioNome' => 'Pedro', 'usuarioEmail' => 'pedro@empresa.test', 'criadoEm' => '2026-11-02T09:00:00.000Z'],
+        ]);
+        $this->importar()->assertSuccessful();
+        $f2 = FichaCadastro::where('origem_id', 'f2')->sole();
+        $this->assertNull($f2->responsavel_id);
+
+        // O admin cria a conta do Pedro (mesmo e-mail do Hiper) e roda a importação de novo.
+        $pedro = User::factory()->create(['email' => 'pedro@empresa.test', 'role' => User::ROLE_PRE_LOTE]);
+        $this->importar()->assertSuccessful();
+
+        $this->assertSame($pedro->id, $f2->fresh()->responsavel_id);
+        $this->assertSame($pedro->id, $f2->fresh()->tratado_por_id);
+        $this->assertSame($pedro->id, CampanhaAcordo::where('importado_de', str_repeat('a', 64))->value('lancado_por_id'));
+        $this->assertSame($this->carla->id, CampanhaAcordo::where('importado_de', str_repeat('a', 64))->value('comprador_id'), 'O que já estava ligado não muda.');
+        $this->assertSame($pedro->id, CampanhaPagamento::where('uuid', '22222222-2222-4222-8222-222222222222')->value('registrado_por_id'));
+        $this->assertSame($pedro->id, \App\Models\HiperHistorico::where('importado_de', 'log9')->value('user_id'));
+        $this->assertSame(2, FichaCadastro::count(), 'Ligar não duplica nada.');
+    }
+
     public function test_pasta_que_nao_e_exportacao(): void
     {
         File::put("{$this->pasta}/manifesto.json", json_encode(['formato' => 99]));
