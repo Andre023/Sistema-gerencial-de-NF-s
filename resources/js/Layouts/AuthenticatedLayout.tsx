@@ -1,13 +1,15 @@
 import ApplicationLogo from '@/Components/ApplicationLogo';
-import Dropdown from '@/Components/Dropdown';
 import NavLink from '@/Components/NavLink';
 import ResponsiveNavLink from '@/Components/ResponsiveNavLink';
 import OnlineSidebar from '@/Components/OnlineSidebar';
 import SinoNotificacoes from '@/Components/painel/SinoNotificacoes';
 import NotificacoesProvider from '@/Components/painel/NotificacoesProvider';
 import ChatProvider from '@/Components/chat/ChatProvider';
-import AtalhosDaFila from '@/Components/painel/AtalhosDaFila';
+import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/AtalhosDaFila';
 import Avatar from '@/Components/painel/Avatar';
+import Icone from '@/Components/painel/Icone';
+import { animacaoPainel, estiloNav, SetaMenu } from '@/Components/painel/estiloNav';
+import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { Link, usePage, router } from '@inertiajs/react';
 import { PropsWithChildren, ReactNode, useState, useEffect, useRef, useCallback } from 'react';
 import { User, Permissoes, ConfigTipoCard } from '@/types';
@@ -19,15 +21,11 @@ interface FlashMessage {
     erro?: string;
 }
 
-// ── Ícone Sol ──────────────────────────────────────────────────────────────────
-function IconeSol() {
-    return (
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z" />
-        </svg>
-    );
-}
+// Ícones do botão de tema, no mesmo traço do sino (Icone, 1.75).
+const SOL = 'M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z';
+const LUA = 'M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z';
+const MENU = 'M4 6h16M4 12h16M4 18h16';
+const FECHAR = 'M6 18L18 6M6 6l12 12';
 
 /**
  * Está em alguma seção de Configurações?
@@ -37,16 +35,6 @@ function IconeSol() {
  */
 const emConfiguracoes = () =>
     route().current('configuracoes.*') || route().current('usuarios.*') || route().current('fornecedores.*');
-
-// ── Ícone Lua ──────────────────────────────────────────────────────────────────
-function IconeLua() {
-    return (
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-        </svg>
-    );
-}
 
 export default function AuthenticatedLayout({
     header,
@@ -130,10 +118,29 @@ export default function AuthenticatedLayout({
     // por cima da página que acabou de abrir.
     useEffect(() => router.on('navigate', () => setShowingNavDropdown(false)), []);
 
-    // ── Tokens de cor conforme tema
-    const navBg     = isDark ? 'bg-[#161b22]'   : 'bg-white';
-    const navBorder = isDark ? 'border-[#21262d]' : 'border-gray-100';
-    const pageBg    = isDark ? 'bg-[#0d1117]'   : 'bg-gray-100';
+    // ── Cores da barra: as da paleta do painel (ver estiloNav)
+    const e = estiloNav(isDark);
+    const pageBg = isDark ? 'bg-[#0d1117]' : 'bg-gray-100';
+    const primeiroNome = user.name.split(' ')[0];
+    const atalhos = atalhosDaFila(!!can.usarDevolucoes);
+
+    /** No celular, o atalho fecha o menu antes de rolar, senão rola por baixo dele. */
+    const irPeloCelular = (id: string) => {
+        setShowingNavDropdown(false);
+        irParaSecao(id);
+    };
+
+    const botaoTema = (tamanho: string) => (
+        <button
+            type="button"
+            onClick={toggleTheme}
+            title={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
+            aria-label={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
+            className={`flex items-center justify-center ${tamanho} rounded-md transition-colors duration-150 ${e.botao} ${e.foco}`}
+        >
+            <Icone path={isDark ? SOL : LUA} className="w-[18px] h-[18px]" />
+        </button>
+    );
 
     return (
         <NotificacoesProvider userId={user.id}>
@@ -142,39 +149,35 @@ export default function AuthenticatedLayout({
         <ChatProvider userId={user.id}>
         <div className={`min-h-screen flex flex-col transition-colors duration-200 ${pageBg}`}>
 
-            {/* ── NAVBAR ── */}
-            <nav className={`border-b ${navBorder} ${navBg} shadow-sm sticky top-0 z-40 transition-colors duration-200`}>
-                <div className="mx-auto max-w-screen-2xl px-4 sm:px-6 lg:px-8">
-                    <div className="flex h-16 justify-between items-center gap-2">
+            {/* ── NAVBAR ──
+                Uma linha só, com três coisas: a marca, as telas e as ferramentas
+                da pessoa (sino, tema, conta). Os atalhos da fila moram no menu
+                da setinha ao lado de "Notas", e o e-mail, no menu da conta.
 
-                        {/* Logo + Links — os links completos só cabem a partir de
-                            1024px (5 abas + e-mail + usuário); abaixo disso o menu
-                            vira a sanfona do celular. */}
-                        <div className="flex items-center gap-4 xl:gap-6 min-w-0">
-                            <Link href="/" className="flex shrink-0 items-center">
-                                <ApplicationLogo className={`block h-8 w-auto fill-current ${isDark ? 'text-blue-400' : 'text-blue-700'}`} />
+                A altura continua 64px (h-16) de propósito: a barra de online
+                (sticky top-16) e os atalhos da fila (scroll-mt-20) contam com
+                ela. */}
+            <nav className={`sticky top-0 z-40 border-b transition-colors duration-200 ${e.barra}`}>
+                <div className="mx-auto max-w-screen-2xl px-4 sm:px-6 lg:px-8">
+                    <div className="flex h-16 items-center justify-between gap-4">
+
+                        <div className="flex min-w-0 items-center gap-3 xl:gap-5">
+                            <Link href="/" aria-label="Ir para a fila de notas" className={`flex shrink-0 items-center rounded-md ${e.foco}`}>
+                                <ApplicationLogo className={`block h-7 w-auto fill-current ${e.logo}`} />
                             </Link>
 
-                            {/* `min-w-0` + rolagem: com conta de admin em 1024px são 5 abas
-                                MAIS 5 atalhos, e sem isto o último link passava por
-                                cima do sino. Rolar é melhor que esconder — quem tem
-                                tudo isso continua alcançando tudo.
-
-                                A barra de rolagem fica oculta (scrollbar-oculta): ela
-                                dentro da navbar seria um risco no meio dos links. */}
-                            <div className="hidden lg:flex items-center gap-1 xl:gap-1.5 min-w-0 overflow-x-auto scrollbar-oculta">
-                                <NavLink href={route('notas.index')} active={route().current('notas.*')}>
-                                    Notas
-                                </NavLink>
-
-                                {/* Atalhos para as planilhas da fila. Separados por
-                                    barrinhas dos dois lados: são âncoras dentro de
-                                    uma página, e não telas como os vizinhos. */}
-                                <span className={`self-center w-px h-4 ${isDark ? 'bg-[#30363d]' : 'bg-gray-300'}`} />
-                                <div className="flex items-center gap-0.5">
+                            {/* `min-w-0` + rolagem: rede de segurança para conta de
+                                admin em 1024px com todas as abas. Rolar é melhor que
+                                esconder — quem tem tudo isso continua alcançando
+                                tudo. A barra de rolagem fica oculta
+                                (scrollbar-oculta); os menus abrem fora dela. */}
+                            <div className="hidden lg:flex min-w-0 items-center gap-0.5 xl:gap-1 overflow-x-auto scrollbar-oculta">
+                                <div className="flex shrink-0 items-center">
+                                    <NavLink href={route('notas.index')} active={route().current('notas.*')}>
+                                        Notas
+                                    </NavLink>
                                     <AtalhosDaFila podeVerDevolucoes={!!can.usarDevolucoes} />
                                 </div>
-                                <span className={`self-center w-px h-4 ${isDark ? 'bg-[#30363d]' : 'bg-gray-300'}`} />
 
                                 {can.verEstatisticas && (
                                     <NavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
@@ -202,109 +205,97 @@ export default function AuthenticatedLayout({
                                     </NavLink>
                                 )}
                                 {/* Configurações é de todo mundo: o que muda por
-                                    papel é a lista de seções lá dentro (Usuários,
-                                    Campanha e Fornecedores só para o admin;
-                                    Matriz/Filial e as marcas de fornecedor para
-                                    os demais).
-                                    Usuários e Matriz/Filial deixaram de ser abas
-                                    e viraram seções — eram links demais
-                                    disputando espaço com o sino em 1024px.
-
-                                    O link aponta para a porta (configuracoes.index),
-                                    que manda cada papel para a primeira seção dele. */}
+                                    papel é a lista de seções lá dentro. O link aponta
+                                    para a porta (configuracoes.index), que manda cada
+                                    papel para a primeira seção dele. */}
                                 <NavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
                                     Configurações
                                 </NavLink>
                             </div>
                         </div>
 
-                        {/* Direita: sino + toggle + usuário */}
-                        <div className="hidden lg:flex items-center gap-3 shrink-0">
-
+                        {/* Direita: sino, tema e a conta. Botões sem fundo, que só
+                            ganham cor no passar do mouse: o destaque da tela é da
+                            ação principal da página, não da barra. */}
+                        <div className="hidden lg:flex shrink-0 items-center gap-1">
                             <SinoNotificacoes />
+                            {botaoTema('w-9 h-9')}
 
-                            {/* Botão Dark/Light */}
-                            <button
-                                onClick={toggleTheme}
-                                title={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
-                                className={`
-                                    flex items-center justify-center w-9 h-9 rounded-lg transition-all duration-200
-                                    ${isDark
-                                        ? 'bg-[#21262d] text-yellow-400 hover:bg-[#30363d]'
-                                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                    }
-                                `}
-                            >
-                                {isDark ? <IconeSol /> : <IconeLua />}
-                            </button>
+                            <Menu>
+                                <MenuButton
+                                    className={`group ml-1 flex items-center gap-2 rounded-md py-1 pl-1 pr-1.5 transition-colors duration-150 ${e.botao} ${e.foco}`}
+                                >
+                                    <Avatar user={user} size={28} />
+                                    <span className={`text-sm font-medium ${e.texto}`}>{primeiroNome}</span>
+                                    <SetaMenu />
+                                </MenuButton>
 
-                            {/* O e-mail é o primeiro a sair quando o espaço aperta:
-                                o nome já aparece no botão ao lado.
-
-                                Só a partir de 1536px (2xl) desde que os atalhos das
-                                planilhas entraram na navbar. Em 1280 com conta de
-                                admin — 5 abas mais 5 atalhos — ele era o empurrão
-                                que fazia "Usuários" passar por cima do sino. */}
-                            <span className={`hidden 2xl:block text-sm truncate max-w-[220px] ${isDark ? 'text-[#7d8590]' : 'text-gray-500'}`}>
-                                {user.email}
-                            </span>
-
-                            <Dropdown>
-                                <Dropdown.Trigger>
-                                    <button
-                                        type="button"
-                                        className="flex items-center gap-2 rounded-full bg-blue-600 text-white px-3 py-1.5 text-sm font-medium hover:bg-blue-700 transition"
-                                    >
-                                        <Avatar user={user} size={24} ring="rgba(255,255,255,0.9)" />
-                                        {user.name.split(' ')[0]}
-                                        <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                                            <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
-                                        </svg>
-                                    </button>
-                                </Dropdown.Trigger>
-                                <Dropdown.Content contentClasses={isDark ? 'py-1 bg-[#161b22]' : 'py-1 bg-white'}>
-                                    <Dropdown.Link href={route('profile.edit')}>Perfil</Dropdown.Link>
-                                    <Dropdown.Link href={route('logout')} method="post" as="button">
-                                        Sair
-                                    </Dropdown.Link>
-                                </Dropdown.Content>
-                            </Dropdown>
+                                <MenuItems
+                                    anchor={{ to: 'bottom end', gap: 10 }}
+                                    transition
+                                    className={`z-50 w-60 origin-top-right rounded-lg p-1 focus:outline-none ${e.painel} ${animacaoPainel}`}
+                                >
+                                    <div className="px-2.5 pb-2 pt-1.5">
+                                        <p className={`truncate text-sm font-medium ${e.texto}`}>{user.name}</p>
+                                        <p className={`truncate text-xs ${e.suave}`}>{user.email}</p>
+                                    </div>
+                                    <div className={`mx-1 my-1 h-px ${e.divisor}`} />
+                                    <MenuItem>
+                                        <Link href={route('profile.edit')}
+                                            className={`flex w-full items-center rounded-md px-2.5 py-1.5 text-sm ${e.item}`}>
+                                            Perfil
+                                        </Link>
+                                    </MenuItem>
+                                    <MenuItem>
+                                        <Link href={route('logout')} method="post" as="button"
+                                            className={`flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-sm ${e.item}`}>
+                                            Sair
+                                        </Link>
+                                    </MenuItem>
+                                </MenuItems>
+                            </Menu>
                         </div>
 
-                        {/* Mobile menu button */}
-                        <div className="lg:hidden flex items-center gap-1.5 shrink-0">
+                        {/* Celular: sino, tema e o botão do menu */}
+                        <div className="lg:hidden flex shrink-0 items-center gap-1">
                             <SinoNotificacoes />
+                            {botaoTema('w-10 h-10')}
                             <button
-                                onClick={toggleTheme}
-                                aria-label={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}
-                                className={`flex items-center justify-center w-10 h-10 rounded-lg transition ${isDark ? 'bg-[#21262d] text-yellow-400' : 'bg-gray-100 text-gray-600'}`}
-                            >
-                                {isDark ? <IconeSol /> : <IconeLua />}
-                            </button>
-                            <button
+                                type="button"
                                 onClick={() => setShowingNavDropdown(s => !s)}
-                                aria-label="Abrir menu"
+                                aria-label={showingNavDropdown ? 'Fechar menu' : 'Abrir menu'}
                                 aria-expanded={showingNavDropdown}
-                                className={`inline-flex items-center justify-center rounded-md p-2.5 transition ${isDark ? 'text-[#7d8590] hover:bg-[#21262d]' : 'text-gray-400 hover:bg-gray-100'}`}
+                                className={`flex h-10 w-10 items-center justify-center rounded-md transition-colors duration-150 ${e.botao} ${e.foco}`}
                             >
-                                <svg className="h-6 w-6" stroke="currentColor" fill="none" viewBox="0 0 24 24">
-                                    {showingNavDropdown
-                                        ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                                        : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />}
-                                </svg>
+                                <Icone path={showingNavDropdown ? FECHAR : MENU} className="w-6 h-6" />
                             </button>
                         </div>
                     </div>
                 </div>
 
-                {/* Mobile menu — com altura máxima e rolagem própria: em tela
+                {/* Menu do celular — com altura máxima e rolagem própria: em tela
                     baixa (celular deitado) a lista não cabia e o "Sair" ficava
                     fora do alcance. */}
-                <div className={`${showingNavDropdown ? 'block' : 'hidden'} lg:hidden border-t ${navBorder} max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain`}>
-                    <div className="space-y-1 px-4 pb-3 pt-2">
+                <div className={`${showingNavDropdown ? 'block' : 'hidden'} lg:hidden border-t ${e.barra} max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain`}>
+                    <div className="space-y-0.5 px-2 py-2">
                         <ResponsiveNavLink href={route('notas.index')} active={route().current('notas.*')}>
                             Notas
                         </ResponsiveNavLink>
+
+                        {/* Os atalhos da fila, pendurados em Notas por uma guia fina */}
+                        <div className={`ml-5 border-l pl-2 ${e.guia}`}>
+                            {atalhos.map(a => (
+                                <button
+                                    key={a.id}
+                                    type="button"
+                                    onClick={() => irPeloCelular(a.id)}
+                                    className={`flex w-full min-h-[44px] items-center rounded-md px-3 text-left text-sm font-medium transition-colors duration-150 ${e.subitemCelular} ${e.focoInterno}`}
+                                >
+                                    {a.rotulo}
+                                </button>
+                            ))}
+                        </div>
+
                         {can.verEstatisticas && (
                             <ResponsiveNavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
                                 Estatísticas
@@ -334,10 +325,16 @@ export default function AuthenticatedLayout({
                             Configurações
                         </ResponsiveNavLink>
                     </div>
-                    <div className={`border-t ${navBorder} pb-3 pt-4 px-4`}>
-                        <div className={`text-base font-medium ${isDark ? 'text-[#e6edf3]' : 'text-gray-800'}`}>{user.name}</div>
-                        <div className={`text-sm ${isDark ? 'text-[#7d8590]' : 'text-gray-500'}`}>{user.email}</div>
-                        <div className="mt-3 space-y-1">
+
+                    <div className={`border-t px-2 pb-3 pt-3 ${e.barra}`}>
+                        <div className="flex items-center gap-3 px-3 pb-2">
+                            <Avatar user={user} size={36} />
+                            <div className="min-w-0">
+                                <div className={`truncate text-base font-medium ${e.texto}`}>{user.name}</div>
+                                <div className={`truncate text-sm ${e.suave}`}>{user.email}</div>
+                            </div>
+                        </div>
+                        <div className="space-y-0.5">
                             <ResponsiveNavLink href={route('profile.edit')}>Perfil</ResponsiveNavLink>
                             <ResponsiveNavLink method="post" href={route('logout')} as="button">Sair</ResponsiveNavLink>
                         </div>

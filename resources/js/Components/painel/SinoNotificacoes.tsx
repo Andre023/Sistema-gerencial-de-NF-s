@@ -5,6 +5,7 @@ import { Notificacao } from '@/types';
 import { NOTIFICACAO_LABEL, notificacaoCor, usePaleta, lojaNome } from '@/lib/tema';
 import { useNotificacoes, resumoTipos } from './NotificacoesProvider';
 import Icone from './Icone';
+import { estiloNav } from './estiloNav';
 
 const SINO = 'M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9';
 
@@ -15,6 +16,7 @@ const SINO = 'M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 0
  */
 export default function SinoNotificacoes() {
     const { isDark, p } = usePaleta();
+    const estiloBarra = estiloNav(isDark);
     const { estado, suportado, permissao, pedirPermissao, abrirNota, lerTodas } = useNotificacoes();
 
     const [aberto, setAberto] = useState(false);
@@ -45,8 +47,10 @@ export default function SinoNotificacoes() {
                 type="button"
                 onClick={() => setAberto(a => !a)}
                 title={estado.ativas ? 'Notificações' : 'Notificações desligadas no perfil'}
-                className={`relative flex items-center justify-center w-10 h-10 lg:w-9 lg:h-9 rounded-lg transition-all duration-200 ${
-                    isDark ? 'bg-[#21262d] text-[#e6edf3] hover:bg-[#30363d]' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                aria-label={estado.pendentes > 0 ? `Notificações: ${estado.pendentes} pendente(s)` : 'Notificações'}
+                aria-expanded={aberto}
+                className={`relative flex items-center justify-center w-10 h-10 lg:w-9 lg:h-9 rounded-md transition-colors duration-150 ${estiloBarra.botao} ${estiloBarra.foco} ${
+                    aberto ? (isDark ? 'bg-[#e6edf3]/[.08] text-[#e6edf3]' : 'bg-[#1f2328]/[.06] text-[#1f2328]') : ''
                 }`}
             >
                 <Icone path={SINO} className={`w-5 h-5 ${estado.ativas ? '' : 'opacity-40'}`} />
