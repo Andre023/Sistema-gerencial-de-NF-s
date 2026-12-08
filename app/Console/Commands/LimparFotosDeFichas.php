@@ -21,13 +21,17 @@ class LimparFotosDeFichas extends Command
     {
         $fichas = [];
         $quantas = 0;
+        $falharam = 0;
 
-        FotosDaFicha::vencidas()->chunkById(200, function ($fotos) use (&$fichas, &$quantas) {
+        FotosDaFicha::vencidas()->chunkById(200, function ($fotos) use (&$fichas, &$quantas, &$falharam) {
             foreach ($fotos as $foto) {
                 /** @var FichaFoto $foto */
-                $fichas[$foto->ficha_id] = true;
-                $foto->apagarComArquivo();
-                $quantas++;
+                if ($foto->apagarComArquivo()) {
+                    $fichas[$foto->ficha_id] = true;
+                    $quantas++;
+                } else {
+                    $falharam++;
+                }
             }
         });
 
@@ -36,6 +40,9 @@ class LimparFotosDeFichas extends Command
         }
 
         $this->info("{$quantas} foto(s) de fichas apagada(s).");
+        if ($falharam) {
+            $this->warn("{$falharam} foto(s) não saíram do disco (permissão?). Ficam para a próxima limpeza.");
+        }
 
         return self::SUCCESS;
     }

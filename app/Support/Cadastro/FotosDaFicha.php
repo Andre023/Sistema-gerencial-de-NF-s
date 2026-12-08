@@ -172,7 +172,11 @@ final class FotosDaFicha
             $extensao = $foto['mime'] === 'image/webp' ? 'webp' : 'jpg';
             $caminho = "fichas/{$ficha->id}/" . Str::uuid() . ".{$extensao}";
 
-            Storage::disk(FichaFoto::DISCO)->put($caminho, $foto['conteudo']);
+            // Sem o arquivo no disco, não há foto: a linha não é criada.
+            if (! FichaFoto::gravarArquivo($caminho, $foto['conteudo'])) {
+                report(new \RuntimeException("Não foi possível gravar a foto da ficha {$ficha->id} em {$caminho}."));
+                continue;
+            }
 
             FichaFoto::create([
                 'ficha_id' => $ficha->id,

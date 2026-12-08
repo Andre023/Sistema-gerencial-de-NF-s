@@ -35,10 +35,42 @@ class FichaFoto extends Model
         return $this->belongsTo(FichaCadastro::class, 'ficha_id');
     }
 
-    /** Apaga o arquivo e a linha. Arquivo que já não existe não é erro. */
-    public function apagarComArquivo(): void
+    /**
+     * Grava o arquivo da foto. As pastas nascem com a umask do processo
+     * (0700/0750): a do site (www-data) não deixaria o agendador nem a
+     * importação (ubuntu, do grupo www-data) apagar ou gravar ali. Por isso
+     * quem cria a pasta já a abre para o grupo (2770: o "2" mantém o grupo
+     * www-data nas pastas de baixo). O chmod só vale para o dono da pasta;
+     * nas dos outros ele falha calado, e tudo bem.
+     */
+    public static function gravarArquivo(string $caminho, string $conteudo): bool
     {
-        Storage::disk(self::DISCO)->delete($this->caminho);
+        $disco = Storage::disk(self::DISCO);
+        if (! $disco->put($caminho, $conteudo)) {
+            return false;
+        }
+
+        for ($pasta = dirname($caminho); $pasta !== '.' && $pasta !== '' && $pasta !== '/'; $pasta = dirname($pasta)) {
+            @chmod($disco->path($pasta), 02770);
+        }
+
+        return true;
+    }
+
+    /**
+     * Apaga o arquivo e a linha (arquivo que já não existe não é erro). Se o
+     * arquivo não sair do disco (permissão,
+     * disco cheio), a linha fica: assim a foto continua contando no espaço e
+     * a limpeza tenta de novo amanhã, em vez de deixar um arquivo órfão.
+     */
+    public function apagarComArquivo(): bool
+    {
+        $disco = Storage::disk(self::DISCO);
+        if (! $disco->delete($this->caminho) && $disco->exists($this->caminho)) {
+            return false;
+        }
         $this->delete();
+
+        return true;
     }
 }
