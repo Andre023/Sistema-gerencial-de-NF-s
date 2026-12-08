@@ -85,6 +85,7 @@ export interface Permissoes {
     usarPadaria: boolean;
     gerenciarPadaria: boolean;
     gerenciarCampanha: boolean;
+    verHistoricoHiper: boolean;
 }
 
 /**

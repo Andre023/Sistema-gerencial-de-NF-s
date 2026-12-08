@@ -4,7 +4,14 @@ O Hiper Compras (Padaria, Cadastro de produtos e o controle da Campanha de
 aniversário) agora mora neste sistema. Este roteiro copia para cá o que já
 existe lá: lojas, notas da Padaria, transferências, os acordos da campanha (com
 plano de parcelas e pagamentos) e as notas que os abatem, as fichas do Cadastro
-(com fotos e comentários) e o formulário da ficha.
+(com fotos e comentários), o formulário da ficha e o histórico de ações (quem
+fez o quê, e quando), que vira um arquivo de consulta do admin em **Compras →
+Histórico do Hiper Compras**.
+
+Não vêm: a área "Fornecedores" do Hiper (qual comprador cuida de cada
+fornecedor) e as senhas. O catálogo de fornecedores do Hiper não vira linha
+nenhuma aqui: serve só para ligar notas sem CNPJ ao fornecedor certo do
+cadastro daqui.
 
 A carta da campanha (texto, base de faturamento e prévia) continua a deste
 sistema. A lista de "atendidos" que existia aqui vira acordos pelo comando
@@ -25,7 +32,9 @@ São dois passos: **exportar** do MongoDB do Hiper Compras (só leitura) e
   fornecedor que já existe (pelo CNPJ ou nome) ou fica só com o nome que veio.
   Para criar os que faltam, use `--criar-fornecedores`.
 - As contas casam pelo e-mail. Quem não tem conta aqui continua com o nome nas
-  fichas e nos acordos, mas sem receber avisos.
+  fichas e nos acordos, mas sem receber avisos: o relatório lista essas pessoas
+  (nome e e-mail) para o admin criar as contas em **Usuários**. Nenhuma conta é
+  criada pela importação.
 - Acordo excluído no Hiper vem escondido (como lá); pagamento estornado vem
   marcado como estornado. A NF-e da campanha que já existir aqui (na Campanha ou
   na Padaria) é pulada e aparece no relatório.

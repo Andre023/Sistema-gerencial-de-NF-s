@@ -302,6 +302,50 @@ class ImportarHiperComprasTest extends TestCase
         $this->assertSame(1, UsuarioAcesso::count());
     }
 
+    public function test_catalogo_do_hiper_so_liga_ao_fornecedor_que_ja_existe(): void
+    {
+        // O nome no cadastro daqui é outro; só o CNPJ do catálogo do Hiper liga os dois.
+        $daqui = Fornecedor::create(['nome' => 'DISTRIBUIDORA NOVA COMERCIO LTDA', 'cnpj' => '55.666.777/0001-88']);
+        $this->ndjson('catalogo.ndjson', [
+            ['_id' => 'cat1', 'nome' => 'Distribuidora Nova', 'documento' => '55.666.777/0001-88', 'tipoDocumento' => 'CNPJ'],
+            ['_id' => 'cat2', 'nome' => 'Sem Documento', 'documento' => '', 'tipoDocumento' => 'Sem documento'],
+        ]);
+
+        $this->importar()->assertSuccessful();
+
+        $this->assertSame($daqui->id, CompraPadaria::where('importado_de', 'c2')->value('fornecedor_id'));
+        $this->assertSame(1, Fornecedor::count(), 'O catálogo não cria fornecedor.');
+        $this->assertSame('', CompraPadaria::where('importado_de', 'c2')->value('fornecedor_cnpj'), 'A nota continua com o CNPJ que veio.');
+    }
+
+    public function test_historico_vira_arquivo_de_consulta_do_admin(): void
+    {
+        $this->ndjson('historico.ndjson', [
+            ['_id' => 'log1', 'acao' => 'CRIAR_RECEBIVEL', 'entidade' => 'SupplierReceivable', 'entidadeId' => str_repeat('a', 64),
+                'detalhes' => ['area' => 'aniversario', 'fornecedor' => 'Café Três Corações', 'valorInicialCentavos' => 100000],
+                'usuarioNome' => 'Carla Compradora', 'usuarioEmail' => 'CARLA@empresa.test', 'criadoEm' => '2026-11-01T12:00:00.000Z'],
+            ['_id' => 'log2', 'acao' => 'LOGIN', 'entidade' => 'User', 'detalhes' => ['email' => 'pedro@empresa.test'],
+                'usuarioNome' => 'Pedro', 'usuarioEmail' => 'pedro@empresa.test', 'criadoEm' => '2026-11-02T09:00:00.000Z'],
+        ]);
+
+        $this->importar()->assertSuccessful();
+        $this->importar()->assertSuccessful();
+
+        $this->assertSame(2, \App\Models\HiperHistorico::count(), 'Rodar de novo não duplica.');
+        $log = \App\Models\HiperHistorico::where('importado_de', 'log1')->sole();
+        $this->assertSame($this->carla->id, $log->user_id);
+        $this->assertSame('Café Três Corações', $log->detalhes['fornecedor']);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $this->actingAs($this->carla)->get(route('hiper.historico'))->assertForbidden();
+        $this->actingAs($admin)->get(route('hiper.historico'))->assertOk()
+            ->assertInertia(fn($p) => $p->component('Hiper/Historico')->where('total', 2));
+        $busca = $this->actingAs($admin)->getJson(route('hiper.historico.lista', ['q' => 'Três Corações']))->assertOk()->json();
+        $this->assertSame(1, $busca['total']);
+        $this->assertSame('CRIAR_RECEBIVEL', $busca['linhas'][0]['acao']);
+        $this->assertSame(1, $this->actingAs($admin)->getJson(route('hiper.historico.lista', ['acao' => 'LOGIN']))->json('total'));
+    }
+
     public function test_pasta_que_nao_e_exportacao(): void
     {
         File::put("{$this->pasta}/manifesto.json", json_encode(['formato' => 99]));

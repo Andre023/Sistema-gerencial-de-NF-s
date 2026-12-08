@@ -267,6 +267,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::inertia('/painel', 'Campanha/Painel')->middleware('can:gerenciar-campanha')->name('painel');
     });
 
+    // ── Histórico de ações do Hiper Compras (admin, só consulta) ───────────────
+    Route::middleware('can:ver-historico-hiper')->prefix('hiper/historico')->name('hiper.historico')->group(function () {
+        Route::get('/',      [\App\Http\Controllers\Hiper\HistoricoHiperController::class, 'index'])->name('');
+        Route::get('/lista', [\App\Http\Controllers\Hiper\HistoricoHiperController::class, 'lista'])->name('.lista');
+    });
+
     // ── Cotação CEASA (compras + admin) ────────────────────────────────────────
     //
     // Do estoque baixo das lojas ao pedido: listas de compra, a prévia que vai

@@ -63,6 +63,12 @@ class ImportarHiperCompras extends Command
     private array $fornecedores = [];
     /** _id do acordo no Hiper → id do acordo aqui. */
     private array $acordos = [];
+    /** Catálogo de fornecedores do Hiper: nome comparável → CNPJ/CPF (só para ligar). */
+    private array $catalogo = [];
+    /** E-mail (minúsculo) → id da conta aqui. */
+    private array $porEmail = [];
+    /** NF-e puladas porque já existiam aqui (vão num aviso só). */
+    private array $nfesRepetidas = [];
 
     private array $relatorio = [];
     private array $avisos = [];
@@ -71,7 +77,7 @@ class ImportarHiperCompras extends Command
     {
         $this->pasta = rtrim((string) $this->argument('pasta'), '/\\');
         $this->simular = (bool) $this->option('simular');
-        $this->usuarios = $this->nomes = $this->lojas = $this->fornecedores = $this->acordos = $this->relatorio = $this->avisos = [];
+        $this->usuarios = $this->nomes = $this->lojas = $this->fornecedores = $this->acordos = $this->catalogo = $this->porEmail = $this->nfesRepetidas = $this->relatorio = $this->avisos = [];
 
         $manifesto = $this->lerJson('manifesto.json');
         if (($manifesto['formato'] ?? null) !== 1) {
@@ -88,6 +94,7 @@ class ImportarHiperCompras extends Command
 
         try {
             $this->usuarios();
+            $this->catalogo();
             $this->lojas();
             $this->compras();
             $this->acordos();
@@ -96,6 +103,7 @@ class ImportarHiperCompras extends Command
             $fichas = $this->fichas();
             $this->fotos($fichas);
             $this->formulario();
+            $this->historico();
             if ($this->option('com-acessos')) {
                 $this->acessos();
             }
@@ -107,6 +115,10 @@ class ImportarHiperCompras extends Command
 
         $this->newLine();
         $this->table(['O quê', 'Quantos'], collect($this->relatorio)->map(fn($n, $k) => [$k, $n])->values()->all());
+        if ($n = count($this->nfesRepetidas)) {
+            $this->avisos[] = "NF-e que já existiam aqui e não foram importadas de novo ({$n}): " . implode(', ', array_slice($this->nfesRepetidas, 0, 20))
+                . ($n > 20 ? ' e mais ' . ($n - 20) . '.' : '.');
+        }
         foreach (array_unique($this->avisos) as $aviso) {
             $this->warn($aviso);
         }
@@ -121,6 +133,7 @@ class ImportarHiperCompras extends Command
     private function usuarios(): void
     {
         $porEmail = User::query()->get(['id', 'email'])->mapWithKeys(fn(User $u) => [mb_strtolower(trim($u->email)) => $u->id]);
+        $this->porEmail = $porEmail->all();
         $semConta = [];
 
         foreach ($this->linhas('usuarios.ndjson') as $u) {
@@ -130,13 +143,15 @@ class ImportarHiperCompras extends Command
                 $this->usuarios[$u['_id']] = $id;
                 $this->contar('Usuários do Hiper com conta aqui (mesmo e-mail)');
             } else {
-                $semConta[] = $u['nome'] ?? $u['email'] ?? '?';
+                $semConta[] = trim(($u['nome'] ?? '?') . (! empty($u['email']) ? " ({$u['email']})" : ''));
                 $this->contar('Usuários do Hiper sem conta aqui');
             }
         }
 
+        // As contas não são criadas aqui (decisão de 08/12/2026): a lista vai
+        // para o admin criar em Usuários, com o papel certo. Senha nunca vem.
         if ($semConta) {
-            $this->avisos[] = 'Sem conta aqui (o nome deles fica nas fichas, mas não recebem avisos): ' . implode(', ', $semConta) . '.';
+            $this->avisos[] = 'Sem conta aqui (crie em Usuários; até lá o nome fica nas fichas e acordos, sem avisos): ' . implode(', ', $semConta) . '.';
         }
     }
 
@@ -209,7 +224,7 @@ class ImportarHiperCompras extends Command
                 $numero = ltrim(preg_replace('/\D/', '', (string) ($c['numeroNFe'] ?? '')), '0');
                 if ($numero !== '' && CompraPadaria::where('numero_nfe', $numero)->exists()) {
                     $this->contar('Notas puladas: NF-e já lançada aqui');
-                    $this->avisos[] = "NF-e {$numero} já existe aqui e não foi importada de novo.";
+                    $this->nfesRepetidas[] = $numero;
                     continue;
                 }
 
@@ -272,6 +287,15 @@ class ImportarHiperCompras extends Command
         } else {
             $achado = (strlen($cnpj) === 14 ? FornecedorDaPadaria::comCnpj(Fornecedor::query(), $cnpj)->orderBy('id')->first() : null)
                 ?? Fornecedor::where('nome', mb_strtoupper(trim($nome)))->first();
+            // Sem CNPJ (ou com um que não está aqui), o catálogo do Hiper pode
+            // trazer o documento pelo nome: serve só para ligar, nada é criado.
+            $doCatalogo = $this->catalogo[CampanhaFornecedor::chaveDe($nome)] ?? '';
+            if (! $achado && strlen($doCatalogo) === 14 && $doCatalogo !== $cnpj) {
+                $achado = FornecedorDaPadaria::comCnpj(Fornecedor::query(), $doCatalogo)->orderBy('id')->first();
+                if ($achado) {
+                    $this->contar('Fornecedores ligados ao cadastro daqui pelo catálogo do Hiper');
+                }
+            }
             $id = $achado?->efetivo()->id;
             if (! $id) {
                 $this->contar('Fornecedores das notas sem cadastro aqui (a nota guarda o nome)');
@@ -369,7 +393,7 @@ class ImportarHiperCompras extends Command
                 $numero = ltrim(preg_replace('/\D/', '', (string) ($c['numeroNFe'] ?? '')), '0');
                 if ($numero !== '' && (CampanhaNota::where('numero_nfe', $numero)->exists() || CompraPadaria::where('numero_nfe', $numero)->exists())) {
                     $this->contar('Notas da campanha puladas: NF-e já lançada aqui');
-                    $this->avisos[] = "NF-e {$numero} (campanha) já existe aqui e não foi importada de novo.";
+                    $this->nfesRepetidas[] = $numero;
 
                     return;
                 }
@@ -606,6 +630,65 @@ class ImportarHiperCompras extends Command
                 $this->contar('Contas com área liberada (mesmo e-mail do Hiper)');
             }
         }
+    }
+
+    // ─── Catálogo e histórico ────────────────────────────────────────────────
+
+    /**
+     * O catálogo de fornecedores do Hiper (nome + CNPJ/CPF). Não vira linha
+     * nenhuma aqui: só ajuda a ligar notas e acordos sem CNPJ ao fornecedor
+     * certo do cadastro daqui (ver fornecedor()).
+     */
+    private function catalogo(): void
+    {
+        foreach ($this->linhas('catalogo.ndjson', opcional: true) as $c) {
+            $doc = preg_replace('/\D/', '', (string) ($c['documento'] ?? ''));
+            if (in_array(strlen($doc), [11, 14], true) && trim((string) ($c['nome'] ?? '')) !== '') {
+                $this->catalogo[CampanhaFornecedor::chaveDe((string) $c['nome'])] = $doc;
+            }
+        }
+        if ($this->catalogo) {
+            $this->contar('Catálogo do Hiper: fornecedores com documento (só para ligar)', count($this->catalogo));
+        }
+    }
+
+    /**
+     * O histórico de ações do Hiper, num arquivo de consulta do admin
+     * (hiper_historico). Em lotes, e o que já veio é ignorado pelo _id.
+     */
+    private function historico(): void
+    {
+        $lote = [];
+        $gravar = function () use (&$lote) {
+            if (! $lote) {
+                return;
+            }
+            $novas = DB::table('hiper_historico')->insertOrIgnore($lote);
+            if ($novas) {
+                $this->contar('Ações do histórico importadas', $novas);
+            }
+            if ($novas < count($lote)) {
+                $this->contar('Ações do histórico já importadas antes', count($lote) - $novas);
+            }
+            $lote = [];
+        };
+
+        foreach ($this->linhas('historico.ndjson', opcional: true) as $h) {
+            $email = mb_strtolower(trim((string) ($h['usuarioEmail'] ?? (is_array($h['detalhes'] ?? null) ? ($h['detalhes']['email'] ?? '') : ''))));
+            $detalhes = isset($h['detalhes']) && $h['detalhes'] !== [] ? json_encode($h['detalhes'], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) : null;
+            $lote[] = [
+                'acao' => mb_substr((string) ($h['acao'] ?? ''), 0, 60), 'entidade' => mb_substr((string) ($h['entidade'] ?? ''), 0, 60),
+                'entidade_id' => isset($h['entidadeId']) ? mb_substr((string) $h['entidadeId'], 0, 80) : null,
+                'detalhes' => $detalhes !== false && strlen((string) $detalhes) <= 60000 ? $detalhes : null,
+                'usuario_nome' => mb_substr((string) ($h['usuarioNome'] ?? ''), 0, 255), 'usuario_email' => mb_substr($email, 0, 255),
+                'user_id' => $this->porEmail[$email] ?? null,
+                'criado_em' => $this->data($h['criadoEm'] ?? null), 'importado_de' => (string) $h['_id'],
+            ];
+            if (count($lote) === 500) {
+                $gravar();
+            }
+        }
+        $gravar();
     }
 
     // ─── Leitura da pasta ────────────────────────────────────────────────────

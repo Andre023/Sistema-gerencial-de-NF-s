@@ -14,11 +14,13 @@ import { animacaoPainel, estiloNav, SetaMenu } from '@/Components/painel/estiloN
 
 export interface AreaDeCompras { rota: string; padrao: string; rotulo: string; descricao: string; contador?: number }
 
-export function areasDeCompras(can: { usarPadaria?: boolean; usarCampanha?: boolean; usarCadastro?: boolean }, pendentesCadastro: number): AreaDeCompras[] {
+export function areasDeCompras(can: { usarPadaria?: boolean; usarCampanha?: boolean; usarCadastro?: boolean; verHistoricoHiper?: boolean }, pendentesCadastro: number): AreaDeCompras[] {
     return [
         ...(can.usarPadaria ? [{ rota: 'padaria.inicio', padrao: 'padaria.*', rotulo: 'Padaria', descricao: 'Notas, relatórios, lojas e transferências' }] : []),
         ...(can.usarCampanha ? [{ rota: 'campanha.index', padrao: 'campanha.*', rotulo: 'Campanha', descricao: 'Carta, acordos e notas da campanha de aniversário' }] : []),
         ...(can.usarCadastro ? [{ rota: 'cadastro.fichas', padrao: 'cadastro.*', rotulo: 'Cadastro', descricao: 'Fichas de produtos dos fornecedores', contador: pendentesCadastro }] : []),
+        // O histórico que veio do Hiper Compras: consulta do admin.
+        ...(can.verHistoricoHiper ? [{ rota: 'hiper.historico', padrao: 'hiper.historico', rotulo: 'Histórico do Hiper Compras', descricao: 'As ações registradas no sistema antigo' }] : []),
     ];
 }
 
