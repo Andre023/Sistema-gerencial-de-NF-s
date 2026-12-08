@@ -190,6 +190,10 @@ export default function AuthenticatedLayout({
                                     depois, as telas de um clique só.
                                     Padaria, Campanha e Cadastro: as áreas de compras, num menu só */}
                                 <MenuCompras areas={compras} />
+                                {/* Solicitações: pedir algo a outro setor (de todo mundo) */}
+                                <NavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                                    Solicitações
+                                </NavLink>
 
                                 {can.verEstatisticas && (
                                     <NavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
@@ -211,10 +215,6 @@ export default function AuthenticatedLayout({
                                         Cotação
                                     </NavLink>
                                 )}
-                                {/* Solicitações: pedir algo a outro setor (de todo mundo) */}
-                                <NavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
-                                    Solicitações
-                                </NavLink>
                                 {/* Configurações é de todo mundo: o que muda por
                                     papel é a lista de seções lá dentro. O link aponta
                                     para a porta (configuracoes.index), que manda cada
@@ -322,6 +322,9 @@ export default function AuthenticatedLayout({
                                 </div>
                             </>
                         )}
+                        <ResponsiveNavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                            Solicitações
+                        </ResponsiveNavLink>
                         {can.verEstatisticas && (
                             <ResponsiveNavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
                                 Estatísticas
@@ -342,9 +345,6 @@ export default function AuthenticatedLayout({
                                 Cotação
                             </ResponsiveNavLink>
                         )}
-                        <ResponsiveNavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
-                            Solicitações
-                        </ResponsiveNavLink>
                         <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
                             Configurações
                         </ResponsiveNavLink>
