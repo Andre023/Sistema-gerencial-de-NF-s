@@ -186,6 +186,10 @@ export default function AuthenticatedLayout({
                                     </NavLink>
                                     <AtalhosDaFila podeVerDevolucoes={!!can.usarDevolucoes} />
                                 </div>
+                                {/* Os menus suspensos vêm primeiro e juntos (Notas ⌄ e Compras ⌄);
+                                    depois, as telas de um clique só.
+                                    Padaria, Campanha e Cadastro: as áreas de compras, num menu só */}
+                                <MenuCompras areas={compras} />
 
                                 {can.verEstatisticas && (
                                     <NavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
@@ -202,8 +206,6 @@ export default function AuthenticatedLayout({
                                         Prioridades
                                     </NavLink>
                                 )}
-                                {/* Padaria, Campanha e Cadastro: as áreas de compras, num menu só */}
-                                <MenuCompras areas={compras} />
                                 {can.usarCotacao && (
                                     <NavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
                                         Cotação
@@ -307,6 +309,19 @@ export default function AuthenticatedLayout({
                             ))}
                         </div>
 
+                        {/* Compras: Padaria, Campanha e Cadastro, pendurados por uma guia fina */}
+                        {compras.length > 0 && (
+                            <>
+                                <p className={`flex min-h-[48px] items-center px-3 text-base font-medium ${e.texto}`}>Compras</p>
+                                <div className={`ml-5 border-l pl-2 ${e.guia}`}>
+                                    {compras.map(a => (
+                                        <ResponsiveNavLink key={a.rota} href={route(a.rota)} active={route().current(a.padrao)}>
+                                            {a.rotulo}{(a.contador ?? 0) > 0 ? ` (${a.contador})` : ''}
+                                        </ResponsiveNavLink>
+                                    ))}
+                                </div>
+                            </>
+                        )}
                         {can.verEstatisticas && (
                             <ResponsiveNavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
                                 Estatísticas
@@ -321,19 +336,6 @@ export default function AuthenticatedLayout({
                             <ResponsiveNavLink href={route('prioridades.index')} active={route().current('prioridades.*')}>
                                 Prioridades
                             </ResponsiveNavLink>
-                        )}
-                        {/* Compras: Padaria, Campanha e Cadastro, pendurados por uma guia fina */}
-                        {compras.length > 0 && (
-                            <>
-                                <p className={`flex min-h-[48px] items-center px-3 text-base font-medium ${e.texto}`}>Compras</p>
-                                <div className={`ml-5 border-l pl-2 ${e.guia}`}>
-                                    {compras.map(a => (
-                                        <ResponsiveNavLink key={a.rota} href={route(a.rota)} active={route().current(a.padrao)}>
-                                            {a.rotulo}{(a.contador ?? 0) > 0 ? ` (${a.contador})` : ''}
-                                        </ResponsiveNavLink>
-                                    ))}
-                                </div>
-                            </>
                         )}
                         {can.usarCotacao && (
                             <ResponsiveNavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
