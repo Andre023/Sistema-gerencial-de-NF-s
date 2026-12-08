@@ -457,4 +457,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 });
 
+// Solicitações: o balcão de pedidos entre setores (com partes sem login)
+require __DIR__ . '/solicitacoes.php';
+
 require __DIR__ . '/auth.php';

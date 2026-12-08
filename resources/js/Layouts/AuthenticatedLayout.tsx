@@ -7,6 +7,7 @@ import NotificacoesProvider from '@/Components/painel/NotificacoesProvider';
 import ChatProvider from '@/Components/chat/ChatProvider';
 import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/AtalhosDaFila';
 import MenuCompras, { areasDeCompras } from '@/Components/painel/MenuCompras';
+import { AvisosDoSetorProvider, PilulaDoSetor } from '@/Components/solicitacoes/AvisosDoSetor';
 import Avatar from '@/Components/painel/Avatar';
 import Icone from '@/Components/painel/Icone';
 import usePendentesCadastro from '@/Components/cadastro/usePendentesCadastro';
@@ -151,6 +152,9 @@ export default function AuthenticatedLayout({
         {/* O chat mora dentro do provedor do sino porque divide o mesmo canal
             privado (`usuario.{id}`) — ver ChatProvider. */}
         <ChatProvider userId={user.id}>
+        {/* Solicitações: com o navegador também logado como setor, os avisos de
+            pedido novo chegam em qualquer tela (cartão à esquerda, som próprio). */}
+        <AvisosDoSetorProvider>
         <div className={`min-h-screen flex flex-col transition-colors duration-200 ${pageBg}`}>
 
             {/* ── NAVBAR ──
@@ -205,6 +209,10 @@ export default function AuthenticatedLayout({
                                         Cotação
                                     </NavLink>
                                 )}
+                                {/* Solicitações: pedir algo a outro setor (de todo mundo) */}
+                                <NavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                                    Solicitações
+                                </NavLink>
                                 {/* Configurações é de todo mundo: o que muda por
                                     papel é a lista de seções lá dentro. O link aponta
                                     para a porta (configuracoes.index), que manda cada
@@ -219,6 +227,7 @@ export default function AuthenticatedLayout({
                             ganham cor no passar do mouse: o destaque da tela é da
                             ação principal da página, não da barra. */}
                         <div className="hidden lg:flex shrink-0 items-center gap-1">
+                            <PilulaDoSetor />
                             <SinoNotificacoes />
                             {botaoTema('w-9 h-9')}
 
@@ -259,6 +268,7 @@ export default function AuthenticatedLayout({
 
                         {/* Celular: sino, tema e o botão do menu */}
                         <div className="lg:hidden flex shrink-0 items-center gap-1">
+                            <PilulaDoSetor compacta />
                             <SinoNotificacoes />
                             {botaoTema('w-10 h-10')}
                             <button
@@ -330,6 +340,9 @@ export default function AuthenticatedLayout({
                                 Cotação
                             </ResponsiveNavLink>
                         )}
+                        <ResponsiveNavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                            Solicitações
+                        </ResponsiveNavLink>
                         <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
                             Configurações
                         </ResponsiveNavLink>
@@ -396,6 +409,7 @@ export default function AuthenticatedLayout({
                 <OnlineSidebar currentUserId={user.id} />
             </div>
         </div>
+        </AvisosDoSetorProvider>
         </ChatProvider>
         </NotificacoesProvider>
     );

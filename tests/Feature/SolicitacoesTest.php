@@ -1,0 +1,370 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Events\SolicitacaoAtualizada;
+use App\Models\Solicitacao;
+use App\Models\SolicitacaoPessoa;
+use App\Models\SolicitacaoSetor;
+use App\Models\SolicitacaoTipo;
+use App\Models\User;
+use App\Support\Solicitacoes\SessaoDoSetor;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+/**
+ * Solicitações: o balcão de pedidos entre setores. Quem pede sem login, o
+ * painel do setor (com a senha dividida), quem está fazendo (só o setor vê) e
+ * os setores do administrador.
+ */
+class SolicitacoesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private SolicitacaoSetor $eficiencia;
+    private SolicitacaoSetor $comercial;
+    private SolicitacaoPessoa $maria;
+    private SolicitacaoPessoa $joao;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->eficiencia = SolicitacaoSetor::create(['nome' => 'Eficiência Operacional', 'slug' => 'eficiencia-operacional', 'password' => 'senha-eo']);
+        $this->comercial = SolicitacaoSetor::create(['nome' => 'Comercial', 'slug' => 'comercial', 'password' => 'senha-com']);
+        $this->maria = $this->eficiencia->pessoas()->create(['nome' => 'Maria']);
+        $this->joao = $this->eficiencia->pessoas()->create(['nome' => 'João']);
+    }
+
+    private function pedir(SolicitacaoSetor $setor, array $dados = []): Solicitacao
+    {
+        $this->post(route('solicitacoes.publico.enviar', $setor->slug), array_merge([
+            'nome' => 'Carlos Comprador', 'descricao' => 'Acertar o estoque do café 500g na loja 02.',
+        ], $dados))->assertRedirect();
+
+        return Solicitacao::latest('id')->firstOrFail();
+    }
+
+    /**
+     * Entra como setor sem o actingAs(..., 'setor'): o actingAs troca o guard
+     * PADRÃO da requisição, e no uso real o padrão continua sendo a conta do
+     * sistema (o painel não usa auth:setor).
+     */
+    private function comoSetor(SolicitacaoSetor $setor): static
+    {
+        Auth::guard('setor')->login($setor);
+
+        return $this;
+    }
+
+    public function test_so_cria_tabelas_novas(): void
+    {
+        $arquivo = file_get_contents(database_path('migrations/2026_12_12_100000_create_solicitacoes.php'));
+        $this->assertStringNotContainsString('Schema::table(', $arquivo);
+        $this->assertSame(5, substr_count($arquivo, 'Schema::create('));
+    }
+
+    public function test_quem_pede_sem_login_recebe_o_link_do_pedido(): void
+    {
+        Event::fake([SolicitacaoAtualizada::class]);
+
+        $this->get(route('solicitacoes.publico.setores'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Publico/Setores')->has('setores', 2));
+        $this->get(route('solicitacoes.publico.formulario', 'eficiencia-operacional'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Publico/Formulario')->where('setor.nome', 'Eficiência Operacional')->where('conta', null));
+
+        $resposta = $this->post(route('solicitacoes.publico.enviar', 'eficiencia-operacional'), [
+            'nome' => '  Carlos   Comprador ', 'descricao' => "Acertar o estoque\ndo café.",
+        ]);
+
+        $s = Solicitacao::firstOrFail();
+        $resposta->assertRedirect(route('solicitacoes.publico.acompanhar', $s->codigo))->assertSessionHas('solicitacao_nova', $s->codigo);
+        $this->assertSame('Carlos Comprador', $s->solicitante_nome);
+        $this->assertSame(Solicitacao::ABERTA, $s->status);
+        $this->assertNull($s->solicitante_user_id);
+        $this->assertMatchesRegularExpression('/^[2-9A-HJ-NP-Z]{8}$/', $s->codigo);
+        $this->assertSame(['criada'], $s->eventos()->pluck('tipo')->all());
+        Event::assertDispatched(SolicitacaoAtualizada::class, fn ($e) => $e->setorId === $this->eficiencia->id && $e->evento === 'criada');
+
+        // O código vale com minúsculas e traço, como a pessoa digitar.
+        $digitado = strtolower(substr($s->codigo, 0, 4) . '-' . substr($s->codigo, 4));
+        $this->get(route('solicitacoes.publico.acompanhar', $digitado))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Publico/Acompanhar')->where('solicitacao.status', 'aberta'));
+        $this->get(route('solicitacoes.publico.buscar', ['codigo' => $digitado]))->assertRedirect(route('solicitacoes.publico.acompanhar', $s->codigo));
+        $this->get(route('solicitacoes.publico.acompanhar', 'ZZZZZZZZ'))->assertNotFound();
+    }
+
+    public function test_formulario_pede_nome_descricao_e_tipo_quando_o_setor_tem_tipos(): void
+    {
+        $this->post(route('solicitacoes.publico.enviar', 'comercial'), ['nome' => '   ', 'descricao' => ''])
+            ->assertSessionHasErrors(['nome', 'descricao']);
+
+        $tipo = $this->comercial->tipos()->create(['nome' => 'Acerto de estoque']);
+        $this->post(route('solicitacoes.publico.enviar', 'comercial'), ['nome' => 'Ana', 'descricao' => 'Algo'])
+            ->assertSessionHasErrors('tipo');
+        $this->post(route('solicitacoes.publico.enviar', 'comercial'), ['nome' => 'Ana', 'descricao' => 'Algo', 'tipo' => 999])
+            ->assertSessionHasErrors('tipo');
+
+        $this->assertSame('Acerto de estoque', $this->pedir($this->comercial, ['tipo' => $tipo->id])->tipo);
+        $outro = $this->pedir($this->comercial, ['tipo' => 'outro']);
+        $this->assertNull($outro->tipo);
+        $this->assertNull($outro->tipo_id);
+    }
+
+    public function test_robo_no_campo_isca_e_setor_desativado_nao_gravam(): void
+    {
+        $this->post(route('solicitacoes.publico.enviar', 'comercial'), ['nome' => 'Bot', 'descricao' => 'spam', 'website' => 'http://x'])
+            ->assertRedirect();
+        $this->comercial->update(['ativo' => false]);
+        $this->get(route('solicitacoes.publico.formulario', 'comercial'))->assertNotFound();
+        $this->post(route('solicitacoes.publico.enviar', 'comercial'), ['nome' => 'Ana', 'descricao' => 'Algo'])->assertNotFound();
+
+        $this->assertSame(0, Solicitacao::count());
+    }
+
+    public function test_quem_pediu_nunca_ve_quem_esta_fazendo(): void
+    {
+        $s = $this->pedir($this->eficiencia);
+        $this->comoSetor($this->eficiencia)->postJson(route('solicitacoes.setor.acoes.assumir', $s), ['pessoa_id' => $this->maria->id])->assertOk();
+        Auth::guard('setor')->logout();
+
+        $pagina = $this->get(route('solicitacoes.publico.acompanhar', $s->codigo))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->where('solicitacao.status', 'em_andamento')->missing('solicitacao.pessoa')->missing('solicitacao.eventos'));
+        $this->assertStringNotContainsString('Maria', $pagina->getContent());
+
+        $situacoes = $this->postJson(route('solicitacoes.publico.situacoes'), ['codigos' => [$s->codigo, 'NAOEXISTE']])->assertOk();
+        $this->assertCount(1, $situacoes->json('solicitacoes'));
+        $this->assertStringNotContainsString('Maria', $situacoes->getContent());
+    }
+
+    public function test_login_do_setor_com_a_senha_dividida(): void
+    {
+        $this->get(route('solicitacoes.setor.painel'))->assertRedirect(route('solicitacoes.setor.entrar'));
+        $this->getJson(route('solicitacoes.setor.avisos'))->assertUnauthorized();
+
+        // A conta do sistema (mesmo admin) não abre o painel de um setor.
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $this->actingAs($admin)->get(route('solicitacoes.setor.painel'))->assertRedirect(route('solicitacoes.setor.entrar'));
+
+        $this->post(route('solicitacoes.setor.autenticar'), ['setor' => $this->eficiencia->id, 'senha' => 'senha-com'])->assertSessionHasErrors('senha');
+        $this->post(route('solicitacoes.setor.autenticar'), ['setor' => $this->eficiencia->id, 'senha' => 'senha-eo'])
+            ->assertRedirect(route('solicitacoes.setor.painel'));
+        $this->assertSame($this->eficiencia->id, Auth::guard('setor')->id());
+        // A conta do sistema continua logada junto: são dois logins à parte.
+        $this->assertSame($admin->id, Auth::guard('web')->id());
+
+        $this->get(route('solicitacoes.setor.painel'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Setor/Painel')->where('setor.nome', 'Eficiência Operacional')->has('pessoas', 2));
+
+        $this->post(route('solicitacoes.setor.sair'))->assertRedirect(route('solicitacoes.setor.entrar'));
+        $this->assertNull(Auth::guard('setor')->user());
+        $this->assertSame($admin->id, Auth::guard('web')->id());
+    }
+
+    public function test_setor_desativado_nao_entra(): void
+    {
+        $this->comercial->update(['ativo' => false]);
+        $this->post(route('solicitacoes.setor.autenticar'), ['setor' => $this->comercial->id, 'senha' => 'senha-com'])->assertSessionHasErrors('senha');
+
+        $this->comoSetor($this->comercial)->get(route('solicitacoes.setor.painel'))->assertRedirect(route('solicitacoes.setor.entrar'));
+    }
+
+    public function test_cada_setor_so_ve_e_mexe_nos_proprios_pedidos(): void
+    {
+        $nosso = $this->pedir($this->eficiencia);
+        $deles = $this->pedir($this->comercial, ['descricao' => 'Pedido do comercial']);
+
+        $this->comoSetor($this->eficiencia)->get(route('solicitacoes.setor.painel', ['aba' => 'todas']))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->has('solicitacoes.dados', 1)->where('solicitacoes.dados.0.codigo', $nosso->codigo));
+
+        $this->postJson(route('solicitacoes.setor.acoes.assumir', $deles), ['pessoa_id' => $this->maria->id])->assertNotFound();
+        $this->postJson(route('solicitacoes.setor.acoes.recusar', $deles), ['resposta' => 'não'])->assertNotFound();
+        $this->assertSame(Solicitacao::ABERTA, $deles->fresh()->status);
+    }
+
+    public function test_estou_fazendo_resolvido_e_reabrir(): void
+    {
+        Event::fake([SolicitacaoAtualizada::class]);
+        $s = $this->pedir($this->eficiencia);
+        $outraPessoa = $this->comercial->pessoas()->create(['nome' => 'Pedro']);
+        $this->comoSetor($this->eficiencia);
+
+        // Com a lista de pessoas, dizer quem vai fazer é obrigatório, e só vale gente do setor.
+        $this->postJson(route('solicitacoes.setor.acoes.assumir', $s))->assertJsonValidationErrors('pessoa_id');
+        $this->postJson(route('solicitacoes.setor.acoes.assumir', $s), ['pessoa_id' => $outraPessoa->id])->assertJsonValidationErrors('pessoa_id');
+        $this->maria->update(['ativo' => false]);
+        $this->postJson(route('solicitacoes.setor.acoes.assumir', $s), ['pessoa_id' => $this->maria->id])->assertJsonValidationErrors('pessoa_id');
+        $this->maria->update(['ativo' => true]);
+
+        $this->postJson(route('solicitacoes.setor.acoes.assumir', $s), ['pessoa_id' => $this->maria->id])->assertOk()
+            ->assertJsonPath('solicitacao.status', 'em_andamento')->assertJsonPath('solicitacao.pessoa.nome', 'Maria');
+
+        // Outro computador do setor clica "Estou fazendo" logo depois: fica sabendo quem pegou.
+        $this->postJson(route('solicitacoes.setor.acoes.assumir', $s), ['pessoa_id' => $this->joao->id])->assertStatus(409)
+            ->assertJsonPath('message', 'Maria já está fazendo este pedido. A lista foi atualizada.');
+        $this->assertSame($this->maria->id, $s->fresh()->pessoa_id);
+
+        $this->postJson(route('solicitacoes.setor.acoes.pessoa', $s), ['pessoa_id' => $this->joao->id])->assertOk()
+            ->assertJsonPath('solicitacao.pessoa.nome', 'João');
+        $this->postJson(route('solicitacoes.setor.acoes.resolver', $s), ['resposta' => 'Estoque acertado.'])->assertOk()
+            ->assertJsonPath('solicitacao.status', 'resolvida');
+        $this->postJson(route('solicitacoes.setor.acoes.resolver', $s))->assertStatus(409);
+
+        $fresca = $s->fresh();
+        $this->assertNotNull($fresca->concluida_em);
+        $this->assertSame(['criada', 'assumida', 'trocou', 'resolvida'], $fresca->eventos()->pluck('tipo')->all());
+        $this->assertSame('João', $fresca->eventos()->where('tipo', 'resolvida')->first()->pessoa->nome);
+
+        Auth::guard('setor')->logout();
+        $this->get(route('solicitacoes.publico.acompanhar', $s->codigo))
+            ->assertInertia(fn (Assert $p) => $p->where('solicitacao.status', 'resolvida')->where('solicitacao.resposta', 'Estoque acertado.'));
+
+        $this->comoSetor($this->eficiencia)->postJson(route('solicitacoes.setor.acoes.reabrir', $s))->assertOk()
+            ->assertJsonPath('solicitacao.status', 'aberta')->assertJsonPath('solicitacao.pessoa', null)->assertJsonPath('solicitacao.resposta', null);
+
+        Event::assertDispatched(SolicitacaoAtualizada::class, fn ($e) => $e->evento === 'resolvida');
+    }
+
+    public function test_devolver_para_a_fila_e_recusar_com_motivo(): void
+    {
+        $s = $this->pedir($this->eficiencia);
+        $this->comoSetor($this->eficiencia)->postJson(route('solicitacoes.setor.acoes.assumir', $s), ['pessoa_id' => $this->maria->id])->assertOk();
+        $this->postJson(route('solicitacoes.setor.acoes.devolver', $s))->assertOk()
+            ->assertJsonPath('solicitacao.status', 'aberta')->assertJsonPath('solicitacao.pessoa', null);
+
+        $this->postJson(route('solicitacoes.setor.acoes.recusar', $s), ['resposta' => '   '])->assertJsonValidationErrors('resposta');
+        $this->postJson(route('solicitacoes.setor.acoes.recusar', $s), ['resposta' => 'Não é deste setor.'])->assertOk()
+            ->assertJsonPath('solicitacao.status', 'recusada');
+        $this->assertSame('Não é deste setor.', $s->fresh()->resposta);
+    }
+
+    public function test_setor_sem_lista_de_pessoas_assume_sem_nome(): void
+    {
+        $s = $this->pedir($this->comercial);
+        $this->comoSetor($this->comercial)->postJson(route('solicitacoes.setor.acoes.assumir', $s))->assertOk()
+            ->assertJsonPath('solicitacao.status', 'em_andamento')->assertJsonPath('solicitacao.pessoa', null);
+    }
+
+    public function test_senha_trocada_tira_quem_entrou_com_a_antiga(): void
+    {
+        $this->eficiencia->setRememberToken('token-antigo');
+        $this->eficiencia->save();
+
+        // Sessão aberta com a senha antiga (a marca da sessão é a da senha de antes).
+        $this->comoSetor($this->eficiencia)->withSession(['solicitacoes_setor_marca' => hash('sha256', $this->eficiencia->password)])
+            ->get(route('solicitacoes.setor.painel'))->assertOk();
+
+        SessaoDoSetor::trocarSenha($this->eficiencia->fresh(), 'senha-nova');
+        $fresco = $this->eficiencia->fresh();
+        $this->assertTrue(Hash::check('senha-nova', $fresco->password));
+        $this->assertNotSame('token-antigo', $fresco->getRememberToken());
+
+        $this->comoSetor($fresco)->withSession(['solicitacoes_setor_marca' => hash('sha256', $this->eficiencia->password)])
+            ->get(route('solicitacoes.setor.painel'))->assertRedirect(route('solicitacoes.setor.entrar'));
+        $this->assertNull(Auth::guard('setor')->user());
+    }
+
+    public function test_avisos_contam_a_fila_e_trazem_so_os_pedidos_novos(): void
+    {
+        $primeiro = $this->pedir($this->eficiencia);
+        $this->comoSetor($this->eficiencia);
+
+        // Sem "depois", a tela só fica sabendo de onde partir: nada para anunciar.
+        $this->getJson(route('solicitacoes.setor.avisos'))->assertOk()
+            ->assertJsonPath('abertas', 1)->assertJsonPath('ultimaId', $primeiro->id)->assertJsonCount(0, 'novas');
+
+        $segundo = $this->pedir($this->eficiencia, ['nome' => 'Ana', 'descricao' => 'Outro pedido']);
+        $this->pedir($this->comercial);
+        $this->getJson(route('solicitacoes.setor.avisos', ['depois' => $primeiro->id]))->assertOk()
+            ->assertJsonPath('abertas', 2)->assertJsonCount(1, 'novas')
+            ->assertJsonPath('novas.0.id', $segundo->id)->assertJsonPath('novas.0.solicitante', 'Ana');
+    }
+
+    public function test_ajustes_das_pessoas_e_dos_tipos(): void
+    {
+        $this->comoSetor($this->eficiencia);
+
+        $this->post(route('solicitacoes.setor.pessoas.store'), ['pessoa' => '  maria '])->assertSessionHasErrors('pessoa');
+        $this->post(route('solicitacoes.setor.pessoas.store'), ['pessoa' => 'Carla'])->assertRedirect();
+        $this->patch(route('solicitacoes.setor.pessoas.update', $this->maria), ['ativo' => false])->assertRedirect();
+        $this->assertFalse($this->maria->fresh()->ativo);
+
+        // Quem saiu da lista e volta com o mesmo nome é reativado, e não duplicado.
+        $this->post(route('solicitacoes.setor.pessoas.store'), ['pessoa' => 'Maria'])->assertRedirect();
+        $this->assertTrue($this->maria->fresh()->ativo);
+        $this->assertSame(3, $this->eficiencia->pessoas()->count());
+
+        $this->patch(route('solicitacoes.setor.pessoas.update', $this->joao), ['nome' => 'carla'])->assertSessionHasErrors('nome');
+        $this->patch(route('solicitacoes.setor.pessoas.update', $this->joao), ['nome' => 'João Pedro'])->assertRedirect();
+        $this->assertSame('João Pedro', $this->joao->fresh()->nome);
+
+        $this->post(route('solicitacoes.setor.tipos.store'), ['tipo' => 'Acerto de estoque'])->assertRedirect();
+        $this->assertSame(['Acerto de estoque'], array_column($this->eficiencia->tiposAtivos(), 'nome'));
+
+        // Pessoa e tipo de outro setor: 404.
+        $pedro = $this->comercial->pessoas()->create(['nome' => 'Pedro']);
+        $tipoDeles = SolicitacaoTipo::create(['setor_id' => $this->comercial->id, 'nome' => 'Preço']);
+        $this->patch(route('solicitacoes.setor.pessoas.update', $pedro), ['ativo' => false])->assertNotFound();
+        $this->patch(route('solicitacoes.setor.tipos.update', $tipoDeles), ['ativo' => false])->assertNotFound();
+        $this->assertTrue($pedro->fresh()->ativo);
+    }
+
+    public function test_admin_cria_setores_e_troca_senhas(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $comprador = User::factory()->create(['role' => User::ROLE_COMPRAS]);
+
+        $this->actingAs($comprador)->get(route('solicitacoes.setores.index'))->assertForbidden();
+        $this->actingAs($comprador)->post(route('solicitacoes.setores.store'), ['nome' => 'TI', 'senha' => '123456'])->assertForbidden();
+
+        $this->actingAs($admin)->get(route('solicitacoes.setores.index'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Setores')->has('setores', 2));
+        $this->post(route('solicitacoes.setores.store'), ['nome' => 'Comercial', 'senha' => '123456'])->assertSessionHasErrors('nome');
+        $this->post(route('solicitacoes.setores.store'), ['nome' => 'Eficiência  Operacional 2', 'senha' => '123'])->assertSessionHasErrors('senha');
+        $this->post(route('solicitacoes.setores.store'), ['nome' => 'Prevenção de Perdas', 'senha' => 'segredo1'])->assertRedirect();
+
+        $novo = SolicitacaoSetor::where('nome', 'Prevenção de Perdas')->firstOrFail();
+        $this->assertSame('prevencao-de-perdas', $novo->slug);
+        $this->assertTrue(Hash::check('segredo1', $novo->password));
+
+        // Renomear não muda o link (que já foi passado adiante).
+        $this->patch(route('solicitacoes.setores.update', $novo), ['nome' => 'Prevenção'])->assertRedirect();
+        $this->assertSame('prevencao-de-perdas', $novo->fresh()->slug);
+
+        $this->put(route('solicitacoes.setores.senha', $novo), ['senha' => 'outra-senha'])->assertRedirect();
+        $this->assertTrue(Hash::check('outra-senha', $novo->fresh()->password));
+        $this->patch(route('solicitacoes.setores.update', $novo), ['ativo' => false])->assertRedirect();
+        $this->assertFalse($novo->fresh()->ativo);
+    }
+
+    public function test_pedido_feito_logado_aparece_em_meus_pedidos(): void
+    {
+        $ana = User::factory()->create(['role' => User::ROLE_COMPRAS, 'name' => 'Ana Compras']);
+        $bruno = User::factory()->create(['role' => User::ROLE_COMPRAS]);
+
+        $this->actingAs($ana)->get(route('solicitacoes.publico.formulario', 'comercial'))
+            ->assertInertia(fn (Assert $p) => $p->where('conta.nome', 'Ana Compras'));
+        $s = $this->pedir($this->comercial, ['nome' => 'Ana Compras']);
+        $this->assertSame($ana->id, $s->solicitante_user_id);
+
+        $this->get(route('solicitacoes.index'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Index')->has('meus', 1)->where('meus.0.codigo', $s->codigo)->missing('meus.0.pessoa'));
+        $this->actingAs($bruno)->get(route('solicitacoes.index'))
+            ->assertInertia(fn (Assert $p) => $p->has('meus', 0));
+    }
+
+    public function test_setor_logado_aparece_na_barra_do_sistema(): void
+    {
+        $ana = User::factory()->create(['role' => User::ROLE_COMPRAS]);
+        $this->pedir($this->eficiencia);
+
+        $this->actingAs($ana)->get(route('solicitacoes.index'))
+            ->assertInertia(fn (Assert $p) => $p->where('setorSolicitacoes', null));
+
+        $this->comoSetor($this->eficiencia)->get(route('solicitacoes.index'))
+            ->assertInertia(fn (Assert $p) => $p->where('setorSolicitacoes.nome', 'Eficiência Operacional')->where('setorSolicitacoes.abertas', 1));
+    }
+}

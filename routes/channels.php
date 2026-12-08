@@ -70,3 +70,14 @@ Broadcast::channel('conversa.{conversa}', function (User $user, int $conversa) {
     // um erro 500 no meio de uma inscrição de WebSocket.
     return Conversa::find($conversa)?->temParticipante($user) ?? false;
 });
+
+/*
+ * Solicitações: a fila de um setor (pedido novo, alguém assumiu, resolveu…).
+ * Quem escuta é o PERFIL do setor, que é outro login (guard `setor`) e não uma
+ * conta de `users`. Senha trocada ou setor desativado: SessaoDoSetor recusa.
+ */
+Broadcast::channel('solicitacoes.setor.{setor}', function ($setor, int $id) {
+    $atual = \App\Support\Solicitacoes\SessaoDoSetor::atual(request());
+
+    return $atual !== null && $atual->id === $id;
+}, ['guards' => ['setor']]);
