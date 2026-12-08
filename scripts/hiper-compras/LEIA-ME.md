@@ -56,7 +56,7 @@ scp -r -i ~/.ssh/nfs_deploy C:/hiper-exportacao ubuntu@<servidor>:/tmp/hiper-exp
 Antes, um backup:
 
 ```bash
-cd /var/www/nfs && bash scripts/backup.sh
+cd /var/www/nfs && sudo bash scripts/backup.sh
 ```
 
 Primeiro **simule**: confere tudo e mostra o relatório, sem gravar nada.
