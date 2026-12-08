@@ -16,7 +16,7 @@ class Loja extends Model
 {
     protected $table = 'lojas';
 
-    protected $fillable = ['codigo', 'nome', 'cnpj', 'ativa', 'importado_de'];
+    protected $fillable = ['codigo', 'nome', 'cnpj', 'ativa', 'importado_de', 'created_at', 'updated_at'];
 
     protected $casts = [
         'codigo' => 'integer',

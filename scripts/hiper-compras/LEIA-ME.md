@@ -1,0 +1,95 @@
+# Trazer os dados do Hiper Compras
+
+O Hiper Compras (Padaria e Cadastro de produtos) agora mora neste sistema. Este
+roteiro copia para cá o que já existe lá: lojas, notas da Padaria,
+transferências, fichas do Cadastro (com fotos e comentários) e o formulário da
+ficha. A Campanha de aniversário fica de fora.
+
+São dois passos: **exportar** do MongoDB do Hiper Compras (só leitura) e
+**importar** aqui (só nas tabelas novas).
+
+## O que a importação garante
+
+- Grava só nas tabelas novas (`lojas`, `padaria_*`, `fichas_cadastro`,
+  `ficha_*`, `usuario_acessos`). **Nada que já existe aqui é alterado.**
+- Pode rodar de novo: cada registro guarda o `_id` de origem, e o que já veio é
+  pulado. Nada duplica.
+- Loja com o mesmo código ou nome de uma que já existe aqui é reaproveitada,
+  sem mudar. NF-e que já foi lançada aqui é pulada (e aparece no relatório).
+- O cadastro de fornecedores **não ganha linhas**: a nota se liga ao
+  fornecedor que já existe (pelo CNPJ ou nome) ou fica só com o nome que veio.
+  Para criar os que faltam, use `--criar-fornecedores`.
+- As contas casam pelo e-mail. Quem não tem conta aqui continua com o nome nas
+  fichas, mas sem receber avisos.
+- Foto com o prazo de 14 dias vencido não vem (no Hiper ela já teria sumido).
+
+## Quando fazer
+
+Escolha um horário sem uso (o mesmo do deploy). Do momento da exportação em
+diante, **lance as notas só no sistema novo**: o que for lançado no Hiper
+Compras depois da exportação não vem (dá para exportar e importar de novo, e
+só o que é novo entra, mas uma nota editada lá depois de importada não é
+atualizada aqui).
+
+## 1. Exportar (no computador, de dentro da pasta do Hiper Compras)
+
+Precisa do Node e da pasta `api` do Hiper Compras com `npm install` feito e o
+`.env` dela (é de lá que sai o `MONGODB_URI`; ele não é impresso).
+
+```bash
+cd <pasta do Hiper Compras>/api
+node <pasta deste repositório>/scripts/hiper-compras/exportar.cjs C:/hiper-exportacao
+```
+
+No fim aparecem as contagens (usuários, lojas, notas, transferências, fichas,
+fotos). A pasta `C:/hiper-exportacao` tem **dados da empresa**: não vai para o
+Git, nem para chat, nem para e-mail.
+
+## 2. Levar a pasta para o servidor
+
+```bash
+scp -r -i ~/.ssh/nfs_deploy C:/hiper-exportacao ubuntu@<servidor>:/tmp/hiper-exportacao
+```
+
+## 3. Importar (no servidor, depois do deploy que trouxe as tabelas novas)
+
+Antes, um backup:
+
+```bash
+cd /var/www/nfs && bash scripts/backup.sh
+```
+
+Primeiro **simule**: confere tudo e mostra o relatório, sem gravar nada.
+
+```bash
+cd /var/www/nfs
+php artisan hiper:importar /tmp/hiper-exportacao --simular --com-acessos
+```
+
+Leia o relatório (quantas notas, quais NF-e já existiam, quem ficou sem conta).
+Estando certo, rode de verdade:
+
+```bash
+php artisan hiper:importar /tmp/hiper-exportacao --com-acessos
+```
+
+- `--com-acessos` libera a Padaria e o Cadastro para as contas daqui com o
+  mesmo e-mail de quem tinha essas áreas no Hiper Compras (só liga; nunca tira
+  área de ninguém). Sem ele, libere em **Usuários**.
+- `--criar-fornecedores` cria no cadastro de fornecedores os que as notas
+  trazem e não existem aqui (em maiúsculas, com o CNPJ formatado). Sem ele, o
+  cadastro fica como está.
+
+No fim aparece a memória usada (no teste, 1.500 notas: 4 s e 34 MB).
+
+## 4. Depois
+
+```bash
+rm -rf /tmp/hiper-exportacao
+```
+
+E apague também a pasta de exportação do computador.
+
+Confira no sistema: **Padaria → Visão geral** (totais), **Padaria → Lojas**
+(CNPJ de cada loja, que escolhe a loja sozinho na DANFE) e **Cadastro** (fichas
+em aberto). Quem vai usar precisa da área marcada em **Usuários**.

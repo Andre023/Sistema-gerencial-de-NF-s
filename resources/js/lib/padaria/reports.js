@@ -78,15 +78,22 @@ export function selectReportRows(rows, columns, search, filters = {}, sort = {},
   return result;
 }
 
+/** O mesmo teto do servidor (PadariaController::LIMITE_LINHAS_EXCEL). */
+export const LIMITE_LINHAS_EXCEL = 30000;
+
 export async function exportReport({ format, title, subtitle, columns, rows }) {
   if (!columns.length || !rows.length) throw new Error('Selecione pelo menos uma coluna e um registro.');
   const filename = `${title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '_')}_${new Date().toISOString().slice(0, 10)}`;
   if (format === 'xlsx') {
     // O Excel é montado no servidor, pelo mesmo gerador das outras planilhas do
     // sistema (App\Services\PlanilhaExcel): número vai como número (soma no
-    // Excel), o resto como texto formatado.
-    const linhas = rows.map(row => Object.fromEntries(columns.map(c => [c.key,
-      ['money', 'number', 'percent'].includes(c.type) ? Number(row[c.key] || 0) : (row[c.key] === null || row[c.key] === undefined || row[c.key] === '' ? '' : formatCell(row[c.key], c))])));
+    // Excel), o resto como texto formatado. Cada linha vai como lista de
+    // valores na ordem das colunas — o pedido fica menor e a VM, folgada.
+    if (rows.length > LIMITE_LINHAS_EXCEL) {
+      throw new Error(`O Excel aceita até ${LIMITE_LINHAS_EXCEL.toLocaleString('pt-BR')} linhas por vez (este relatório tem ${rows.length.toLocaleString('pt-BR')}). Filtre por período e baixe em partes.`);
+    }
+    const linhas = rows.map(row => columns.map(c =>
+      ['money', 'number', 'percent'].includes(c.type) ? Number(row[c.key] || 0) : (row[c.key] === null || row[c.key] === undefined || row[c.key] === '' ? '' : formatCell(row[c.key], c))));
     const resposta = await window.axios.post(route('padaria.exportar.excel'), {
       titulo: title, colunas: columns.map(c => ({ key: c.key, label: c.label })), linhas,
     }, { responseType: 'blob' });

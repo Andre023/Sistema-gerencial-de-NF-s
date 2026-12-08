@@ -1,0 +1,526 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\CompraPadaria;
+use App\Models\FichaCadastro;
+use App\Models\FichaFoto;
+use App\Models\FichaFormulario;
+use App\Models\Fornecedor;
+use App\Models\Loja;
+use App\Models\TransferenciaPadaria;
+use App\Models\User;
+use App\Models\UsuarioAcesso;
+use App\Support\Cadastro\FotosDaFicha;
+use App\Support\Padaria\FornecedorDaPadaria;
+use App\Support\Padaria\ProdutoPadaria;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+use SplFileObject;
+
+/**
+ * Traz para cá os dados do Hiper Compras exportados por
+ * scripts/hiper-compras/exportar.cjs: lojas, notas da Padaria,
+ * transferências, fichas do Cadastro (fotos e comentários) e o formulário.
+ *
+ * Regras (as do banco de produção):
+ * - Só grava nas tabelas novas. Nada que já existe aqui é alterado.
+ * - Pode rodar de novo: cada linha guarda o _id do Hiper (importado_de /
+ *   origem_id) e o que já veio é pulado.
+ * - O cadastro de fornecedores só GANHA linhas com --criar-fornecedores; sem
+ *   isso, a nota se liga a um fornecedor que já existe (CNPJ ou nome) ou fica
+ *   só com o nome que veio.
+ * - --simular faz tudo dentro de uma transação desfeita no fim e não grava
+ *   foto: serve para ver o relatório antes.
+ */
+class ImportarHiperCompras extends Command
+{
+    protected $signature = 'hiper:importar
+        {pasta : A pasta gerada pelo scripts/hiper-compras/exportar.cjs}
+        {--simular : Confere tudo e mostra o relatório, sem gravar nada}
+        {--com-acessos : Libera Padaria e Cadastro para as contas daqui com o mesmo e-mail que tinham essas áreas no Hiper Compras}
+        {--criar-fornecedores : Cria no cadastro de fornecedores os que as notas trazem e não existem aqui}';
+
+    protected $description = 'Importa lojas, notas da Padaria, transferências e fichas do Cadastro exportadas do Hiper Compras';
+
+    private string $pasta;
+    private bool $simular;
+
+    /** _id do usuário no Hiper → id da conta aqui (mesmo e-mail). */
+    private array $usuarios = [];
+    /** _id do usuário no Hiper → nome (para "quem fez" quando não há conta aqui). */
+    private array $nomes = [];
+    /** _id da loja no Hiper → id da loja aqui. */
+    private array $lojas = [];
+    /** "CNPJ|NOME" → id do fornecedor (ou null). */
+    private array $fornecedores = [];
+
+    private array $relatorio = [];
+    private array $avisos = [];
+
+    public function handle(): int
+    {
+        $this->pasta = rtrim((string) $this->argument('pasta'), '/\\');
+        $this->simular = (bool) $this->option('simular');
+        $this->usuarios = $this->nomes = $this->lojas = $this->fornecedores = $this->relatorio = $this->avisos = [];
+
+        $manifesto = $this->lerJson('manifesto.json');
+        if (($manifesto['formato'] ?? null) !== 1) {
+            $this->error('A pasta não parece uma exportação do Hiper Compras (manifesto.json com formato 1).');
+
+            return self::FAILURE;
+        }
+
+        $this->info(($this->simular ? 'SIMULAÇÃO — nada será gravado. ' : '') . "Exportação de {$manifesto['exportadoEm']}.");
+
+        if ($this->simular) {
+            DB::beginTransaction();
+        }
+
+        try {
+            $this->usuarios();
+            $this->lojas();
+            $this->compras();
+            $this->transferencias();
+            $fichas = $this->fichas();
+            $this->fotos($fichas);
+            $this->formulario();
+            if ($this->option('com-acessos')) {
+                $this->acessos();
+            }
+        } finally {
+            if ($this->simular) {
+                DB::rollBack();
+            }
+        }
+
+        $this->newLine();
+        $this->table(['O quê', 'Quantos'], collect($this->relatorio)->map(fn($n, $k) => [$k, $n])->values()->all());
+        foreach (array_unique($this->avisos) as $aviso) {
+            $this->warn($aviso);
+        }
+        $this->info($this->simular ? 'Simulação concluída: nada foi gravado.' : 'Importação concluída.');
+        $this->line(sprintf('Memória máxima usada: %.0f MB.', memory_get_peak_usage(true) / 1048576));
+
+        return self::SUCCESS;
+    }
+
+    // ─── Usuários (só para casar com as contas daqui) ────────────────────────
+
+    private function usuarios(): void
+    {
+        $porEmail = User::query()->get(['id', 'email'])->mapWithKeys(fn(User $u) => [mb_strtolower(trim($u->email)) => $u->id]);
+        $semConta = [];
+
+        foreach ($this->linhas('usuarios.ndjson') as $u) {
+            $this->nomes[$u['_id']] = (string) ($u['nome'] ?? '');
+            $id = $porEmail[mb_strtolower(trim((string) ($u['email'] ?? '')))] ?? null;
+            if ($id) {
+                $this->usuarios[$u['_id']] = $id;
+                $this->contar('Usuários do Hiper com conta aqui (mesmo e-mail)');
+            } else {
+                $semConta[] = $u['nome'] ?? $u['email'] ?? '?';
+                $this->contar('Usuários do Hiper sem conta aqui');
+            }
+        }
+
+        if ($semConta) {
+            $this->avisos[] = 'Sem conta aqui (o nome deles fica nas fichas, mas não recebem avisos): ' . implode(', ', $semConta) . '.';
+        }
+    }
+
+    // ─── Lojas ───────────────────────────────────────────────────────────────
+
+    private function lojas(): void
+    {
+        foreach ($this->linhas('lojas.ndjson') as $l) {
+            if ($ja = Loja::where('importado_de', $l['_id'])->value('id')) {
+                $this->lojas[$l['_id']] = $ja;
+                $this->contar('Lojas já importadas antes');
+                continue;
+            }
+
+            $nome = trim((string) $l['nome']);
+            $igual = Loja::where('codigo', (int) $l['codigo'])->orWhere('nome', $nome)->first();
+            if ($igual) {
+                $this->lojas[$l['_id']] = $igual->id;
+                $this->contar('Lojas que já existiam aqui (mesmo código ou nome), mantidas como estão');
+                continue;
+            }
+
+            $cnpj = preg_replace('/\D/', '', (string) ($l['cnpj'] ?? ''));
+            $loja = Loja::create([
+                'codigo' => (int) $l['codigo'], 'nome' => $nome, 'cnpj' => strlen($cnpj) === 14 ? $cnpj : null,
+                'ativa' => (bool) ($l['ativa'] ?? true), 'importado_de' => $l['_id'],
+                'created_at' => $this->data($l['createdAt'] ?? null), 'updated_at' => $this->data($l['updatedAt'] ?? null),
+            ]);
+            $this->lojas[$l['_id']] = $loja->id;
+            $this->contar('Lojas importadas');
+        }
+    }
+
+    // ─── Notas da Padaria ────────────────────────────────────────────────────
+
+    private function compras(): void
+    {
+        $lote = [];
+        foreach ($this->linhas('compras.ndjson') as $c) {
+            $lote[] = $c;
+            if (count($lote) === 200) {
+                $this->gravarCompras($lote);
+                $lote = [];
+            }
+        }
+        $this->gravarCompras($lote);
+    }
+
+    private function gravarCompras(array $lote): void
+    {
+        if (! $lote) {
+            return;
+        }
+
+        $jaVieram = CompraPadaria::whereIn('importado_de', array_column($lote, '_id'))->pluck('importado_de')->flip();
+
+        $this->emTransacao(function () use ($lote, $jaVieram) {
+            foreach ($lote as $c) {
+                if (isset($jaVieram[$c['_id']])) {
+                    $this->contar('Notas já importadas antes');
+                    continue;
+                }
+
+                $lojaId = $this->lojas[$c['lojaDestino'] ?? ''] ?? null;
+                if (! $lojaId) {
+                    $this->contar('Notas puladas: loja não encontrada');
+                    continue;
+                }
+
+                $numero = ltrim(preg_replace('/\D/', '', (string) ($c['numeroNFe'] ?? '')), '0');
+                if ($numero !== '' && CompraPadaria::where('numero_nfe', $numero)->exists()) {
+                    $this->contar('Notas puladas: NF-e já lançada aqui');
+                    $this->avisos[] = "NF-e {$numero} já existe aqui e não foi importada de novo.";
+                    continue;
+                }
+
+                $tipo = (string) ($c['tipoCompra'] ?? 'Para venda');
+                if (! in_array($tipo, CompraPadaria::TIPOS, true)) {
+                    $this->contar("Notas com tipo \"{$tipo}\" gravadas como \"Outros\"");
+                    $tipo = 'Outros';
+                }
+
+                $itens = array_values(array_filter($c['itens'] ?? [], fn($i) => trim((string) ($i['descricao'] ?? '')) !== ''));
+                $total = round(array_sum(array_map(fn($i) => (float) ($i['quantidade'] ?? 0) * (float) ($i['custoUnitario'] ?? 0), $itens)), 2);
+                if (abs($total - (float) ($c['custoTotalCompra'] ?? $total)) > 0.01) {
+                    $this->contar('Notas com total recalculado pelos itens');
+                }
+
+                $nome = trim((string) ($c['fornecedor'] ?? '')) ?: 'Fornecedor não informado';
+                $cnpj = preg_replace('/\D/', '', (string) ($c['cnpjFornecedor'] ?? ''));
+
+                $compra = CompraPadaria::create([
+                    'loja_id' => $lojaId, 'tipo_compra' => $tipo,
+                    'fornecedor_id' => $this->fornecedor($nome, $cnpj),
+                    'fornecedor_nome' => mb_substr($nome, 0, 255), 'fornecedor_cnpj' => $cnpj,
+                    'cnpj_destinatario' => preg_replace('/\D/', '', (string) ($c['cnpjDestinatario'] ?? '')),
+                    'numero_nfe' => $numero !== '' ? $numero : null,
+                    'data_compra' => substr((string) $c['dataCompra'], 0, 10),
+                    'valor_total' => $total, 'importado_de' => $c['_id'],
+                    'created_at' => $this->data($c['createdAt'] ?? null), 'updated_at' => $this->data($c['updatedAt'] ?? null),
+                ]);
+
+                DB::table('padaria_compra_itens')->insert(array_map(fn($i, $ordem) => [
+                    'compra_id' => $compra->id, 'ordem' => $ordem,
+                    'descricao' => mb_substr(trim((string) $i['descricao']), 0, 255),
+                    'quantidade' => (float) ($i['quantidade'] ?? 0), 'custo_unitario' => (float) ($i['custoUnitario'] ?? 0),
+                    'gtin' => mb_substr(trim((string) ($i['gtin'] ?? '')), 0, 20),
+                    'referencia_fornecedor' => mb_substr(trim((string) ($i['referenciaFornecedor'] ?? '')), 0, 60),
+                    'produto_chave' => ProdutoPadaria::chave($i['descricao']),
+                    'produto_gtin' => ProdutoPadaria::gtin($i['gtin'] ?? ''),
+                ], $itens, array_keys($itens)));
+
+                $this->contar('Notas importadas');
+                $this->contar('Itens de notas importados', count($itens));
+            }
+        });
+    }
+
+    /** O fornecedor do cadastro daqui, sem criar (a não ser com --criar-fornecedores). */
+    private function fornecedor(string $nome, string $cnpj): ?int
+    {
+        $chave = $cnpj . '|' . mb_strtoupper($nome);
+        if (array_key_exists($chave, $this->fornecedores)) {
+            return $this->fornecedores[$chave];
+        }
+
+        if ($this->option('criar-fornecedores')) {
+            $antes = Fornecedor::count();
+            $id = FornecedorDaPadaria::resolver($nome, $cnpj)->id;
+            if (Fornecedor::count() > $antes) {
+                $this->contar('Fornecedores criados no cadastro');
+            }
+        } else {
+            $achado = (strlen($cnpj) === 14 ? FornecedorDaPadaria::comCnpj(Fornecedor::query(), $cnpj)->orderBy('id')->first() : null)
+                ?? Fornecedor::where('nome', mb_strtoupper(trim($nome)))->first();
+            $id = $achado?->efetivo()->id;
+            if (! $id) {
+                $this->contar('Fornecedores das notas sem cadastro aqui (a nota guarda o nome)');
+            }
+        }
+
+        return $this->fornecedores[$chave] = $id;
+    }
+
+    // ─── Transferências ──────────────────────────────────────────────────────
+
+    private function transferencias(): void
+    {
+        $this->emTransacao(function () {
+            foreach ($this->linhas('transferencias.ndjson') as $t) {
+                if (TransferenciaPadaria::where('importado_de', $t['_id'])->exists()) {
+                    $this->contar('Transferências já importadas antes');
+                    continue;
+                }
+                $origem = $this->lojas[$t['origem'] ?? ''] ?? null;
+                $destino = $this->lojas[$t['destino'] ?? ''] ?? null;
+                if (! $origem || ! $destino) {
+                    $this->contar('Transferências puladas: loja não encontrada');
+                    continue;
+                }
+
+                $transferencia = TransferenciaPadaria::create([
+                    'loja_origem_id' => $origem, 'loja_destino_id' => $destino,
+                    'data_transferencia' => substr((string) ($t['dataTransferencia'] ?? $t['createdAt']), 0, 10),
+                    'observacao' => isset($t['observacao']) ? mb_substr((string) $t['observacao'], 0, 1000) : null,
+                    'importado_de' => $t['_id'],
+                    'created_at' => $this->data($t['createdAt'] ?? null), 'updated_at' => $this->data($t['updatedAt'] ?? null),
+                ]);
+                foreach (array_values($t['itens'] ?? []) as $ordem => $i) {
+                    $transferencia->itens()->create([
+                        'ordem' => $ordem, 'descricao' => mb_substr(trim((string) $i['descricao']), 0, 255),
+                        'quantidade' => (float) $i['quantidade'], 'gtin' => mb_substr(trim((string) ($i['gtin'] ?? '')), 0, 20),
+                    ]);
+                }
+                $this->contar('Transferências importadas');
+            }
+        });
+    }
+
+    // ─── Fichas do Cadastro ──────────────────────────────────────────────────
+
+    /** @return array<string,int> _id da ficha no Hiper → id aqui */
+    private function fichas(): array
+    {
+        $mapa = [];
+
+        $this->emTransacao(function () use (&$mapa) {
+            foreach ($this->linhas('fichas.ndjson') as $f) {
+                if ($ja = FichaCadastro::where('origem_id', $f['_id'])->value('id')) {
+                    $mapa[$f['_id']] = $ja;
+                    $this->contar('Fichas já importadas antes');
+                    continue;
+                }
+
+                $status = in_array($f['status'] ?? '', FichaCadastro::STATUS, true) ? $f['status'] : 'pendente';
+                $ficha = FichaCadastro::create([
+                    'razao' => mb_substr((string) ($f['razao'] ?? ''), 0, 160),
+                    'cnpj' => mb_substr((string) ($f['cnpj'] ?? ''), 0, 14),
+                    'descricao' => mb_substr((string) ($f['descricao'] ?? ''), 0, 200),
+                    'marca' => mb_substr((string) ($f['marca'] ?? ''), 0, 100),
+                    'peso' => mb_substr((string) ($f['peso'] ?? ''), 0, 60),
+                    'ean' => mb_substr((string) ($f['ean'] ?? ''), 0, 700),
+                    'dun' => mb_substr((string) ($f['dun'] ?? ''), 0, 700),
+                    'compra' => in_array($f['compra'] ?? '', ['', 'Caixa', 'Unidade', 'Quilo'], true) ? ($f['compra'] ?? '') : '',
+                    'qtd' => isset($f['qtd']) ? (float) $f['qtd'] : null,
+                    'ncm' => preg_match('/^\d{8}$/', (string) ($f['ncm'] ?? '')) ? $f['ncm'] : '',
+                    'codforn' => mb_substr((string) ($f['codforn'] ?? ''), 0, 60),
+                    'custo' => isset($f['custo']) ? (float) $f['custo'] : null,
+                    'gestor' => mb_substr((string) ($f['gestor'] ?? ''), 0, 100),
+                    'observacao' => isset($f['observacao']) && $f['observacao'] !== '' ? (string) $f['observacao'] : null,
+                    'extras' => ! empty($f['extras']) ? $f['extras'] : null,
+                    'campos_snapshot' => $f['camposSnapshot'] ?? null,
+                    'qtd_fotos' => (int) ($f['qtdFotos'] ?? 0),
+                    'bytes_fotos' => null,
+                    'fotos_sem_espaco' => isset($f['fotosSemEspaco']) ? (int) $f['fotosSemEspaco'] : null,
+                    'status' => $status,
+                    'parecer' => in_array($f['parecer'] ?? '', FichaCadastro::PARECERES, true) ? $f['parecer'] : '',
+                    'parecer_por' => $f['parecerPor'] ?? null,
+                    'parecer_em' => $this->data($f['parecerEm'] ?? null),
+                    'responsavel_id' => $this->usuarios[$f['responsavel'] ?? ''] ?? null,
+                    'tratado_por' => $f['tratadoPor'] ?? null,
+                    'tratado_por_id' => $this->usuarios[$f['tratadoPorId'] ?? ''] ?? null,
+                    'tratado_em' => $this->data($f['tratadoEm'] ?? null),
+                    'origem_hash' => $f['origemHash'] ?? null,
+                    'origem_id' => $f['_id'],
+                    'created_at' => $this->data($f['createdAt'] ?? null), 'updated_at' => $this->data($f['updatedAt'] ?? null),
+                ]);
+                $mapa[$f['_id']] = $ficha->id;
+                $this->contar('Fichas importadas');
+
+                if (! empty($f['responsavel']) && ! isset($this->usuarios[$f['responsavel']])) {
+                    $this->contar('Fichas cujo comprador não tem conta aqui (ficam sem responsável)');
+                }
+
+                foreach ($f['comentarios'] ?? [] as $c) {
+                    DB::table('ficha_comentarios')->insert([
+                        'ficha_id' => $ficha->id, 'user_id' => $this->usuarios[$c['autorId'] ?? ''] ?? null,
+                        'autor' => mb_substr((string) ($c['autor'] ?? ($this->nomes[$c['autorId'] ?? ''] ?? '')), 0, 255),
+                        'texto' => mb_substr((string) $c['texto'], 0, 1000),
+                        'created_at' => $this->data($c['criadoEm'] ?? null) ?? now(), 'updated_at' => $this->data($c['criadoEm'] ?? null) ?? now(),
+                    ]);
+                    $this->contar('Comentários de fichas importados');
+                }
+            }
+        });
+
+        return $mapa;
+    }
+
+    /** Fotos das fichas. O caminho leva o _id do Hiper: a mesma foto nunca entra duas vezes. */
+    private function fotos(array $fichas): void
+    {
+        $tocadas = [];
+        $limite = now()->subDays(FichaFoto::DIAS_DE_VALIDADE);
+
+        foreach ($this->linhas('fotos.ndjson') as $foto) {
+            $fichaId = $fichas[$foto['ficha'] ?? ''] ?? null;
+            if (! $fichaId) {
+                $this->contar('Fotos puladas: ficha não encontrada');
+                continue;
+            }
+            $prazo = $this->data($foto['createdAt'] ?? null);
+            if ($prazo && $prazo->lessThanOrEqualTo($limite)) {
+                $this->contar('Fotos puladas: prazo de 14 dias já vencido');
+                continue;
+            }
+
+            $conteudo = @file_get_contents($this->pasta . '/' . $foto['arquivo']);
+            $mime = $conteudo !== false ? FotosDaFicha::tipoReal($conteudo) : null;
+            if (! $mime) {
+                $this->contar('Fotos puladas: arquivo ausente ou não é JPEG/WebP');
+                continue;
+            }
+
+            $caminho = "fichas/{$fichaId}/hiper-{$foto['_id']}." . ($mime === 'image/webp' ? 'webp' : 'jpg');
+            if (FichaFoto::where('caminho', $caminho)->exists()) {
+                $this->contar('Fotos já importadas antes');
+                continue;
+            }
+
+            if (! $this->simular) {
+                if (! FichaFoto::gravarArquivo($caminho, $conteudo)) {
+                    $this->contar('Fotos puladas: não foi possível gravar no disco (permissão?)');
+                    continue;
+                }
+                FichaFoto::create([
+                    'ficha_id' => $fichaId, 'ordem' => (int) ($foto['ordem'] ?? 0), 'mime' => $mime,
+                    'tamanho' => strlen($conteudo), 'caminho' => $caminho, 'prazo_desde' => $prazo,
+                ]);
+                $tocadas[$fichaId] = true;
+            }
+            $this->contar('Fotos importadas');
+            $this->contar('Espaço das fotos importadas (KB)', (int) ceil(strlen($conteudo) / 1024));
+        }
+
+        foreach (array_keys($tocadas) as $id) {
+            FotosDaFicha::recontar($id);
+        }
+    }
+
+    private function formulario(): void
+    {
+        $doc = $this->lerJson('formulario.json', obrigatorio: false);
+        if (! $doc) {
+            $this->contar('Formulário da ficha: não veio (fica o padrão)');
+
+            return;
+        }
+        if (FichaFormulario::exists()) {
+            $this->contar('Formulário da ficha: já há um salvo aqui, mantido');
+
+            return;
+        }
+
+        $config = array_diff_key($doc, array_flip(['_id', '__v', 'createdAt', 'updatedAt', 'revision']));
+        FichaFormulario::create(['revision' => (int) ($doc['revision'] ?? 1), 'config' => $config]);
+        $this->contar('Formulário da ficha: importado');
+    }
+
+    /** Padaria e Cadastro para quem tinha a área no Hiper (só liga; nunca tira nada). */
+    private function acessos(): void
+    {
+        foreach ($this->linhas('usuarios.ndjson') as $u) {
+            $userId = $this->usuarios[$u['_id']] ?? null;
+            $areas = (array) ($u['areas'] ?? []);
+            if (! $userId || ! array_intersect($areas, ['padaria', 'cadastro'])) {
+                continue;
+            }
+
+            $acesso = UsuarioAcesso::firstOrNew(['user_id' => $userId]);
+            $acesso->padaria = $acesso->padaria || in_array('padaria', $areas, true);
+            if (in_array('cadastro', $areas, true)) {
+                $acesso->cadastro = true;
+                $acesso->perfil_cadastro ??= in_array($u['perfil'] ?? '', ['comprador', 'auxiliar'], true) ? $u['perfil'] : 'auxiliar';
+            }
+            if ($acesso->isDirty()) {
+                $acesso->save();
+                $this->contar('Contas com área liberada (mesmo e-mail do Hiper)');
+            }
+        }
+    }
+
+    // ─── Leitura da pasta ────────────────────────────────────────────────────
+
+    /** Lê um .ndjson linha a linha (a exportação pode ser grande e a VM tem 1 GB). */
+    private function linhas(string $arquivo): \Generator
+    {
+        $caminho = "{$this->pasta}/{$arquivo}";
+        if (! is_file($caminho)) {
+            throw new RuntimeException("Falta {$arquivo} na pasta da exportação.");
+        }
+
+        $f = new SplFileObject($caminho);
+        foreach ($f as $n => $linha) {
+            if (trim((string) $linha) === '') {
+                continue;
+            }
+            $dado = json_decode($linha, true);
+            if (! is_array($dado)) {
+                throw new RuntimeException("{$arquivo}, linha " . ($n + 1) . ': não é JSON.');
+            }
+            yield $dado;
+        }
+    }
+
+    private function lerJson(string $arquivo, bool $obrigatorio = true): ?array
+    {
+        $caminho = "{$this->pasta}/{$arquivo}";
+        if (! is_file($caminho)) {
+            if ($obrigatorio) {
+                throw new RuntimeException("Falta {$arquivo} na pasta da exportação.");
+            }
+
+            return null;
+        }
+
+        return json_decode((string) file_get_contents($caminho), true);
+    }
+
+    private function data(?string $iso): ?CarbonImmutable
+    {
+        return $iso ? CarbonImmutable::parse($iso)->setTimezone(config('app.timezone')) : null;
+    }
+
+    /** Na simulação já há uma transação aberta por fora; fora dela, cada parte grava junta. */
+    private function emTransacao(callable $fazer): void
+    {
+        $this->simular ? $fazer() : DB::transaction($fazer);
+    }
+
+    private function contar(string $o, int $quantos = 1): void
+    {
+        $this->relatorio[$o] = ($this->relatorio[$o] ?? 0) + $quantos;
+    }
+}

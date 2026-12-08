@@ -69,8 +69,16 @@ class PadariaController extends Controller
     }
 
     /**
+     * Teto de linhas por arquivo. O Excel é montado na memória do PHP (128 MB
+     * na VM); 30 mil linhas de 12 colunas ficam bem abaixo disso. Mais que
+     * isso, a tela pede para filtrar por período (lib/padaria/reports.js).
+     */
+    public const LIMITE_LINHAS_EXCEL = 30000;
+
+    /**
      * Excel do relatório que a tela montou (linhas e colunas escolhidas). Quem
      * gera o arquivo é o mesmo PlanilhaExcel das outras exportações do sistema.
+     * Cada linha chega como lista de valores, na ordem das colunas.
      */
     public function excel(Request $request): RespostaHttp
     {
@@ -79,12 +87,15 @@ class PadariaController extends Controller
             'colunas'         => ['required', 'array', 'min:1', 'max:40'],
             'colunas.*.key'   => ['required', 'string', 'max:60'],
             'colunas.*.label' => ['required', 'string', 'max:120'],
-            'linhas'          => ['present', 'array', 'max:60000'],
-        ]);
+            'linhas'          => ['present', 'array', 'max:' . self::LIMITE_LINHAS_EXCEL],
+        ], ['linhas.max' => 'O Excel aceita até 30.000 linhas por vez. Filtre por período e baixe em partes.']);
 
-        $chaves = array_column($dados['colunas'], 'key');
+        $quantas = count($dados['colunas']);
         $linhas = array_map(
-            fn($linha) => array_map(fn($k) => is_array($linha) ? ($linha[$k] ?? '') : '', $chaves),
+            fn($linha) => array_map(
+                fn($v) => is_int($v) || is_float($v) ? $v : (is_scalar($v) ? (string) $v : ''),
+                array_slice(array_pad(is_array($linha) ? array_values($linha) : [], $quantas, ''), 0, $quantas),
+            ),
             $dados['linhas'],
         );
 

@@ -369,7 +369,7 @@ class PadariaTest extends TestCase
         $resposta = $this->actingAs($this->padeira)->post(route('padaria.exportar.excel'), [
             'titulo' => 'Compras por nota',
             'colunas' => [['key' => 'numeroNFe', 'label' => 'NF-e'], ['key' => 'custoTotalCompra', 'label' => 'Total']],
-            'linhas' => [['numeroNFe' => '123', 'custoTotalCompra' => 10.5], ['numeroNFe' => '124', 'custoTotalCompra' => 7]],
+            'linhas' => [['123', 10.5], ['124', 7]],
         ]);
 
         $resposta->assertOk()->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -377,6 +377,10 @@ class PadariaTest extends TestCase
         $this->assertStringStartsWith('PK', $resposta->getContent());
 
         $this->actingAs($this->padeira)->postJson(route('padaria.exportar.excel'), ['titulo' => 'X', 'colunas' => [], 'linhas' => []])->assertUnprocessable();
+
+        $grande = ['titulo' => 'X', 'colunas' => [['key' => 'a', 'label' => 'A']], 'linhas' => array_fill(0, 30001, [1])];
+        $this->actingAs($this->padeira)->postJson(route('padaria.exportar.excel'), $grande)
+            ->assertUnprocessable()->assertJsonPath('errors.linhas.0', 'O Excel aceita até 30.000 linhas por vez. Filtre por período e baixe em partes.');
     }
 
     // ─── Lojas ───────────────────────────────────────────────────────────────
