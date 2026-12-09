@@ -2,7 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\CampanhaAcordo;
+use App\Models\CampanhaNota;
+use App\Models\CampanhaPagamento;
 use App\Models\CompraPadaria;
+use App\Support\Campanha\PosicaoDoAcordo;
 use App\Models\FichaCadastro;
 use App\Models\FichaFoto;
 use App\Models\FichaFormulario;
@@ -94,9 +98,36 @@ class ImportarHiperComprasTest extends TestCase
                 'parecerEm' => '2026-12-01T15:00:00.000Z', 'responsavel' => 'u1', 'origemHash' => str_repeat('a', 64),
                 'comentarios' => [['texto' => 'Pode cadastrar na seção de frios.', 'autor' => 'Carla Compradora', 'autorId' => 'u1', 'criadoEm' => '2026-12-01T15:01:00.000Z']],
                 'createdAt' => '2026-12-01T12:00:00.000Z', 'updatedAt' => '2026-12-01T15:01:00.000Z'],
-            ['_id' => 'f2', 'razao' => 'Doces Lua', 'descricao' => 'Bala 1kg', 'status' => 'cadastrado', 'parecer' => '', 'responsavel' => 'u2',
+            ['_id' => 'f2', 'razao' => 'Doces Lua', 'descricao' => 'Bala 1kg', 'status' => 'cadastrado', 'responsavel' => 'u2',  // ficha antiga: sem o campo parecer
                 'tratadoPor' => 'Pedro Sem Conta', 'tratadoPorId' => 'u2', 'tratadoEm' => '2026-10-01T10:00:00.000Z', 'qtdFotos' => 1,
                 'createdAt' => '2026-09-20T12:00:00.000Z', 'updatedAt' => '2026-10-01T10:00:00.000Z'],
+        ]);
+
+        $this->ndjson('acordos.ndjson', [
+            ['_id' => str_repeat('a', 64), 'area' => 'aniversario', 'fornecedor' => 'Café Três Corações', 'cnpjFornecedor' => '17.467.515/0001-07',
+                'compradorId' => 'u1', 'compradorNome' => 'Carla Compradora', 'lancadoPorId' => 'u2', 'lancadoPorNome' => 'Pedro Sem Conta',
+                'valorInicialCentavos' => 100000, 'vencimentoNota' => '', 'observacoes' => 'Aniversário 2026', 'ativo' => true, 'excluidoEm' => null,
+                'parcelasPagamento' => [
+                    ['_id' => str_repeat('1', 24), 'valorCentavos' => 50000, 'vencimento' => '2026-12-10', 'forma' => 'pix', 'recebidoEm' => '2026-12-01T13:00:00.000Z'],
+                    ['_id' => str_repeat('2', 24), 'valorCentavos' => 50000, 'vencimento' => '2027-01-10', 'forma' => 'bonificacao', 'recebidoEm' => null],
+                ],
+                'pagamentosExternos' => [
+                    ['_id' => '11111111-1111-4111-8111-111111111111', 'valorCentavos' => 20000, 'dataPagamento' => '2026-12-02', 'parcelaId' => str_repeat('2', 24),
+                        'forma' => 'bonificacao', 'numeroNota' => '555', 'observacao' => '', 'loteId' => null, 'registradoEm' => '2026-12-02T12:00:00.000Z',
+                        'registradoPorId' => 'u1', 'registradoPorNome' => 'Carla Compradora', 'estornadoEm' => null],
+                    ['_id' => '22222222-2222-4222-8222-222222222222', 'valorCentavos' => 5000, 'dataPagamento' => '2026-11-20', 'parcelaId' => null,
+                        'forma' => 'pix', 'numeroNota' => '', 'registradoEm' => '2026-11-20T12:00:00.000Z', 'registradoPorId' => 'u2', 'registradoPorNome' => 'Pedro Sem Conta',
+                        'estornadoEm' => '2026-11-21T12:00:00.000Z', 'estornadoPorNome' => 'Carla Compradora'],
+                ],
+                'createdAt' => '2026-11-01T12:00:00.000Z', 'updatedAt' => '2026-12-02T12:00:00.000Z'],
+            ['_id' => str_repeat('b', 64), 'area' => 'aniversario', 'fornecedor' => 'Excluído Ltda', 'valorInicialCentavos' => 3000, 'ativo' => false,
+                'excluidoEm' => '2026-10-01T12:00:00.000Z', 'parcelasPagamento' => [], 'pagamentosExternos' => [], 'createdAt' => '2026-09-01T12:00:00.000Z'],
+        ]);
+        $this->ndjson('campanha-notas.ndjson', [
+            ['_id' => 'cn1', 'lojaDestino' => 'l1', 'fornecedor' => 'CAFE TRES CORACOES SA', 'cnpjFornecedor' => '17467515000107', 'numeroNFe' => '3101573',
+                'dataCompra' => '2026-11-27T00:00:00.000Z', 'valorTotalNota' => 300, 'custoTotalCompra' => 300, 'recebivelFornecedor' => str_repeat('a', 64),
+                'itens' => [['descricao' => 'Café 500g', 'quantidade' => 10, 'custoUnitario' => 25]]],
+            ['_id' => 'cn2', 'fornecedor' => 'Repetida', 'numeroNFe' => '00123', 'dataCompra' => '2026-11-28T00:00:00.000Z', 'itens' => [['descricao' => 'X', 'quantidade' => 1, 'custoUnitario' => 1]]],
         ]);
 
         File::put("{$this->pasta}/fotos/p1.webp", $this->webp());
@@ -163,6 +194,7 @@ class ImportarHiperComprasTest extends TestCase
         $f2 = FichaCadastro::where('origem_id', 'f2')->sole();
         $this->assertNull($f2->responsavel_id);
         $this->assertSame('Pedro Sem Conta', $f2->tratado_por);
+        $this->assertSame('', $f2->parecer, 'Ficha antiga, sem o campo parecer, entra sem parecer.');
 
         // Fotos: a válida da ficha aberta entra; a que não é imagem e a de prazo vencido, não.
         $fotos = FichaFoto::all();
@@ -171,6 +203,25 @@ class ImportarHiperComprasTest extends TestCase
         $this->assertNull($fotos[0]->prazo_desde);
         Storage::disk(FichaFoto::DISCO)->assertExists($fotos[0]->caminho);
         $this->assertSame($fotos[0]->tamanho, $f1->fresh()->bytes_fotos);
+
+        // Campanha: acordo com plano, pagamentos (o estornado fica marcado) e a nota que o abate.
+        $acordo = CampanhaAcordo::where('importado_de', str_repeat('a', 64))->sole();
+        $this->assertSame($this->carla->id, $acordo->comprador_id);
+        $this->assertNull($acordo->lancado_por_id, 'Pedro não tem conta aqui: fica só o nome.');
+        $this->assertSame('17467515000107', $acordo->cnpj);
+        $this->assertSame(2, $acordo->parcelas()->count());
+        $this->assertNotNull($acordo->parcelas()->first()->recebido_em);
+        $bonus = CampanhaPagamento::where('uuid', '11111111-1111-4111-8111-111111111111')->sole();
+        $this->assertSame($acordo->parcelas()->orderBy('ordem')->get()[1]->id, $bonus->parcela_id);
+        $this->assertNotNull(CampanhaPagamento::where('uuid', '22222222-2222-4222-8222-222222222222')->value('estornado_em'));
+        $nota = CampanhaNota::where('importado_de', 'cn1')->sole();
+        $this->assertSame($acordo->id, $nota->acordo_id);
+        $this->assertEquals(300, $nota->valor_abatido);
+        $this->assertNull(CampanhaNota::where('importado_de', 'cn2')->first(), 'A NF-e 123 já era da Padaria.');
+        $posicao = PosicaoDoAcordo::lista(CampanhaAcordo::visiveis()->with(['parcelas', 'pagamentos'])->get());
+        $this->assertCount(1, $posicao, 'O acordo excluído no Hiper vem escondido.');
+        $this->assertEquals(0, $posicao[0]['saldo']);   // 1.000 − 300 (nota) − 500 (parcela) − 200 (bonificação)
+        $this->assertNotNull(CampanhaAcordo::where('importado_de', str_repeat('b', 64))->value('excluido_em'));
 
         $form = FichaFormulario::sole();
         $this->assertSame(7, $form->revision);
@@ -181,11 +232,13 @@ class ImportarHiperComprasTest extends TestCase
     public function test_rodar_de_novo_nao_duplica_nada(): void
     {
         $this->importar()->assertSuccessful();
-        $antes = [CompraPadaria::count(), $this->linhas('padaria_compra_itens'), Loja::count(), TransferenciaPadaria::count(), FichaCadastro::count(), FichaFoto::count(), $this->linhas('ficha_comentarios')];
+        $antes = [CompraPadaria::count(), $this->linhas('padaria_compra_itens'), Loja::count(), TransferenciaPadaria::count(), FichaCadastro::count(), FichaFoto::count(), $this->linhas('ficha_comentarios'),
+            CampanhaAcordo::count(), $this->linhas('campanha_acordo_parcelas'), CampanhaPagamento::count(), CampanhaNota::count(), $this->linhas('campanha_nota_itens')];
 
         $this->importar()->assertSuccessful();
 
-        $this->assertSame($antes, [CompraPadaria::count(), $this->linhas('padaria_compra_itens'), Loja::count(), TransferenciaPadaria::count(), FichaCadastro::count(), FichaFoto::count(), $this->linhas('ficha_comentarios')]);
+        $this->assertSame($antes, [CompraPadaria::count(), $this->linhas('padaria_compra_itens'), Loja::count(), TransferenciaPadaria::count(), FichaCadastro::count(), FichaFoto::count(), $this->linhas('ficha_comentarios'),
+            CampanhaAcordo::count(), $this->linhas('campanha_acordo_parcelas'), CampanhaPagamento::count(), CampanhaNota::count(), $this->linhas('campanha_nota_itens')]);
     }
 
     public function test_simular_nao_grava_nada(): void
@@ -196,6 +249,8 @@ class ImportarHiperComprasTest extends TestCase
         $this->assertSame(0, CompraPadaria::count());
         $this->assertSame(0, FichaCadastro::count());
         $this->assertSame(0, FichaFormulario::count());
+        $this->assertSame(0, CampanhaAcordo::count());
+        $this->assertSame(0, CampanhaNota::count());
         $this->assertSame([], Storage::disk(FichaFoto::DISCO)->allFiles());
     }
 
@@ -246,6 +301,72 @@ class ImportarHiperComprasTest extends TestCase
         $this->assertTrue($acesso->cadastro);
         $this->assertSame('comprador', $acesso->perfil_cadastro);
         $this->assertSame(1, UsuarioAcesso::count());
+    }
+
+    public function test_catalogo_do_hiper_so_liga_ao_fornecedor_que_ja_existe(): void
+    {
+        // O nome no cadastro daqui é outro; só o CNPJ do catálogo do Hiper liga os dois.
+        $daqui = Fornecedor::create(['nome' => 'DISTRIBUIDORA NOVA COMERCIO LTDA', 'cnpj' => '55.666.777/0001-88']);
+        $this->ndjson('catalogo.ndjson', [
+            ['_id' => 'cat1', 'nome' => 'Distribuidora Nova', 'documento' => '55.666.777/0001-88', 'tipoDocumento' => 'CNPJ'],
+            ['_id' => 'cat2', 'nome' => 'Sem Documento', 'documento' => '', 'tipoDocumento' => 'Sem documento'],
+        ]);
+
+        $this->importar()->assertSuccessful();
+
+        $this->assertSame($daqui->id, CompraPadaria::where('importado_de', 'c2')->value('fornecedor_id'));
+        $this->assertSame(1, Fornecedor::count(), 'O catálogo não cria fornecedor.');
+        $this->assertSame('', CompraPadaria::where('importado_de', 'c2')->value('fornecedor_cnpj'), 'A nota continua com o CNPJ que veio.');
+    }
+
+    public function test_historico_vira_arquivo_de_consulta_do_admin(): void
+    {
+        $this->ndjson('historico.ndjson', [
+            ['_id' => 'log1', 'acao' => 'CRIAR_RECEBIVEL', 'entidade' => 'SupplierReceivable', 'entidadeId' => str_repeat('a', 64),
+                'detalhes' => ['area' => 'aniversario', 'fornecedor' => 'Café Três Corações', 'valorInicialCentavos' => 100000],
+                'usuarioNome' => 'Carla Compradora', 'usuarioEmail' => 'CARLA@empresa.test', 'criadoEm' => '2026-11-01T12:00:00.000Z'],
+            ['_id' => 'log2', 'acao' => 'LOGIN', 'entidade' => 'User', 'detalhes' => ['email' => 'pedro@empresa.test'],
+                'usuarioNome' => 'Pedro', 'usuarioEmail' => 'pedro@empresa.test', 'criadoEm' => '2026-11-02T09:00:00.000Z'],
+        ]);
+
+        $this->importar()->assertSuccessful();
+        $this->importar()->assertSuccessful();
+
+        $this->assertSame(2, \App\Models\HiperHistorico::count(), 'Rodar de novo não duplica.');
+        $log = \App\Models\HiperHistorico::where('importado_de', 'log1')->sole();
+        $this->assertSame($this->carla->id, $log->user_id);
+        $this->assertSame('Café Três Corações', $log->detalhes['fornecedor']);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $this->actingAs($this->carla)->get(route('hiper.historico'))->assertForbidden();
+        $this->actingAs($admin)->get(route('hiper.historico'))->assertOk()
+            ->assertInertia(fn($p) => $p->component('Hiper/Historico')->where('total', 2));
+        $busca = $this->actingAs($admin)->getJson(route('hiper.historico.lista', ['q' => 'Três Corações']))->assertOk()->json();
+        $this->assertSame(1, $busca['total']);
+        $this->assertSame('CRIAR_RECEBIVEL', $busca['linhas'][0]['acao']);
+        $this->assertSame(1, $this->actingAs($admin)->getJson(route('hiper.historico.lista', ['acao' => 'LOGIN']))->json('total'));
+    }
+
+    public function test_conta_criada_depois_e_ligada_ao_rodar_de_novo(): void
+    {
+        $this->ndjson('historico.ndjson', [
+            ['_id' => 'log9', 'acao' => 'LOGIN', 'entidade' => 'User', 'usuarioNome' => 'Pedro', 'usuarioEmail' => 'pedro@empresa.test', 'criadoEm' => '2026-11-02T09:00:00.000Z'],
+        ]);
+        $this->importar()->assertSuccessful();
+        $f2 = FichaCadastro::where('origem_id', 'f2')->sole();
+        $this->assertNull($f2->responsavel_id);
+
+        // O admin cria a conta do Pedro (mesmo e-mail do Hiper) e roda a importação de novo.
+        $pedro = User::factory()->create(['email' => 'pedro@empresa.test', 'role' => User::ROLE_PRE_LOTE]);
+        $this->importar()->assertSuccessful();
+
+        $this->assertSame($pedro->id, $f2->fresh()->responsavel_id);
+        $this->assertSame($pedro->id, $f2->fresh()->tratado_por_id);
+        $this->assertSame($pedro->id, CampanhaAcordo::where('importado_de', str_repeat('a', 64))->value('lancado_por_id'));
+        $this->assertSame($this->carla->id, CampanhaAcordo::where('importado_de', str_repeat('a', 64))->value('comprador_id'), 'O que já estava ligado não muda.');
+        $this->assertSame($pedro->id, CampanhaPagamento::where('uuid', '22222222-2222-4222-8222-222222222222')->value('registrado_por_id'));
+        $this->assertSame($pedro->id, \App\Models\HiperHistorico::where('importado_de', 'log9')->value('user_id'));
+        $this->assertSame(2, FichaCadastro::count(), 'Ligar não duplica nada.');
     }
 
     public function test_pasta_que_nao_e_exportacao(): void

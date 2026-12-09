@@ -15,6 +15,7 @@ import {
 } from './danfeItens.js';
 import { escolherLeitura } from './danfeConferencia.js';
 import { extrairCnpjDestinatario } from './nfeDestinatario.js';
+import { extrairValorTotalNota } from './danfeTotais.js';
 
 function chaveDeAcessoValida(chave) {
   let soma = 0;
@@ -500,6 +501,7 @@ export function analisarDanfe(texto) {
       itens: itensLidos,
       // Só a campanha de aniversário abate o acordo pelo total da nota
       // (produtos + impostos); a Padaria segue pela soma dos produtos.
+      valorTotalNota: extrairValorTotalNota(texto, itensLidos),
       diagnostico: {
         produtosIdentificados: produtosNaNota || itensLidos.length,
         produtosImportados: itensLidos.length,

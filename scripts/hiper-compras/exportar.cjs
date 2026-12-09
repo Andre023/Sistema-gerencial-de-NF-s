@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /*
  * Exporta do Hiper Compras (MongoDB) o que vem para este sistema: lojas,
- * notas da Padaria, transferências, fichas do Cadastro (com fotos e
- * comentários), o formulário da ficha e a lista de usuários (nome, e-mail e
- * áreas, para casar com as contas daqui). SOMENTE LEITURA: só faz find().
+ * notas da Padaria, transferências, a Campanha de aniversário (acordos e
+ * notas), fichas do Cadastro (com fotos e comentários), o formulário da ficha,
+ * o catálogo de fornecedores (só para ligar aos fornecedores daqui), o
+ * histórico de ações e a lista de usuários (nome, e-mail e áreas, para casar
+ * com as contas daqui; sem senha). SOMENTE LEITURA: só faz find().
  *
  * Roda de dentro da pasta da API do Hiper Compras (é de lá que vêm o driver
  * do MongoDB e o .env com MONGODB_URI):
@@ -13,8 +15,6 @@
  *
  * A pasta de saída tem dados da empresa: não vai para o Git nem para chat.
  * Depois, aqui: php artisan hiper:importar <pasta de saída> (ver LEIA-ME.md).
- *
- * Fica de fora a Campanha de aniversário (notas com area = "aniversario").
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -90,6 +90,10 @@ async function paraArquivo(cursor, arquivo, transformar = d => d) {
         'usuarios.ndjson',
     );
     contagens.lojas = await paraArquivo(db.collection('lojas').find({}), 'lojas.ndjson');
+    contagens.catalogo = await paraArquivo(
+        db.collection('suppliercatalogs').find({}, { projection: { nome: 1, documento: 1, tipoDocumento: 1 } }),
+        'catalogo.ndjson',
+    );
     contagens.compras = await paraArquivo(
         db.collection('purchases').find({ area: { $ne: 'aniversario' } }, {
             projection: { lojaDestino: 1, tipoCompra: 1, fornecedor: 1, cnpjFornecedor: 1, cnpjDestinatario: 1, numeroNFe: 1, dataCompra: 1, itens: 1, custoTotalCompra: 1, createdAt: 1, updatedAt: 1 },
@@ -97,7 +101,20 @@ async function paraArquivo(cursor, arquivo, transformar = d => d) {
         'compras.ndjson',
     );
     contagens.transferencias = await paraArquivo(db.collection('transferencias').find({}).sort({ _id: 1 }), 'transferencias.ndjson');
+    // Campanha de aniversário: os acordos (valores a receber) e as notas que os abatem.
+    contagens.acordos = await paraArquivo(db.collection('supplierreceivables').find({ area: 'aniversario' }).sort({ createdAt: 1, _id: 1 }), 'acordos.ndjson');
+    contagens.campanhaNotas = await paraArquivo(
+        db.collection('purchases').find({ area: 'aniversario' }, {
+            projection: { lojaDestino: 1, fornecedor: 1, cnpjFornecedor: 1, cnpjDestinatario: 1, numeroNFe: 1, dataCompra: 1, itens: 1, valorTotalNota: 1, custoTotalCompra: 1, recebivelFornecedor: 1, createdAt: 1, updatedAt: 1 },
+        }).sort({ _id: 1 }),
+        'campanha-notas.ndjson',
+    );
     contagens.fichas = await paraArquivo(db.collection('fichacadastros').find({}).sort({ _id: 1 }), 'fichas.ndjson');
+    // Histórico de ações (quem fez o quê, e quando): vira um arquivo de consulta do admin.
+    contagens.historico = await paraArquivo(
+        db.collection('logs').find({}, { projection: { acao: 1, entidade: 1, entidadeId: 1, detalhes: 1, usuarioNome: 1, usuarioEmail: 1, criadoEm: 1 } }).sort({ criadoEm: 1, _id: 1 }),
+        'historico.ndjson',
+    );
 
     // Fotos: cada uma vira um arquivo; a linha diz de que ficha é.
     contagens.fotos = await paraArquivo(db.collection('fichafotos').find({}).sort({ _id: 1 }), 'fotos.ndjson', foto => {

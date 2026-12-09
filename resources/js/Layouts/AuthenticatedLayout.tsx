@@ -6,6 +6,7 @@ import SinoNotificacoes from '@/Components/painel/SinoNotificacoes';
 import NotificacoesProvider from '@/Components/painel/NotificacoesProvider';
 import ChatProvider from '@/Components/chat/ChatProvider';
 import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/AtalhosDaFila';
+import MenuCompras, { areasDeCompras } from '@/Components/painel/MenuCompras';
 import Avatar from '@/Components/painel/Avatar';
 import Icone from '@/Components/painel/Icone';
 import usePendentesCadastro from '@/Components/cadastro/usePendentesCadastro';
@@ -125,6 +126,7 @@ export default function AuthenticatedLayout({
     const primeiroNome = user.name.split(' ')[0];
     const atalhos = atalhosDaFila(!!can.usarDevolucoes);
     const pendentesCadastro = usePendentesCadastro(!!can.usarCadastro);
+    const compras = areasDeCompras(can, pendentesCadastro);
 
     /** No celular, o atalho fecha o menu antes de rolar, senão rola por baixo dele. */
     const irPeloCelular = (id: string) => {
@@ -196,30 +198,11 @@ export default function AuthenticatedLayout({
                                         Prioridades
                                     </NavLink>
                                 )}
-                                {can.usarCampanha && (
-                                    <NavLink href={route('campanha.index')} active={route().current('campanha.*')}>
-                                        Campanha
-                                    </NavLink>
-                                )}
+                                {/* Padaria, Campanha e Cadastro: as áreas de compras, num menu só */}
+                                <MenuCompras areas={compras} />
                                 {can.usarCotacao && (
                                     <NavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
                                         Cotação
-                                    </NavLink>
-                                )}
-                                {can.usarCadastro && (
-                                    <NavLink href={route('cadastro.fichas')} active={route().current('cadastro.*')}>
-                                        Cadastro
-                                        {pendentesCadastro > 0 && (
-                                            <span className={`ml-1.5 rounded-full px-1.5 text-[11px] font-semibold leading-[18px] tabular-nums ${isDark ? 'bg-[#2f81f7] text-white' : 'bg-[#0969da] text-white'}`}
-                                                aria-label={`${pendentesCadastro} ficha(s) pendente(s)`}>
-                                                {pendentesCadastro > 99 ? '99+' : pendentesCadastro}
-                                            </span>
-                                        )}
-                                    </NavLink>
-                                )}
-                                {can.usarPadaria && (
-                                    <NavLink href={route('padaria.inicio')} active={route().current('padaria.*')}>
-                                        Padaria
                                     </NavLink>
                                 )}
                                 {/* Configurações é de todo mundo: o que muda por
@@ -329,24 +312,22 @@ export default function AuthenticatedLayout({
                                 Prioridades
                             </ResponsiveNavLink>
                         )}
-                        {can.usarCampanha && (
-                            <ResponsiveNavLink href={route('campanha.index')} active={route().current('campanha.*')}>
-                                Campanha
-                            </ResponsiveNavLink>
+                        {/* Compras: Padaria, Campanha e Cadastro, pendurados por uma guia fina */}
+                        {compras.length > 0 && (
+                            <>
+                                <p className={`flex min-h-[48px] items-center px-3 text-base font-medium ${e.texto}`}>Compras</p>
+                                <div className={`ml-5 border-l pl-2 ${e.guia}`}>
+                                    {compras.map(a => (
+                                        <ResponsiveNavLink key={a.rota} href={route(a.rota)} active={route().current(a.padrao)}>
+                                            {a.rotulo}{(a.contador ?? 0) > 0 ? ` (${a.contador})` : ''}
+                                        </ResponsiveNavLink>
+                                    ))}
+                                </div>
+                            </>
                         )}
                         {can.usarCotacao && (
                             <ResponsiveNavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
                                 Cotação
-                            </ResponsiveNavLink>
-                        )}
-                        {can.usarCadastro && (
-                            <ResponsiveNavLink href={route('cadastro.fichas')} active={route().current('cadastro.*')}>
-                                Cadastro{pendentesCadastro > 0 ? ` (${pendentesCadastro})` : ''}
-                            </ResponsiveNavLink>
-                        )}
-                        {can.usarPadaria && (
-                            <ResponsiveNavLink href={route('padaria.inicio')} active={route().current('padaria.*')}>
-                                Padaria
                             </ResponsiveNavLink>
                         )}
                         <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>

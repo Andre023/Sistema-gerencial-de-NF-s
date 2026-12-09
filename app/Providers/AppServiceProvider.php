@@ -111,5 +111,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('usar-padaria',        fn(User $u) => $u->podeUsarPadaria());
         // Histórico com editar/excluir notas e os gráficos: só admin (como no Hiper Compras)
         Gate::define('gerenciar-padaria',   fn(User $u) => $u->isAdmin());
+        // Campanha: histórico das notas (editar/excluir) e painel dos acordos são do admin (como no Hiper Compras)
+        Gate::define('gerenciar-campanha',  fn(User $u) => $u->isAdmin());
+        // O histórico de ações que veio do Hiper Compras: consulta do admin
+        Gate::define('ver-historico-hiper', fn(User $u) => $u->isAdmin());
     }
 }

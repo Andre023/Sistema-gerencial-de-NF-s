@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Padaria;
 
 use App\Http\Controllers\Controller;
+use App\Models\CampanhaNota;
 use App\Models\CompraPadaria;
 use App\Models\Loja;
 use App\Support\Padaria\FiltroCompras;
@@ -63,7 +64,7 @@ class CompraPadariaController extends Controller
     {
         $dados = $this->validar($request);
 
-        if (CompraPadaria::where('numero_nfe', $dados['numero_nfe'])->exists()) {
+        if (CompraPadaria::where('numero_nfe', $dados['numero_nfe'])->exists() || CampanhaNota::where('numero_nfe', $dados['numero_nfe'])->exists()) {
             return $this->nfeRepetida($dados['numero_nfe']);
         }
 
@@ -84,7 +85,7 @@ class CompraPadariaController extends Controller
         Gate::authorize('gerenciar-padaria');
         $dados = $this->validar($request);
 
-        if (CompraPadaria::where('numero_nfe', $dados['numero_nfe'])->whereKeyNot($compra->id)->exists()) {
+        if (CompraPadaria::where('numero_nfe', $dados['numero_nfe'])->whereKeyNot($compra->id)->exists() || CampanhaNota::where('numero_nfe', $dados['numero_nfe'])->exists()) {
             return $this->nfeRepetida($dados['numero_nfe']);
         }
 
@@ -114,7 +115,8 @@ class CompraPadariaController extends Controller
     {
         $numero = ltrim(preg_replace('/\D/', '', (string) $request->query('numero', '')), '0');
 
-        return response()->json(['existe' => $numero !== '' && CompraPadaria::where('numero_nfe', $numero)->exists()]);
+        // A NF-e não se repete nem com as notas da Campanha de aniversário.
+        return response()->json(['existe' => $numero !== '' && (CompraPadaria::where('numero_nfe', $numero)->exists() || CampanhaNota::where('numero_nfe', $numero)->exists())]);
     }
 
     // ─── Consultas ───────────────────────────────────────────────────────────

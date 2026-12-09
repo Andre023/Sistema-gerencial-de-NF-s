@@ -229,6 +229,48 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Cada envio troca a base inteira — é uma foto dos últimos 12 meses.
         Route::post('/planilha',   [CampanhaController::class, 'importarPlanilha'])->name('planilha.importar');
         Route::delete('/planilha', [CampanhaController::class, 'removerPlanilha'])->name('planilha.remover');
+
+        // Acordos, notas da campanha e relatórios — vieram do Hiper Compras.
+        // O controle dos acordos substitui a lista de atendidos (que foi
+        // copiada para cá pelo comando campanha:trazer-atendidos). Histórico
+        // das notas (editar/excluir) e painel: só admin.
+        $acordos = \App\Http\Controllers\Campanha\AcordoController::class;
+        $notas = \App\Http\Controllers\Campanha\NotaCampanhaController::class;
+
+        Route::get('/acordos',                [$acordos, 'index'])->name('acordos');
+        Route::get('/acordos/lista',          [$acordos, 'lista'])->name('acordos.lista');
+        Route::get('/acordos/opcoes',         [$acordos, 'opcoes'])->name('acordos.opcoes');
+        Route::get('/acordos/compradores',    [$acordos, 'compradoresJson'])->name('acordos.compradores');
+        Route::get('/acordos/alertas',        [$acordos, 'alertas'])->name('acordos.alertas');
+        Route::get('/acordos/fornecedores',   [$acordos, 'fornecedores'])->name('acordos.fornecedores');
+        Route::post('/acordos',               [$acordos, 'store'])->name('acordos.store');
+        Route::post('/acordos/pagamentos-lote', [$acordos, 'lote'])->name('acordos.lote');
+        Route::put('/acordos/{acordo}',       [$acordos, 'update'])->name('acordos.update');
+        Route::delete('/acordos/{acordo}',    [$acordos, 'destroy'])->name('acordos.destroy');
+        Route::patch('/acordos/{acordo}/parcelas/{parcela}', [$acordos, 'receberParcela'])->name('acordos.parcela');
+        Route::post('/acordos/{acordo}/pagamentos', [$acordos, 'pagamento'])->name('acordos.pagamento');
+        Route::patch('/acordos/{acordo}/pagamentos/{pagamento}/estornar', [$acordos, 'estornar'])->name('acordos.estornar');
+
+        Route::get('/notas/nova',             [$notas, 'nova'])->name('notas.nova');
+        Route::get('/notas/existe',           [$notas, 'existe'])->name('notas.existe');
+        Route::post('/notas',                 [$notas, 'store'])->name('notas.store');
+        Route::get('/notas',                  [$notas, 'historico'])->middleware('can:gerenciar-campanha')->name('notas.historico');
+        Route::get('/notas/lista',            [$notas, 'lista'])->name('notas.lista');
+        Route::get('/notas/{nota}',           [$notas, 'show'])->name('notas.show');
+        Route::get('/notas/{nota}/editar',    [$notas, 'editar'])->name('notas.editar');
+        Route::put('/notas/{nota}',           [$notas, 'update'])->name('notas.update');
+        Route::delete('/notas/{nota}',        [$notas, 'destroy'])->name('notas.destroy');
+        Route::get('/notas/{nota}/vincular',  [$notas, 'telaVincular'])->name('notas.vincular.tela');
+        Route::patch('/notas/{nota}/acordo',  [$notas, 'vincular'])->name('notas.vincular');
+
+        Route::inertia('/relatorios', 'Campanha/Relatorios')->name('relatorios');
+        Route::inertia('/painel', 'Campanha/Painel')->middleware('can:gerenciar-campanha')->name('painel');
+    });
+
+    // ── Histórico de ações do Hiper Compras (admin, só consulta) ───────────────
+    Route::middleware('can:ver-historico-hiper')->prefix('hiper/historico')->name('hiper.historico')->group(function () {
+        Route::get('/',      [\App\Http\Controllers\Hiper\HistoricoHiperController::class, 'index'])->name('');
+        Route::get('/lista', [\App\Http\Controllers\Hiper\HistoricoHiperController::class, 'lista'])->name('.lista');
     });
 
     // ── Cotação CEASA (compras + admin) ────────────────────────────────────────
