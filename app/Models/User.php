@@ -6,6 +6,7 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
@@ -485,5 +486,58 @@ class User extends Authenticatable
     public function podeMarcarFornecedores(): bool
     {
         return ! $this->ehVisitante();
+    }
+
+    // ─── Áreas vindas do Hiper Compras (Padaria e Cadastro de produtos) ─────
+    //
+    // O acesso mora em `usuario_acessos` (tabela nova: nada do que já existe
+    // no banco muda). O papel da conta continua mandando na fila de notas;
+    // estas chaves só abrem as áreas novas. Admin tem as duas sempre.
+
+    public function acesso(): HasOne
+    {
+        return $this->hasOne(UsuarioAcesso::class);
+    }
+
+    public function podeUsarCadastro(): bool
+    {
+        return $this->isAdmin() || ($this->ehDoTime() && (bool) $this->acesso?->cadastro);
+    }
+
+    /** Comprador do Cadastro: dá o parecer e, nas pendentes, vê só as fichas dele. */
+    public function ehCompradorDoCadastro(): bool
+    {
+        return ! $this->isAdmin()
+            && $this->podeUsarCadastro()
+            && $this->acesso?->perfil_cadastro === UsuarioAcesso::PERFIL_COMPRADOR;
+    }
+
+    /** Parecer da ficha: comprador (e o admin, que pode tudo). */
+    public function podeDarParecerNaFicha(): bool
+    {
+        return $this->isAdmin() || $this->ehCompradorDoCadastro();
+    }
+
+    /** Editar e mudar a situação da ficha: quem cadastra, não o comprador. */
+    public function podeTratarFicha(): bool
+    {
+        return $this->podeUsarCadastro() && ! $this->ehCompradorDoCadastro();
+    }
+
+    /** Painel das fichas, editor do formulário e exclusão: só admin. */
+    public function podeGerenciarCadastro(): bool
+    {
+        return $this->isAdmin();
+    }
+
+    public function podeUsarPadaria(): bool
+    {
+        return $this->isAdmin() || ($this->ehDoTime() && (bool) $this->acesso?->padaria);
+    }
+
+    /** Conta de gente (não o Hipermon) e que não é só de leitura. */
+    private function ehDoTime(): bool
+    {
+        return ! $this->ehHipermon() && ! $this->ehVisitante();
     }
 }

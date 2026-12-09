@@ -101,5 +101,13 @@ class AppServiceProvider extends ServiceProvider
         // Marcas de fornecedor (consignado, feira, uso e consumo): a lista é de
         // todos, marcar é de quem opera a fila.
         Gate::define('marcar-fornecedores', fn(User $u) => $u->podeMarcarFornecedores());
+
+        // Áreas vindas do Hiper Compras. As regras moram no User (acesso por
+        // área em `usuario_acessos`); ver App\Support\Cadastro.
+        Gate::define('usar-cadastro',       fn(User $u) => $u->podeUsarCadastro());
+        Gate::define('parecer-ficha',       fn(User $u) => $u->podeDarParecerNaFicha());
+        Gate::define('tratar-ficha',        fn(User $u) => $u->podeTratarFicha());
+        Gate::define('gerenciar-cadastro',  fn(User $u) => $u->podeGerenciarCadastro());
+        Gate::define('usar-padaria',        fn(User $u) => $u->podeUsarPadaria());
     }
 }

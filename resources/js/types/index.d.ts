@@ -76,6 +76,13 @@ export interface Permissoes {
     vincularFornecedores: boolean;
     /** Marcar as marcas de fornecedor — consignado, feira, uso e consumo (Configurações) — todos menos o visitante */
     marcarFornecedores: boolean;
+    // Áreas vindas do Hiper Compras
+    usarCadastro: boolean;
+    compradorDoCadastro: boolean;
+    darParecerNaFicha: boolean;
+    tratarFicha: boolean;
+    gerenciarCadastro: boolean;
+    usarPadaria: boolean;
 }
 
 /**

@@ -33,6 +33,19 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn() => redirect()->route(auth()->check() ? 'notas.index' : 'login'));
 
+// ─── FICHA DE CADASTRO PÚBLICA (sem login) ────────────────────────────────────
+//
+// A única página aberta: o fornecedor recebe o link, preenche o produto e
+// envia. Não vê nada do sistema. O limite de envios por IP vale aqui (throttle)
+// e de novo no controller, pelo hash do IP (veio do Hiper Compras).
+Route::prefix('ficha-cadastro')->name('ficha-publica.')->group(function () {
+    Route::get('/',      [\App\Http\Controllers\Cadastro\FichaPublicaController::class, 'mostrar'])->name('mostrar');
+    Route::get('/ajuda', [\App\Http\Controllers\Cadastro\FichaPublicaController::class, 'guia'])->name('guia');
+    Route::post('/',     [\App\Http\Controllers\Cadastro\FichaPublicaController::class, 'receber'])
+        ->middleware('throttle:20,60')
+        ->name('receber');
+});
+
 // ─── AUTENTICADO ──────────────────────────────────────────────────────────────
 
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -321,6 +334,34 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Novidades: o admin escreve, o Hipermon conta no chat para todo mundo
         Route::get('/novidades',  [NovidadeController::class, 'index'])->name('novidades');
         Route::post('/novidades', [NovidadeController::class, 'publicar'])->name('novidades.publicar');
+    });
+
+    // ── Cadastro de produtos (vindo do Hiper Compras) ──────────────────────────
+    //
+    // Quem tem a área Cadastro (Configurações › Usuários) vê as fichas que os
+    // fornecedores mandaram. Comprador dá o parecer; quem cadastra no ERP
+    // edita e muda a situação; o admin tem o painel e o editor do formulário.
+    Route::middleware('can:usar-cadastro')->prefix('cadastro')->name('cadastro.')->group(function () {
+        $c = \App\Http\Controllers\Cadastro\FichaCadastroController::class;
+
+        Route::get('/fichas',                [$c, 'index'])->name('fichas');
+        Route::get('/fichas/lista',          [$c, 'lista'])->name('fichas.lista');
+        Route::get('/fichas/pendentes',      [$c, 'pendentes'])->name('fichas.pendentes');
+        Route::get('/fichas/compradores',    [$c, 'compradores'])->name('fichas.compradores');
+        Route::get('/fotos/{foto}',          [$c, 'foto'])->name('fotos');
+        Route::patch('/fichas/{ficha}',          [$c, 'editar'])->name('fichas.editar');
+        Route::patch('/fichas/{ficha}/status',   [$c, 'status'])->name('fichas.status');
+        Route::patch('/fichas/{ficha}/parecer',  [$c, 'parecer'])->name('fichas.parecer');
+        Route::delete('/fichas/{ficha}',         [$c, 'excluir'])->name('fichas.excluir');
+        Route::post('/fichas/{ficha}/comentarios',                  [$c, 'comentar'])->name('fichas.comentar');
+        Route::delete('/fichas/{ficha}/comentarios/{comentario}',   [$c, 'excluirComentario'])->name('fichas.comentarios.excluir');
+
+        Route::middleware('can:gerenciar-cadastro')->group(function () {
+            Route::get('/painel',       [\App\Http\Controllers\Cadastro\FichaPainelController::class, 'index'])->name('painel');
+            Route::get('/painel/dados', [\App\Http\Controllers\Cadastro\FichaPainelController::class, 'dados'])->name('painel.dados');
+            Route::get('/formulario',   [\App\Http\Controllers\Cadastro\FichaFormularioController::class, 'edit'])->name('formulario');
+            Route::put('/formulario',   [\App\Http\Controllers\Cadastro\FichaFormularioController::class, 'update'])->name('formulario.salvar');
+        });
     });
 });
 
