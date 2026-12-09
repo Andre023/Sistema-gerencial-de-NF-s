@@ -219,6 +219,14 @@ echo "→ Permissões..."
 sudo chown -R ubuntu:www-data storage bootstrap/cache
 sudo chmod -R ug+rwX storage bootstrap/cache
 
+# As telas compiladas (public/build) só precisam ser LIDAS pelo www-data. Em
+# 09/12/2026 o scp do Windows deixou a pasta com 700, o PHP não achou o
+# manifest.json e toda página deu erro 500. O enviar-assets.sh já cuida disso;
+# aqui é o cinto de segurança, ainda com o site em manutenção.
+if [[ -d public/build ]]; then
+    sudo chmod -R a+rX public/build
+fi
+
 # O php-fpm guarda o código compilado na memória (opcache) e só confere no disco
 # se o arquivo mudou de tempos em tempos (opcache.revalidate_freq, 60 s desde
 # 17/11/2026). Sem este reload, o site serviria uma MISTURA de arquivos velhos e
