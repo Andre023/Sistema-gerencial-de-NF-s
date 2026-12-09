@@ -109,5 +109,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('tratar-ficha',        fn(User $u) => $u->podeTratarFicha());
         Gate::define('gerenciar-cadastro',  fn(User $u) => $u->podeGerenciarCadastro());
         Gate::define('usar-padaria',        fn(User $u) => $u->podeUsarPadaria());
+        // Histórico com editar/excluir notas e os gráficos: só admin (como no Hiper Compras)
+        Gate::define('gerenciar-padaria',   fn(User $u) => $u->isAdmin());
     }
 }

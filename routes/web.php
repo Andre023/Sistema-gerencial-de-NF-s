@@ -363,6 +363,56 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::put('/formulario',   [\App\Http\Controllers\Cadastro\FichaFormularioController::class, 'update'])->name('formulario.salvar');
         });
     });
+
+    // ── Padaria (vinda do Hiper Compras) ───────────────────────────────────────
+    //
+    // Quem tem a área Padaria (Configurações › Usuários) lança as notas (à mão
+    // ou pela DANFE em PDF, lida no navegador), consulta relatórios, uso e
+    // consumo, comparador, curva ABC, lojas e transferências. O histórico com
+    // editar/excluir é do admin, como era no Hiper Compras.
+    Route::middleware('can:usar-padaria')->prefix('padaria')->name('padaria.')->group(function () {
+        $p = \App\Http\Controllers\Padaria\PadariaController::class;
+        $c = \App\Http\Controllers\Padaria\CompraPadariaController::class;
+        $l = \App\Http\Controllers\Padaria\LojaController::class;
+        $t = \App\Http\Controllers\Padaria\TransferenciaPadariaController::class;
+
+        Route::get('/',                  [$p, 'inicio'])->name('inicio');
+        Route::get('/resumo',            [$c, 'resumo'])->name('resumo');
+        Route::get('/relatorios',        [$p, 'relatorios'])->name('relatorios');
+        Route::get('/fornecedores',      [$p, 'relatorios'])->name('fornecedores');
+        Route::get('/relatorio',         [$c, 'relatorio'])->name('relatorio');
+        Route::post('/exportar/excel',   [$p, 'excel'])->name('exportar.excel');
+        Route::get('/uso-e-consumo',     [$p, 'usoConsumo'])->name('uso-consumo');
+        Route::get('/uso-e-consumo/dados', [$p, 'usoConsumoDados'])->name('uso-consumo.dados');
+        Route::get('/comparador',        [$p, 'comparador'])->name('comparador');
+        Route::get('/comparador/dados',  [$p, 'comparadorDados'])->name('comparador.dados');
+        Route::get('/curva-abc',         [$p, 'curvaAbc'])->name('curva-abc');
+        Route::get('/curva-abc/dados',   [$p, 'curvaAbcDados'])->name('curva-abc.dados');
+
+        Route::get('/compras/nova',      [$c, 'nova'])->name('compras.nova');
+        Route::get('/compras/sugestoes', [$c, 'sugestoes'])->name('compras.sugestoes');
+        Route::get('/compras/gtin',      [$c, 'gtin'])->name('compras.gtin');
+        Route::get('/compras/existe',    [$c, 'existeNfe'])->name('compras.existe');
+        Route::post('/compras',          [$c, 'store'])->name('compras.store');
+        Route::get('/compras',           [$c, 'historico'])->middleware('can:gerenciar-padaria')->name('compras.historico');
+        Route::get('/compras/lista',     [$c, 'lista'])->name('compras.lista');
+        Route::get('/compras/{compra}',  [$c, 'show'])->name('compras.show');
+        Route::get('/compras/{compra}/editar', [$c, 'editar'])->name('compras.editar');
+        Route::put('/compras/{compra}',  [$c, 'update'])->name('compras.update');
+        Route::delete('/compras/{compra}', [$c, 'destroy'])->name('compras.destroy');
+
+        Route::get('/lojas',               [$l, 'index'])->name('lojas');
+        Route::post('/lojas',              [$l, 'store'])->name('lojas.store');
+        Route::put('/lojas/{loja}',        [$l, 'update'])->name('lojas.update');
+        Route::patch('/lojas/{loja}/ativa', [$l, 'alternar'])->name('lojas.alternar');
+        Route::delete('/lojas/{loja}',     [$l, 'destroy'])->name('lojas.destroy');
+
+        Route::get('/transferencias',          [$t, 'index'])->name('transferencias');
+        Route::get('/transferencias/lista',    [$t, 'lista'])->name('transferencias.lista');
+        Route::post('/transferencias',         [$t, 'store'])->name('transferencias.store');
+        Route::put('/transferencias/{transferencia}',    [$t, 'update'])->name('transferencias.update');
+        Route::delete('/transferencias/{transferencia}', [$t, 'destroy'])->name('transferencias.destroy');
+    });
 });
 
 require __DIR__ . '/auth.php';

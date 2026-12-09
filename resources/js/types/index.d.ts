@@ -83,6 +83,7 @@ export interface Permissoes {
     tratarFicha: boolean;
     gerenciarCadastro: boolean;
     usarPadaria: boolean;
+    gerenciarPadaria: boolean;
 }
 
 /**

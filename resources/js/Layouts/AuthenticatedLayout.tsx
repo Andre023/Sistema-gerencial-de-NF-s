@@ -217,6 +217,11 @@ export default function AuthenticatedLayout({
                                         )}
                                     </NavLink>
                                 )}
+                                {can.usarPadaria && (
+                                    <NavLink href={route('padaria.inicio')} active={route().current('padaria.*')}>
+                                        Padaria
+                                    </NavLink>
+                                )}
                                 {/* Configurações é de todo mundo: o que muda por
                                     papel é a lista de seções lá dentro. O link aponta
                                     para a porta (configuracoes.index), que manda cada
@@ -337,6 +342,11 @@ export default function AuthenticatedLayout({
                         {can.usarCadastro && (
                             <ResponsiveNavLink href={route('cadastro.fichas')} active={route().current('cadastro.*')}>
                                 Cadastro{pendentesCadastro > 0 ? ` (${pendentesCadastro})` : ''}
+                            </ResponsiveNavLink>
+                        )}
+                        {can.usarPadaria && (
+                            <ResponsiveNavLink href={route('padaria.inicio')} active={route().current('padaria.*')}>
+                                Padaria
                             </ResponsiveNavLink>
                         )}
                         <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
