@@ -67,3 +67,15 @@ Schedule::command('notificacoes:limpar')->dailyAt('03:50');
 // (cadastrada ou rejeitada). Ficha em aberto nunca perde foto: o prazo só
 // começa quando ela sai das pendentes (ver App\Support\Cadastro\FotosDaFicha).
 Schedule::command('cadastro:limpar-fotos')->dailyAt('03:35');
+
+// Painel de desempenho (Configurações › Desempenho): a cada 5 minutos mede o
+// servidor (memória, disco, carga, banco, fila) e, se algo está vermelho, o
+// Hipermon avisa os administradores no chat. Roda DENTRO do schedule:run, sem
+// abrir outro processo do PHP: a VM tem 1 GB.
+Schedule::call(fn () => \App\Support\Desempenho\Painel::medirEAvisar())
+    ->everyFiveMinutes()
+    ->name('desempenho:medir')
+    ->withoutOverlapping();
+
+// A faxina das medidas do painel: o que passou de 30 dias (config/desempenho.php).
+Schedule::command('desempenho:limpar')->dailyAt('04:10');

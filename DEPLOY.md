@@ -410,6 +410,20 @@ não o cron. Hoje ele serve a faxina dos anexos do chat (`chat:limpar-anexos`,
 > sudo journalctl -u cron --since '-10 min' | grep schedule:run
 > ```
 
+### 11.1 Painel de desempenho
+
+O painel (**Configurações › Desempenho**, só admin) usa o mesmo agendador: a
+cada 5 minutos mede o servidor (memória, swap, disco, carga, tamanho do banco,
+fila) e, se algo fica vermelho, o Hipermon avisa os administradores no chat (no
+máximo uma vez a cada 3 horas por motivo). A medida de cada acesso é feita pelo
+middleware `MedirDesempenho`, gravada depois de a página já ter ido para o
+navegador. Os limites ficam em `config/desempenho.php`; as medidas com mais de
+30 dias saem às 04:10 (`desempenho:limpar`). Para conferir à mão:
+
+```bash
+php artisan desempenho:medir
+```
+
 ## 12. Primeiro acesso (dados reais)
 
 1. Entre com o admin e **troque a senha** imediatamente.
@@ -456,6 +470,11 @@ não estiver nele.
 ```bash
 cd /var/www/nfs && git pull && bash scripts/deploy.sh
 ```
+
+O `deploy.sh` tira uma fotografia de todas as tabelas antes das migrations e
+confere depois (`php artisan dados:conferir`): se alguma tabela que já existia
+mudou, o deploy para e o site **fica em manutenção** até alguém olhar, com o
+backup da rodada de pé. Tabelas novas podem.
 
 ### Por que o build não roda no servidor
 

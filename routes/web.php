@@ -370,6 +370,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('can:gerenciar-configuracoes')->prefix('configuracoes')->name('configuracoes.')->group(function () {
+        // Painel de desempenho: o sistema está rápido? (ver App\Support\Desempenho)
+        Route::get('/desempenho',       [\App\Http\Controllers\DesempenhoController::class, 'index'])->name('desempenho');
+        Route::get('/desempenho/dados', [\App\Http\Controllers\DesempenhoController::class, 'dados'])->name('desempenho.dados');
+
         Route::get('/campanha',   [ConfiguracaoController::class, 'campanha'])->name('campanha');
         Route::patch('/campanha', [ConfiguracaoController::class, 'atualizarCampanha'])->name('campanha.atualizar');
 
