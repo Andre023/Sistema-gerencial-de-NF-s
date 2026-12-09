@@ -4,7 +4,8 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { useTheme } from '@/Contexts/ThemeContext';
 import { DARK, LIGHT, Palette } from '@/lib/tema';
 import { MARCADORES, cartaEmTexto, dinheiro, montarCarta } from '@/lib/campanha';
-import Atendidos from '@/Components/campanha/Atendidos';
+import AcordoDaCarta from '@/Components/campanha/AcordoDaCarta';
+import { AbasCampanha } from '@/Components/campanha/CabecalhoCampanha';
 import Icone from '@/Components/painel/Icone';
 
 /**
@@ -338,6 +339,10 @@ export default function Index({
             <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 max-w-screen-2xl mx-auto transition-colors duration-200"
                 style={{ background: p.BG }}>
 
+                <div className="mb-4">
+                    <AbasCampanha />
+                </div>
+
                 <div className="mb-5">
                     <h1 className="text-lg font-semibold" style={{ color: p.TEXT }}>Campanha de aniversário</h1>
                     <p className="text-sm mt-1" style={{ color: p.MUTED }}>
@@ -618,17 +623,12 @@ export default function Index({
                             )}
                         </section>
 
-                        {/* Logo abaixo da carta, ocupando o vao que sobrava
-                            nesta coluna. O botao de incluir aproveita o
-                            fornecedor ja preenchido a esquerda — quem acabou de
-                            gerar a carta so confirma. */}
-                        <Atendidos
-                            candidato={{ fornecedor, faturamento, investimento }}
-                            percentualSugerido={percentualSugerido}
-                            meuId={auth.user.id}
-                            souAdmin={auth.user.role === 'admin'}
-                            p={p}
-                        />
+                        {/* Logo abaixo da carta: registrar o acordo com o
+                            fornecedor ja preenchido a esquerda. O controle dos
+                            acordos (que veio do Hiper Compras) substitui a lista
+                            de atendidos, copiada para la pelo comando
+                            campanha:trazer-atendidos. */}
+                        <AcordoDaCarta candidato={{ fornecedor, faturamento, investimento }} p={p} />
                     </div>
                 </div>
             </div>

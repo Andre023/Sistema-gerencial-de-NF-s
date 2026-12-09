@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\Conversas;
 use App\Services\Notificador;
+use App\Support\Solicitacoes\SessaoDoSetor;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Middleware;
@@ -65,6 +66,20 @@ class HandleInertiaRequests extends Middleware
                     'gerenciarConfiguracoes'  => $user->podeGerenciarConfiguracoes(),
                     'vincularFornecedores'    => $user->podeVincularFornecedores(),
                     'marcarFornecedores'      => $user->podeMarcarFornecedores(),
+                    'usarCadastro'            => $user->podeUsarCadastro(),
+                    'compradorDoCadastro'     => $user->ehCompradorDoCadastro(),
+                    'darParecerNaFicha'       => $user->podeDarParecerNaFicha(),
+                    'tratarFicha'             => $user->podeTratarFicha(),
+                    'gerenciarCadastro'       => $user->podeGerenciarCadastro(),
+                    'usarPadaria'             => $user->podeUsarPadaria(),
+                    'gerenciarPadaria'        => $user->isAdmin(),
+                    'gerenciarCampanha'       => $user->isAdmin(),
+                    'verHistoricoHiper'       => $user->isAdmin(),
+                    'gerenciarSolicitacoes'   => $user->isAdmin(),
+                    // Perfil de acesso: a fila (e Configurações, que hoje é das
+                    // listas de fornecedores da fila) e as Solicitações.
+                    'verFila'                 => $user->podeVerFila(),
+                    'usarSolicitacoes'        => $user->podeUsarSolicitacoes(),
                 ] : null,
             ],
             /*
@@ -96,6 +111,11 @@ class HandleInertiaRequests extends Middleware
             //
             // Closure pelo mesmo motivo do sino, acima.
             'conversasPendentes' => $user ? fn() => Conversas::pendentesDe($user) : [],
+
+            // Solicitações: o setor logado NESTE navegador (outro login, à parte
+            // da conta). Com ele, os avisos de pedido novo chegam em qualquer
+            // tela do sistema, e não só no painel do setor.
+            'setorSolicitacoes' => fn() => SessaoDoSetor::resumo($request),
 
             /*
              * Mensagens de uma ação (ex.: "Nota movida.") — o layout mostra como
