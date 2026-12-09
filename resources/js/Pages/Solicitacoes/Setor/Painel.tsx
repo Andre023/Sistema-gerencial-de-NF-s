@@ -1,9 +1,9 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import axios from 'axios';
-import { Aviso, Botao, Campo, classeEntrada, estiloEntrada, Paginacao, usePaletas, Vazio } from '@/Components/padaria/ui';
+import { Aviso, Botao, Campo, classeEntrada, estiloEntrada, LinkBotao, Paginacao, usePaletas, Vazio } from '@/Components/padaria/ui';
 import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDoSetor';
-import { BotaoCopiar, ChipStatus, Contador, Dialogo } from '@/Components/solicitacoes/ui';
+import { BotaoCopiar, ChipStatus, Contador, Dialogo, MAIS } from '@/Components/solicitacoes/ui';
 import { dataHora, haQuanto, Pessoa, SolicitacaoDoSetor, StatusSolicitacao } from '@/lib/solicitacoes';
 
 /**
@@ -68,9 +68,11 @@ export default function Painel({ setor, pessoas, aba, busca, contagens, solicita
                         {contagens.em_andamento > 0 && ` ${contagens.em_andamento} sendo ${contagens.em_andamento === 1 ? 'feito' : 'feitos'}.`}
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <span className="hidden text-xs sm:inline" style={{ color: p.MUTED }}>Link para pedir ao setor</span>
                     <BotaoCopiar texto={setor.link} />
+                    {/* Pedido novo, para este ou outro setor: escolhe o setor e preenche. A página de pedido tem o caminho de volta para esta fila. */}
+                    <LinkBotao href={route('solicitacoes.publico.setores')} primario icone={MAIS}>Nova solicitação</LinkBotao>
                 </div>
             </header>
 

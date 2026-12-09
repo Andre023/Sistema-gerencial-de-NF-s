@@ -63,6 +63,17 @@ class CadastroDeProdutosTest extends TestCase
         ], $extra);
     }
 
+    /**
+     * Envia a ficha como a página pública: multipart, com uma foto (desde
+     * 09/12/2026 a foto é obrigatória). Passe 'fotos' => [] para mandar sem.
+     */
+    private function enviarFicha(array $dados)
+    {
+        $dados += ['fotos' => [UploadedFile::fake()->createWithContent('foto-1.webp', $this->webp())]];
+
+        return $this->post(route('ficha-publica.receber'), $dados, ['Accept' => 'application/json']);
+    }
+
     private function ficha(array $dados = []): FichaCadastro
     {
         return FichaCadastro::create(array_merge([
@@ -91,7 +102,7 @@ class CadastroDeProdutosTest extends TestCase
 
     public function test_fornecedor_envia_ficha_valida(): void
     {
-        $this->postJson(route('ficha-publica.receber'), $this->envio())->assertCreated()->assertExactJson(['ok' => true]);
+        $this->enviarFicha($this->envio())->assertCreated()->assertExactJson(['ok' => true]);
 
         $ficha = FichaCadastro::sole();
         $this->assertSame('pendente', $ficha->status);
@@ -105,13 +116,13 @@ class CadastroDeProdutosTest extends TestCase
 
     public function test_campo_isca_finge_que_recebeu_e_nao_grava(): void
     {
-        $this->postJson(route('ficha-publica.receber'), $this->envio(['website' => 'http://spam']))->assertCreated();
+        $this->enviarFicha($this->envio(['website' => 'http://spam']))->assertCreated();
         $this->assertSame(0, FichaCadastro::count());
     }
 
     public function test_campos_invalidos_voltam_destacados(): void
     {
-        $this->postJson(route('ficha-publica.receber'), $this->envio(['cnpj' => '11.222.333/0001-00', 'ncm' => '123', 'ean' => '789 123', 'qtd' => '']))
+        $this->enviarFicha($this->envio(['cnpj' => '11.222.333/0001-00', 'ncm' => '123', 'ean' => '789 123', 'qtd' => '']))
             ->assertStatus(422)
             ->assertJsonStructure(['error', 'errors' => ['cnpj', 'ncm', 'qtd']]);
 
@@ -120,7 +131,7 @@ class CadastroDeProdutosTest extends TestCase
 
     public function test_formulario_mudou_com_a_pagina_aberta(): void
     {
-        $this->postJson(route('ficha-publica.receber'), $this->envio(['formRevision' => 99]))->assertStatus(409);
+        $this->enviarFicha($this->envio(['formRevision' => 99]))->assertStatus(409);
     }
 
     public function test_limite_de_envios_por_hora(): void
@@ -130,14 +141,14 @@ class CadastroDeProdutosTest extends TestCase
             $this->ficha(['origem_hash' => $hash]);
         }
 
-        $this->postJson(route('ficha-publica.receber'), $this->envio())->assertStatus(429);
+        $this->enviarFicha($this->envio())->assertStatus(429);
         $this->assertSame(20, FichaCadastro::count());
     }
 
     public function test_fotos_validas_ficam_no_disco_privado_e_falsas_sao_recusadas(): void
     {
         $foto = UploadedFile::fake()->createWithContent('foto.webp', $this->webp());
-        $this->post(route('ficha-publica.receber'), $this->envio(['fotos' => [$foto]]), ['Accept' => 'application/json'])->assertCreated();
+        $this->enviarFicha($this->envio(['fotos' => [$foto]]))->assertCreated();
 
         $ficha = FichaCadastro::sole();
         $this->assertSame(1, $ficha->qtd_fotos);
@@ -145,7 +156,36 @@ class CadastroDeProdutosTest extends TestCase
         $this->assertNull($ficha->fotos->first()->prazo_desde, 'ficha em aberto: foto sem prazo');
 
         $falsa = UploadedFile::fake()->createWithContent('foto.webp', 'isto não é imagem');
-        $this->post(route('ficha-publica.receber'), $this->envio(['fotos' => [$falsa]]), ['Accept' => 'application/json'])->assertStatus(422);
+        $this->enviarFicha($this->envio(['fotos' => [$falsa]]))->assertStatus(422);
+    }
+
+    public function test_sem_foto_a_ficha_nao_entra(): void
+    {
+        $this->enviarFicha($this->envio(['fotos' => []]))
+            ->assertStatus(422)
+            ->assertJsonPath('errors.fotos', 'Envie pelo menos uma foto do produto.');
+        $this->assertSame(0, FichaCadastro::count());
+
+        // Com outros erros, a falta da foto vem junto (o fornecedor corrige tudo de uma vez)
+        $this->enviarFicha($this->envio(['fotos' => [], 'ncm' => '123']))
+            ->assertStatus(422)
+            ->assertJsonStructure(['errors' => ['ncm', 'fotos']]);
+        $this->assertSame(0, FichaCadastro::count());
+    }
+
+    public function test_foto_obrigatoria_mesmo_com_formulario_antigo_sem_fotos(): void
+    {
+        $config = FormularioFicha::atual();
+        $config['fotosAtivas'] = false;
+        $this->actingAs($this->admin)->putJson(route('cadastro.formulario.salvar'), $config)->assertOk();
+
+        $this->get(route('ficha-publica.mostrar'))->assertInertia(fn($page) => $page
+            ->where('config.fotosAtivas', true)
+            ->where('config.fotosObrigatorias', true));
+
+        $this->enviarFicha($this->envio(['fotos' => []]))->assertStatus(422)->assertJsonPath('errors.fotos', 'Envie pelo menos uma foto do produto.');
+        $this->enviarFicha($this->envio())->assertCreated();
+        $this->assertSame(1, FichaCadastro::sole()->qtd_fotos);
     }
 
     public function test_campo_de_comprador_vira_lista_e_liga_a_ficha_ao_comprador(): void
@@ -153,10 +193,10 @@ class CadastroDeProdutosTest extends TestCase
         $this->get(route('ficha-publica.mostrar'))->assertInertia(fn($page) => $page
             ->where('config.campos', fn($campos) => collect($campos)->firstWhere('id', 'gestor')['type'] === 'select'));
 
-        $this->postJson(route('ficha-publica.receber'), $this->envio(['gestor' => 'Marina Compradora']))->assertCreated();
+        $this->enviarFicha($this->envio(['gestor' => 'Marina Compradora']))->assertCreated();
         $this->assertSame($this->compradora->id, FichaCadastro::sole()->responsavel_id);
 
-        $this->postJson(route('ficha-publica.receber'), $this->envio(['gestor' => 'Fulano Inventado']))
+        $this->enviarFicha($this->envio(['gestor' => 'Fulano Inventado']))
             ->assertStatus(422)->assertJsonPath('errors.gestor', 'Selecione um comprador da lista.');
     }
 
@@ -325,7 +365,7 @@ class CadastroDeProdutosTest extends TestCase
         $this->actingAs($this->admin)->putJson(route('cadastro.formulario.salvar'), $config)->assertStatus(409);
 
         // Envio com a revisão velha também é recusado
-        $this->postJson(route('ficha-publica.receber'), $this->envio(['formRevision' => 1]))->assertStatus(409);
+        $this->enviarFicha($this->envio(['formRevision' => 1]))->assertStatus(409);
     }
 
     public function test_painel_calcula_os_numeros(): void

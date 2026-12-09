@@ -91,12 +91,11 @@ export default function Formulario({ config: inicial, camposPadrao }: { config: 
                         <textarea maxLength={600} rows={2} value={config.aviso} onChange={e => setConfig({ ...config, aviso: e.target.value })} className={entrada} style={estiloEntrada} />
                     </label>
                     <div className="space-y-2">
-                        <Marca checked={config.fotosAtivas !== false} onChange={v => setConfig({ ...config, fotosAtivas: v })}>Permitir fotos (até duas)</Marca>
-                        {config.fotosAtivas !== false && (
-                            <label className="block"><Rotulo>Orientação sobre fotos</Rotulo>
-                                <textarea maxLength={300} rows={2} value={config.fotoHint ?? ''} onChange={e => setConfig({ ...config, fotoHint: e.target.value })} className={entrada} style={estiloEntrada} />
-                            </label>
-                        )}
+                        {/* Foto é obrigatória para todo fornecedor (09/12/2026): não há mais como desligar. */}
+                        <p className="text-sm" style={{ color: p.TEXT }}>Fotos: <strong>obrigatórias</strong> (1 ou 2 por produto)</p>
+                        <label className="block"><Rotulo>Orientação sobre fotos</Rotulo>
+                            <textarea maxLength={300} rows={2} value={config.fotoHint ?? ''} onChange={e => setConfig({ ...config, fotoHint: e.target.value })} className={entrada} style={estiloEntrada} />
+                        </label>
                     </div>
                     <div className="space-y-2">
                         <Marca checked={config.observacaoAtiva !== false} onChange={v => setConfig({ ...config, observacaoAtiva: v })}>Mostrar observações</Marca>

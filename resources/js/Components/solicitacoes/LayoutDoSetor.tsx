@@ -4,7 +4,7 @@ import Icone from '@/Components/painel/Icone';
 import { usePaletas } from '@/Components/padaria/ui';
 import { biparSolicitacao } from '@/lib/som';
 import { AvisosDoSetorProvider, ligarSom, somLigado, useSetorConectado } from './AvisosDoSetor';
-import { BotaoTema, MarcaSolicitacoes } from './ui';
+import { BotaoTema, LinkTelaInicial, MarcaSolicitacoes, useQuemEsta } from './ui';
 
 /**
  * A moldura do painel do setor. Não é a barra do sistema: quem entra com a
@@ -34,6 +34,7 @@ export default function LayoutDoSetor({ setor, titulo, ultimaId, aoMudar, childr
 function Moldura({ setor, titulo, children }: { setor: SetorDoPainel; titulo: string; children: ReactNode }) {
     const { p } = usePaletas();
     const { abertas } = useSetorConectado();
+    const { temConta } = useQuemEsta();
     const naFila = route().current('solicitacoes.setor.painel');
     const aba = (ativa: boolean) => ({
         className: 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
@@ -57,6 +58,7 @@ function Moldura({ setor, titulo, children }: { setor: SetorDoPainel; titulo: st
                         </nav>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
+                        {temConta && <LinkTelaInicial compacto />}
                         <AvisosDoWindows />
                         <BotaoSom />
                         <BotaoTema />

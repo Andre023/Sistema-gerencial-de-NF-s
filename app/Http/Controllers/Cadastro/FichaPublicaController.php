@@ -32,6 +32,8 @@ use Throwable;
  */
 class FichaPublicaController extends Controller
 {
+    public const FOTO_OBRIGATORIA = 'Envie pelo menos uma foto do produto.';
+
     public function mostrar(): Response
     {
         return Inertia::render('Cadastro/FichaPublica', [
@@ -50,6 +52,10 @@ class FichaPublicaController extends Controller
         $config = FormularioFicha::atual();
         $nomes = CompradoresDaFicha::cadastrados()->pluck('name')->all();
         $config['campos'] = CompradoresDaFicha::comOpcoes(FormularioFicha::comDadosDaEmpresa($config['campos']), $nomes);
+        // Foto é obrigatória: a área de fotos aparece sempre, mesmo que um
+        // formulário antigo tenha "Permitir fotos" desmarcado.
+        $config['fotosAtivas'] = true;
+        $config['fotosObrigatorias'] = true;
 
         return $config;
     }
@@ -81,6 +87,12 @@ class FichaPublicaController extends Controller
         $erros += $errosExtras;
         $erros += CompradoresDaFicha::erros($config['campos'], $dados, $extras, $nomes);
 
+        // Foto obrigatória para todo fornecedor (decisão de 09/12/2026). Vai
+        // junto dos outros erros, para o fornecedor corrigir tudo de uma vez.
+        if (array_filter((array) $request->file('fotos', [])) === []) {
+            $erros['fotos'] = self::FOTO_OBRIGATORIA;
+        }
+
         if ($erros) {
             return response()->json(['error' => 'Confira os campos destacados.', 'errors' => $erros], 422);
         }
@@ -97,8 +109,8 @@ class FichaPublicaController extends Controller
         if ($erroFoto) {
             return response()->json(['error' => $erroFoto, 'errors' => ['fotos' => $erroFoto]], 422);
         }
-        if (! ($config['fotosAtivas'] ?? true) && $fotos) {
-            return response()->json(['error' => 'Este formulário não aceita fotos.'], 422);
+        if (! $fotos) {
+            return response()->json(['error' => self::FOTO_OBRIGATORIA, 'errors' => ['fotos' => self::FOTO_OBRIGATORIA]], 422);
         }
 
         $bytes = array_sum(array_map(fn($f) => strlen($f['conteudo']), $fotos));

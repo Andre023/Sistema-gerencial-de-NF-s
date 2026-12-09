@@ -23,6 +23,8 @@ export interface ConfigFicha {
     introducao: string;
     aviso: string;
     fotosAtivas: boolean;
+    /** Na ficha pública: o produto só vai com pelo menos uma foto (desde 09/12/2026). */
+    fotosObrigatorias?: boolean;
     fotoHint: string;
     observacaoAtiva: boolean;
     observacaoTitulo: string;
