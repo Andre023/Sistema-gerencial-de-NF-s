@@ -376,4 +376,42 @@ class ImportarHiperComprasTest extends TestCase
         $this->importar()->assertFailed();
         $this->assertSame(0, Loja::count());
     }
+
+    // ─── hiper:conferir: a exportação contra o banco ─────────────────────────
+
+    public function test_conferir_depois_de_importar_diz_que_esta_tudo_certo(): void
+    {
+        $this->importar()->assertSuccessful();
+
+        // Os de fora têm motivo (loja inexistente, NF-e repetida, foto que não é
+        // imagem, foto com prazo vencido) e não contam como falta.
+        $this->artisan('hiper:conferir', ['pasta' => $this->pasta])
+            ->expectsOutputToContain('Tudo conferido')
+            ->assertSuccessful();
+    }
+
+    public function test_conferir_acusa_registro_que_falta(): void
+    {
+        $this->importar()->assertSuccessful();
+        TransferenciaPadaria::query()->delete();
+
+        $this->artisan('hiper:conferir', ['pasta' => $this->pasta])
+            ->expectsOutputToContain('Transferências')
+            ->assertFailed();
+    }
+
+    public function test_conferir_acusa_valor_que_nao_bate(): void
+    {
+        $this->importar()->assertSuccessful();
+        CampanhaAcordo::where('importado_de', str_repeat('a', 64))->update(['valor' => 999.99]);
+
+        $this->artisan('hiper:conferir', ['pasta' => $this->pasta])->assertFailed();
+    }
+
+    public function test_conferir_antes_de_importar_acusa_tudo_e_nao_grava_nada(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 7));
+        $this->artisan('hiper:conferir', ['pasta' => $this->pasta])->assertFailed();
+        $this->assertSame(0, Loja::count());
+    }
 }

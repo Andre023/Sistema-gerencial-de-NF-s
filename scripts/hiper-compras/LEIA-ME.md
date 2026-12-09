@@ -70,7 +70,28 @@ scp -r -i ~/.ssh/nfs_deploy C:/hiper-exportacao ubuntu@<servidor>:/tmp/hiper-exp
 
 ## 3. Importar (no servidor, depois do deploy que trouxe as tabelas novas)
 
-Antes, um backup:
+**Jeito recomendado: um comando só, com conferência.**
+
+```bash
+cd /var/www/nfs && bash scripts/hiper-compras/importar-e-conferir.sh /tmp/hiper-exportacao
+```
+
+Ele faz o backup, mostra a simulação e pede um **SIM**; põe o site em
+manutenção por alguns minutos; transforma a lista de atendidos em acordos;
+importa; e confere duas coisas antes de religar o site:
+
+- **`dados:conferir`**: nenhuma tabela do sistema mudou, a não ser as que a
+  importação preenche. Se alguma mudou, o site **fica em manutenção** até
+  alguém olhar (o backup está de pé).
+- **`hiper:conferir`**: a exportação, registro por registro e centavo por
+  centavo, contra o banco: o que veio, o que ficou de fora e por quê (NF-e já
+  lançada aqui, foto com prazo vencido...) e o que falta. Termina com ✓ quando
+  não falta nada e todos os valores batem.
+
+O `hiper:conferir` pode rodar sozinho a qualquer hora (só lê):
+`php artisan hiper:conferir /tmp/hiper-exportacao`.
+
+**Passo a passo à mão** (o mesmo que o script faz). Antes, um backup:
 
 ```bash
 cd /var/www/nfs && sudo bash scripts/backup.sh
@@ -126,5 +147,5 @@ E apague também a pasta de exportação do computador.
 Confira no sistema: **Padaria → Visão geral** (totais), **Padaria → Lojas**
 (CNPJ de cada loja, que escolhe a loja sozinho na DANFE), **Campanha →
 Acordos** e **Campanha → Painel** (saldos) e **Cadastro** (fichas em aberto).
-Quem vai usar precisa da área marcada em **Usuários** (Padaria e Cadastro) ou
-do papel Compras (Campanha).
+Quem vai usar precisa de um **perfil de acesso** com essas telas (Padaria,
+Cadastro, Campanha), escolhido em **Configurações › Usuários**.
