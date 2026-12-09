@@ -15,7 +15,7 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  *
  * A tela abre para TODO MUNDO; o que muda por papel é a lista à esquerda:
  *
- *   • Usuários, Campanha, Fornecedores, Novidades — só admin
+ *   • Usuários, Perfis de acesso, Campanha, Fornecedores, Novidades — só admin
  *   • Matriz/Filial                    — todos menos o visitante
  *   • Consignados, Feira, Uso e consumo — todos (o visitante só olha)
  *
@@ -23,7 +23,7 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  * Gate, e digitar o endereço de uma seção proibida dá 403.
  */
 
-type Secao = 'usuarios' | 'tipos-card' | 'campanha' | 'fornecedores' | 'novidades' | 'matriz-filial' | MarcaSlug;
+type Secao = 'usuarios' | 'perfis' | 'desempenho' | 'tipos-card' | 'campanha' | 'fornecedores' | 'novidades' | 'matriz-filial' | MarcaSlug;
 
 interface ItemSecao {
     id: Secao;
@@ -45,6 +45,12 @@ const ICONE_MATRIZ_FILIAL = 'M13 10V3L4 14h7v7l9-11h-7z';
 // Etiqueta: o selo que a nota do fornecedor marcado carrega.
 const ICONE_MARCA = 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z';
 
+// Escudo com visto: quais telas cada setor vê.
+const ICONE_PERFIS = 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z';
+
+// Batimento: o pulso do sistema (está rápido?).
+const ICONE_DESEMPENHO = 'M3 12h4l3-8 4 16 3-8h4';
+
 // Cartões empilhados: os tipos de card das notas.
 const ICONE_TIPOS_CARD = 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10';
 
@@ -56,6 +62,22 @@ const secoesDoSistema = (): ItemSecao[] => [
         descricao: 'Contas e papéis',
         href: route('usuarios.index'),
         icone: ICONE_USUARIOS,
+        visivel: can => can.gerenciarConfiguracoes,
+    },
+    {
+        id: 'perfis',
+        titulo: 'Perfis de acesso',
+        descricao: 'Quais telas cada setor vê',
+        href: route('perfis.index'),
+        icone: ICONE_PERFIS,
+        visivel: can => can.gerenciarUsuarios,
+    },
+    {
+        id: 'desempenho',
+        titulo: 'Desempenho',
+        descricao: 'O sistema está rápido? Telas lentas e o servidor',
+        href: route('configuracoes.desempenho'),
+        icone: ICONE_DESEMPENHO,
         visivel: can => can.gerenciarConfiguracoes,
     },
     {

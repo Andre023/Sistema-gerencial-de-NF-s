@@ -115,6 +115,15 @@ server {
     gzip_types text/plain text/css text/javascript application/javascript
                application/json application/xml image/svg+xml;
 
+    # Folga para o cabeçalho que vem do PHP. O padrão do nginx é 4 KB: passou
+    # disso, a página vira 502 ("upstream sent too big header"). Foi o que
+    # derrubou o site em 09/12. A aplicação hoje fica bem abaixo (a trava está
+    # em tests/Feature/TamanhoDoCabecalhoTest.php), isto aqui é o cinto de
+    # segurança caso algo escape.
+    fastcgi_buffer_size 64k;
+    fastcgi_buffers 16 32k;
+    fastcgi_busy_buffers_size 64k;
+
     location / { try_files $uri $uri/ /index.php?$query_string; }
 
     # Cache dos estáticos. Nestes dois blocos NÃO use add_header: no nginx, um
@@ -230,7 +239,7 @@ sudo systemctl enable --now nfs-reverb nfs-queue
 Backup no mesmo disco que ele protege **não é backup**: se a VM morrer, some
 tudo junto. O script [`scripts/backup.sh`](scripts/backup.sh) grava o dump
 localmente (restore rápido) e manda uma cópia para o Object Storage da Oracle,
-que também é Always Free.
+que também é Always Free, e/ou para o Cloudflare R2 (seção 9.4).
 
 ### 9.1 Criar o bucket e o link de envio (uma vez)
 
@@ -286,6 +295,70 @@ corrompido só aparecem no dia em que você precisa — o pior dia possível par
 descobrir. O script restaura num banco **descartável**, confere as contagens
 contra produção e apaga o banco de teste no fim. O de produção não é aberto em
 momento nenhum.
+
+### 9.4 Segunda cópia: Cloudflare R2
+
+O `backup.sh` também manda o dump para um bucket do **Cloudflare R2**, independente
+do PAR da Oracle: com os dois configurados, a cópia fica em duas empresas. O uso
+aqui (~3,5 MB por dia, 90 dias guardados) cabe com folga nos 10 GB gratuitos.
+
+O envio é feito pelo próprio `curl` da VM (que já assina o protocolo S3 do R2):
+não há nada para instalar no servidor. Depois de enviar, o script pergunta ao R2
+o tamanho do arquivo guardado e só dá o backup por feito se bater com o local.
+
+**No painel do Cloudflare (uma vez):**
+
+1. **R2 → Ativar.** O Cloudflare pede um meio de pagamento mesmo no plano gratuito.
+2. **Criar bucket** `nfs-backups` (local automático).
+3. No bucket, **Settings → Object lifecycle rules**: apagar objetos com **90 dias**.
+4. No bucket, **Settings → Bucket lock rules**: travar todos os objetos por **30 dias**.
+5. **R2 → Manage API tokens → Create API token**: permissão **Object Read & Write**,
+   aplicada **só ao bucket `nfs-backups`**. Copie o *Access Key ID*, o *Secret Access
+   Key* e o endpoint `https://<ID_DA_CONTA>.r2.cloudflarestorage.com` na hora: o
+   segredo não aparece de novo.
+
+Os passos 2 a 4 também saem pelo Wrangler, de qualquer máquina logada na conta:
+
+```bash
+npx wrangler r2 bucket create nfs-backups
+npx wrangler r2 bucket lifecycle add nfs-backups apagar-com-90-dias "" --expire-days 90 --force
+npx wrangler r2 bucket lock add nfs-backups trava-30-dias "" --retention-days 30 --force
+```
+
+> **Por que a trava.** O R2 não tem chave "só de escrita" como o PAR da Oracle: a
+> chave na VM lê e escreve. Sem a trava, quem invadisse a VM apagaria os backups
+> do R2 junto com o banco. Com ela, nenhum arquivo dos últimos 30 dias pode ser
+> apagado nem sobrescrito, nem com a chave — só quem administra a conta do
+> Cloudflare consegue tirar a regra. A trava precisa ser **menor** que o prazo do
+> ciclo de vida (30 < 90), senão o ciclo de vida não consegue apagar os antigos.
+
+**No `.env` do servidor:**
+
+```ini
+R2_ENDPOINT=https://<ID_DA_CONTA>.r2.cloudflarestorage.com
+R2_BUCKET=nfs-backups
+R2_ACCESS_KEY_ID=<access key id>
+R2_SECRET_ACCESS_KEY=<secret access key>
+```
+
+**Conferir (rode na hora, não espere as 02:00):**
+
+```bash
+cd /var/www/nfs && sudo bash scripts/backup.sh
+# esperado: "✓ Enviado para o Cloudflare R2 e conferido: nfs-backups/nfs-…"
+```
+
+**Restaurar a partir do R2** (o teste mensal da 9.3 vale também para esta cópia):
+
+```bash
+sudo bash scripts/baixar-backup-r2.sh                                # lista os mais recentes
+sudo bash scripts/baixar-backup-r2.sh nfs-2026-12-08-020000.sql.gz   # baixa e confere o gzip
+sudo bash scripts/testar-restore.sh /var/backups/nfs/do-r2/nfs-2026-12-08-020000.sql.gz
+```
+
+Se o envio ao R2 falhar (chave revogada, bucket apagado), o `backup.sh` termina com
+erro — e o `deploy.sh`, que começa por ele, para antes de mexer em qualquer coisa.
+O dump local continua de pé nos dois casos.
 
 ## 10. Monitoramento (o que cai sem ninguém notar)
 
@@ -346,6 +419,20 @@ não o cron. Hoje ele serve a faxina dos anexos do chat (`chat:limpar-anexos`,
 > sudo journalctl -u cron --since '-10 min' | grep schedule:run
 > ```
 
+### 11.1 Painel de desempenho
+
+O painel (**Configurações › Desempenho**, só admin) usa o mesmo agendador: a
+cada 5 minutos mede o servidor (memória, swap, disco, carga, tamanho do banco,
+fila) e, se algo fica vermelho, o Hipermon avisa os administradores no chat (no
+máximo uma vez a cada 3 horas por motivo). A medida de cada acesso é feita pelo
+middleware `MedirDesempenho`, gravada depois de a página já ter ido para o
+navegador. Os limites ficam em `config/desempenho.php`; as medidas com mais de
+30 dias saem às 04:10 (`desempenho:limpar`). Para conferir à mão:
+
+```bash
+php artisan desempenho:medir
+```
+
 ## 12. Primeiro acesso (dados reais)
 
 1. Entre com o admin e **troque a senha** imediatamente.
@@ -392,6 +479,11 @@ não estiver nele.
 ```bash
 cd /var/www/nfs && git pull && bash scripts/deploy.sh
 ```
+
+O `deploy.sh` tira uma fotografia de todas as tabelas antes das migrations e
+confere depois (`php artisan dados:conferir`): se alguma tabela que já existia
+mudou, o deploy para e o site **fica em manutenção** até alguém olhar, com o
+backup da rodada de pé. Tabelas novas podem.
 
 ### Por que o build não roda no servidor
 
