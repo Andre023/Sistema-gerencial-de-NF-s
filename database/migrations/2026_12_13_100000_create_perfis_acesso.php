@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\Schema;
  * (recebimento, pré-lote, compras...) continua mandando no que a pessoa FAZ na
  * fila de notas; o perfil diz quais telas ela VÊ.
  *
- * Só tabelas novas: nada do que já existe no banco muda. Conta sem linha em
- * `usuario_perfil_acesso` continua exatamente como hoje (as telas seguem o
- * papel), então o deploy não muda o acesso de ninguém.
+ * Só tabelas novas: nada do que já existe no banco muda. Conta sem perfil só
+ * vê as Solicitações; para o deploy não tirar acesso de ninguém, a migration
+ * seguinte (`perfis_iniciais`) dá a cada conta um perfil igual ao de hoje.
  *
  * As chaves seguem a regra de `usuario_acessos`: a permissão vai junto com a
  * conta (cascade) porque é dela; já o perfil em uso não pode ser apagado

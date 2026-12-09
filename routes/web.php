@@ -34,8 +34,8 @@ use Illuminate\Support\Facades\Route;
 // quem varre a internet atrás de versão vulnerável.
 
 //
-// "A fila" é a tela inicial de quem não tem perfil de acesso; com perfil, é a
-// primeira tela que ele libera (User::rotaInicial).
+// A tela inicial é a primeira que o perfil de acesso da conta libera (a fila,
+// quase sempre); sem perfil, as Solicitações (User::rotaInicial).
 Route::get('/', fn() => redirect()->route(auth()->check() ? auth()->user()->rotaInicial() : 'login'));
 
 // ─── FICHA DE CADASTRO PÚBLICA (sem login) ────────────────────────────────────
@@ -118,7 +118,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // ── Notas (a fila do dia) ──────────────────────────────────────────────────
-    // Sem perfil de acesso, de todo mundo; com perfil, só se ele libera a fila.
+    // De quem tem a fila no perfil de acesso (e do admin).
     Route::middleware(TelaLiberada::class . ':ver-fila')->prefix('notas')->name('notas.')->group(function () {
         Route::get('/',              [NotaController::class, 'index'])->name('index');
         // Os cards Padaria / Sushi / Restaurante sozinhos: a tela busca aqui

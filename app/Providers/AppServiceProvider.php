@@ -118,8 +118,8 @@ class AppServiceProvider extends ServiceProvider
         // Solicitações: criar setores e trocar as senhas deles.
         Gate::define('gerenciar-solicitacoes', fn(User $u) => $u->isAdmin());
 
-        // Perfis de acesso (quais telas cada setor vê). Sem perfil, a fila e
-        // as Solicitações abrem para todos, como sempre (ver User::pelaTela).
+        // Perfis de acesso (quais telas cada setor vê). Conta sem perfil só vê
+        // as Solicitações (ver User::pelaTela).
         Gate::define('ver-fila',            fn(User $u) => $u->podeVerFila());
         Gate::define('usar-solicitacoes',   fn(User $u) => $u->podeUsarSolicitacoes());
     }

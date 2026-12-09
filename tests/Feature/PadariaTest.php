@@ -37,8 +37,7 @@ class PadariaTest extends TestCase
 
         $this->admin   = User::factory()->create(['role' => User::ROLE_ADMIN]);
         $this->padeira = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
-        UsuarioAcesso::create(['user_id' => $this->padeira->id, 'padaria' => true]);
-        $this->padeira = $this->padeira->fresh();
+        $this->padeira = $this->comTelas($this->padeira, ['padaria']);
         $this->semArea = User::factory()->create(['role' => User::ROLE_COMPRAS]);
 
         $this->loja      = Loja::create(['codigo' => 1, 'nome' => 'Hiper Centro', 'cnpj' => '11222333000181', 'ativa' => true]);
@@ -91,10 +90,9 @@ class PadariaTest extends TestCase
 
     public function test_visitante_nao_entra_mesmo_com_a_area_marcada(): void
     {
-        $visitante = User::factory()->create(['role' => User::ROLE_VISITANTE]);
-        UsuarioAcesso::create(['user_id' => $visitante->id, 'padaria' => true]);
+        $visitante = $this->comTelas(User::factory()->create(['role' => User::ROLE_VISITANTE]), ['padaria']);
 
-        $this->actingAs($visitante->fresh())->get(route('padaria.inicio'))->assertForbidden();
+        $this->actingAs($visitante)->get(route('padaria.inicio'))->assertForbidden();
     }
 
     public function test_todas_as_telas_abrem_para_o_admin(): void
@@ -443,13 +441,13 @@ class PadariaTest extends TestCase
 
     // ─── Área na tela de usuários ────────────────────────────────────────────
 
-    public function test_admin_libera_a_padaria_na_tela_de_usuarios(): void
+    public function test_admin_libera_a_padaria_pelo_perfil_de_acesso(): void
     {
         $this->assertFalse($this->semArea->podeUsarPadaria());
 
-        UsuarioAcesso::updateOrCreate(['user_id' => $this->semArea->id], ['padaria' => true]);
+        $semArea = $this->comTelas($this->semArea, ['padaria']);
 
-        $this->assertTrue($this->semArea->fresh()->podeUsarPadaria());
-        $this->actingAs($this->semArea->fresh())->get(route('padaria.inicio'))->assertOk();
+        $this->assertTrue($semArea->podeUsarPadaria());
+        $this->actingAs($semArea)->get(route('padaria.inicio'))->assertOk();
     }
 }

@@ -13,6 +13,7 @@ import Modal from '@/Components/painel/Modal';
  * Cada perfil é um setor (Compras, Recebimento, Padaria...) com as telas que
  * ele vê. Quem recebe o perfil é escolhido em Usuários. O papel da conta segue
  * mandando no que a pessoa faz na fila de notas; o perfil, nas telas que vê.
+ * Conta sem perfil só vê as Solicitações.
  */
 
 interface Perfil {
@@ -82,7 +83,8 @@ function FormPerfil({ telas, inicial, onSubmit, onCancelar, carregando, erros, l
             </fieldset>
 
             <p className="text-xs" style={{ color: p.MUTED }}>
-                Conversas, o sino e o Perfil da conta ficam abertos para todos. O administrador vê tudo e não usa perfil.
+                Conversas, o sino e o Perfil da conta ficam abertos para todos. O administrador vê tudo, e o
+                Solicitante só vê as Solicitações: os dois não usam perfil.
             </p>
 
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 pt-3 mt-1" style={{ borderTop: `1px solid ${p.BORDER}` }}>
@@ -165,7 +167,7 @@ export default function Perfis({ perfis, telas }: Props) {
                         <h1 className="text-lg font-semibold" style={{ color: p.TEXT }}>Perfis de acesso</h1>
                         <p className="text-sm mt-0.5 max-w-2xl" style={{ color: p.MUTED }}>
                             Cada perfil diz quais telas um setor vê. Quem recebe o perfil é escolhido em Usuários.
-                            Conta sem perfil continua vendo as telas do papel dela, como sempre.
+                            Conta sem perfil só vê as Solicitações.
                         </p>
                     </div>
                     <button onClick={() => { setErros({}); setModalNovo(true); }}

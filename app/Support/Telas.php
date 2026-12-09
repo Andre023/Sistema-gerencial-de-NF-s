@@ -10,7 +10,8 @@ namespace App\Support;
  *
  * Fora daqui, e sempre abertas a qualquer conta: Conversas, o sino e o Perfil.
  * Usuários, Prioridades e as seções administrativas de Configurações seguem
- * só do administrador, que vê tudo e não tem perfil.
+ * só do administrador, que vê tudo e não tem perfil. Conta sem perfil (e o
+ * Solicitante) só vê as Solicitações.
  */
 final class Telas
 {

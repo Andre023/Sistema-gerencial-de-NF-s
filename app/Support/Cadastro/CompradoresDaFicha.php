@@ -121,7 +121,8 @@ final class CompradoresDaFicha
 
     /**
      * As contas de comprador do Cadastro, em ordem de nome: é a lista que o
-     * fornecedor vê e a que recebe as fichas.
+     * fornecedor vê e a que recebe as fichas. Comprador é quem tem a função
+     * "comprador" e o Cadastro aberto pelo perfil de acesso.
      *
      * @return Collection<int, User>
      */
@@ -130,10 +131,13 @@ final class CompradoresDaFicha
         return User::query()
             ->where('role', '!=', User::ROLE_SISTEMA)
             ->whereIn('id', UsuarioAcesso::query()
-                ->where('cadastro', true)
                 ->where('perfil_cadastro', UsuarioAcesso::PERFIL_COMPRADOR)
                 ->select('user_id'))
+            ->with(['acesso', 'perfisDeAcesso'])
             ->orderBy('name')
-            ->get(['id', 'name']);
+            ->get(['id', 'name', 'role'])
+            ->filter(fn (User $u) => $u->ehCompradorDoCadastro())
+            ->map(fn (User $u) => $u->setVisible(['id', 'name']))
+            ->values();
     }
 }

@@ -102,11 +102,13 @@ Estando certo, rode de verdade:
 php artisan hiper:importar /tmp/hiper-exportacao --com-acessos
 ```
 
-- `--com-acessos` libera a Padaria e o Cadastro para as contas daqui com o
-  mesmo e-mail de quem tinha essas áreas no Hiper Compras (só liga; nunca tira
-  área de ninguém). Sem ele, libere em **Usuários**. A Campanha daqui é de quem
-  tem o papel Compras (e do admin): o relatório lista quem usava a campanha no
-  Hiper e aqui não é de compras.
+- `--com-acessos` guarda a função no Cadastro (comprador ou auxiliar) das
+  contas daqui com o mesmo e-mail de quem tinha essas áreas no Hiper Compras, e
+  o relatório lista quem usava Padaria, Cadastro ou Campanha no Hiper e ainda
+  não tem um perfil de acesso com essas telas. Quem abre as telas é o perfil:
+  depois da importação, em **Configurações › Usuários**, escolha o perfil de
+  cada pessoa (conta sem perfil só vê as Solicitações). Nunca tira nada de
+  ninguém.
 - `--criar-fornecedores` cria no cadastro de fornecedores os que as notas
   trazem e não existem aqui (em maiúsculas, com o CNPJ formatado). Sem ele, o
   cadastro fica como está.

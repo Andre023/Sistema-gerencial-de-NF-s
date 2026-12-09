@@ -1,6 +1,6 @@
 // Tipos globais do sistema
 
-export type Papel = 'recebimento' | 'pre_lote' | 'compras' | 'visitante' | 'admin';
+export type Papel = 'recebimento' | 'pre_lote' | 'compras' | 'visitante' | 'solicitante' | 'admin';
 
 export type TipoAvatar = 'emoji' | 'monograma';
 
@@ -87,9 +87,9 @@ export interface Permissoes {
     gerenciarCampanha: boolean;
     verHistoricoHiper: boolean;
     gerenciarSolicitacoes: boolean;
-    /** Perfil de acesso: a fila de notas (e Configurações, que são as listas dela). Sem perfil, todos. */
+    /** Perfil de acesso: a fila de notas (e Configurações, que são as listas dela). */
     verFila: boolean;
-    /** Perfil de acesso: pedir a outro setor. Sem perfil, todos. */
+    /** Perfil de acesso: pedir a outro setor (conta sem perfil só vê isto). */
     usarSolicitacoes: boolean;
 }
 

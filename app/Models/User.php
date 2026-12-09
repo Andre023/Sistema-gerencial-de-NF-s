@@ -4,7 +4,6 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Support\Telas;
-use Closure;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -25,6 +24,7 @@ class User extends Authenticatable
     public const ROLE_PRE_LOTE    = 'pre_lote';    // analisa, abre/fecha cards, libera
     public const ROLE_COMPRAS     = 'compras';     // corrige no ERP, marca o card
     public const ROLE_VISITANTE   = 'visitante';   // só leitura: vê as notas, não age
+    public const ROLE_SOLICITANTE = 'solicitante'; // só faz pedidos em Solicitações
     public const ROLE_ADMIN       = 'admin';
 
     public const ROLES = [
@@ -32,6 +32,7 @@ class User extends Authenticatable
         self::ROLE_PRE_LOTE,
         self::ROLE_COMPRAS,
         self::ROLE_VISITANTE,
+        self::ROLE_SOLICITANTE,
         self::ROLE_ADMIN,
     ];
 
@@ -317,20 +318,20 @@ class User extends Authenticatable
         return $this->isAdmin();
     }
 
-    /** Ver Estatísticas — admin e compras */
+    /** Ver Estatísticas — quem tem no perfil (o perfil-padrão é o de compras) */
     public function podeVerEstatisticas(): bool
     {
-        return $this->pelaTela(Telas::ESTATISTICAS, fn() => $this->ehUmDe(self::ROLE_COMPRAS));
+        return $this->pelaTela(Telas::ESTATISTICAS);
     }
 
     /**
-     * Ver o dossiê do fornecedor — admin e compras (quem negocia com o
-     * fornecedor). Fica separado de Estatísticas de propósito: liberar para
-     * outro papel é trocar esta linha, sem mexer em mais nada.
+     * Ver o dossiê do fornecedor — quem tem no perfil (o perfil-padrão é o de
+     * compras, quem negocia com o fornecedor). Fica separado de Estatísticas
+     * de propósito: cada um é uma tela própria no perfil de acesso.
      */
     public function podeVerDossie(): bool
     {
-        return $this->pelaTela(Telas::DOSSIE, fn() => $this->ehUmDe(self::ROLE_COMPRAS));
+        return $this->pelaTela(Telas::DOSSIE);
     }
 
     /** Gerenciar usuários — só admin */
@@ -421,8 +422,8 @@ class User extends Authenticatable
     }
 
     /**
-     * Usar o quadro de devoluções (abrir cards e conferir) — recebimento e
-     * pré-lote.
+     * Usar o quadro de devoluções (abrir cards e conferir) — quem tem no perfil
+     * (os perfis-padrão são os do recebimento e do pré-lote).
      *
      * São os dois lados do recado que o quadro substitui: o recebimento
      * descobre na doca, o pré-lote na conferência, e o aviso vai numa direção
@@ -434,12 +435,12 @@ class User extends Authenticatable
      */
     public function podeUsarDevolucoes(): bool
     {
-        return $this->pelaTela(Telas::DEVOLUCOES, fn() => $this->podeLancarNota(), soQuemAge: true)
-            && $this->podeVerFila();
+        return $this->pelaTela(Telas::DEVOLUCOES, soQuemAge: true) && $this->podeVerFila();
     }
 
     /**
      * Usar a aba Campanha — a carta de aniversário que vai ao fornecedor.
+     * Quem abre é o perfil de acesso (o perfil-padrão é o de compras).
      *
      * É trabalho de compras: quem negocia o investimento é quem escreve a
      * carta. O admin entra junto, como em todo o resto do sistema.
@@ -450,19 +451,19 @@ class User extends Authenticatable
      */
     public function podeUsarCampanha(): bool
     {
-        return $this->pelaTela(Telas::CAMPANHA, fn() => $this->ehUmDe(self::ROLE_COMPRAS), soQuemAge: true)
-            && Configuracao::campanhaAtiva();
+        return $this->pelaTela(Telas::CAMPANHA, soQuemAge: true) && Configuracao::campanhaAtiva();
     }
 
     /**
      * Usar a aba Cotação — a cotação CEASA de Mercearia, Bebidas e Frios.
      *
-     * De compras, como a Campanha: é quem manda a lista aos fornecedores e faz
-     * o pedido com os preços que voltam. O admin entra junto.
+     * Pelo perfil de acesso, como a Campanha. O perfil-padrão é o de compras:
+     * é quem manda a lista aos fornecedores e faz o pedido com os preços que
+     * voltam. O admin entra junto.
      */
     public function podeUsarCotacao(): bool
     {
-        return $this->pelaTela(Telas::COTACAO, fn() => $this->ehUmDe(self::ROLE_COMPRAS), soQuemAge: true);
+        return $this->pelaTela(Telas::COTACAO, soQuemAge: true);
     }
 
     /**
@@ -506,8 +507,7 @@ class User extends Authenticatable
 
     public function podeUsarCadastro(): bool
     {
-        return $this->isAdmin()
-            || ($this->ehDoTime() && $this->pelaTela(Telas::CADASTRO, fn() => (bool) $this->acesso?->cadastro));
+        return $this->pelaTela(Telas::CADASTRO, soQuemAge: true);
     }
 
     /** Comprador do Cadastro: dá o parecer e, nas pendentes, vê só as fichas dele. */
@@ -538,8 +538,7 @@ class User extends Authenticatable
 
     public function podeUsarPadaria(): bool
     {
-        return $this->isAdmin()
-            || ($this->ehDoTime() && $this->pelaTela(Telas::PADARIA, fn() => (bool) $this->acesso?->padaria));
+        return $this->pelaTela(Telas::PADARIA, soQuemAge: true);
     }
 
     /** Conta de gente (não o Hipermon) e que não é só de leitura. */
@@ -555,8 +554,11 @@ class User extends Authenticatable
     // mandando no que a pessoa FAZ na fila de notas; o perfil, nas telas que ela
     // VÊ. Tabelas novas (perfis_acesso e usuario_perfil_acesso): `users` não muda.
     //
-    // Conta SEM perfil fica exatamente como antes dos perfis: cada tela segue a
-    // regra do papel. Por isso o deploy não muda o acesso de ninguém.
+    // Regra do Samuell (09/12/2026): conta SEM perfil vê só as Solicitações.
+    // Para ninguém perder acesso no deploy, a migration `perfis_iniciais` dá a
+    // cada conta que já existe um perfil igual ao que ela via pelo papel.
+    //
+    // Fora do perfil: o admin vê tudo, e o Solicitante só vê as Solicitações.
 
     public function perfisDeAcesso(): BelongsToMany
     {
@@ -564,27 +566,46 @@ class User extends Authenticatable
             ->withTimestamps();
     }
 
-    /** O perfil desta conta — null para o admin (vê tudo) e para quem não tem. */
+    /** Solicitante: conta que só faz pedidos aos setores (Solicitações). */
+    public function ehSolicitante(): bool
+    {
+        return $this->role === self::ROLE_SOLICITANTE;
+    }
+
+    /** O papel usa perfil? Admin vê tudo; Solicitante e o Hipermon têm tela fixa. */
+    public function usaPerfilDeAcesso(): bool
+    {
+        return ! $this->isAdmin() && ! $this->ehSolicitante() && ! $this->ehHipermon();
+    }
+
+    /** O perfil desta conta — null para quem não usa perfil e para quem não tem. */
     public function perfilDeAcesso(): ?PerfilAcesso
     {
-        if ($this->isAdmin() || $this->ehHipermon()) {
-            return null;
-        }
-
-        return $this->perfisDeAcesso->first();
+        return $this->usaPerfilDeAcesso() ? $this->perfisDeAcesso->first() : null;
     }
 
     /**
-     * A tela está liberada? Com perfil, quem decide é o perfil (e, nas telas
-     * em que se age, a conta não pode ser de visitante, que é só leitura); sem
-     * perfil, a regra de sempre, a do papel.
+     * A tela está liberada?
+     *
+     *   • admin: todas;
+     *   • Solicitante, e conta sem perfil: só as Solicitações;
+     *   • com perfil: as do perfil (e, nas telas em que se age, a conta não
+     *     pode ser de visitante, que é só leitura).
      */
-    private function pelaTela(string $tela, Closure $semPerfil, bool $soQuemAge = false): bool
+    private function pelaTela(string $tela, bool $soQuemAge = false): bool
     {
+        if ($this->isAdmin()) {
+            return true;
+        }
+
+        if ($this->ehHipermon()) {
+            return false;
+        }
+
         $perfil = $this->perfilDeAcesso();
 
         if (! $perfil) {
-            return (bool) $semPerfil();
+            return $tela === Telas::SOLICITACOES;
         }
 
         return $perfil->libera($tela) && (! $soQuemAge || $this->ehDoTime());
@@ -592,18 +613,17 @@ class User extends Authenticatable
 
     /**
      * Ver a fila de notas (e o que mora junto dela: cards, anexos, comentários,
-     * as listas de fornecedores em Configurações). Sem perfil, todo mundo vê,
-     * como sempre foi.
+     * as listas de fornecedores em Configurações).
      */
     public function podeVerFila(): bool
     {
-        return $this->pelaTela(Telas::NOTAS, fn() => true);
+        return $this->pelaTela(Telas::NOTAS);
     }
 
-    /** Pedir a outro setor e acompanhar os próprios pedidos. Sem perfil, todos. */
+    /** Pedir a outro setor e acompanhar os próprios pedidos (sem perfil, só isto). */
     public function podeUsarSolicitacoes(): bool
     {
-        return $this->pelaTela(Telas::SOLICITACOES, fn() => true);
+        return $this->pelaTela(Telas::SOLICITACOES);
     }
 
     /**

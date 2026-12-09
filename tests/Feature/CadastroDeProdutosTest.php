@@ -44,9 +44,9 @@ class CadastroDeProdutosTest extends TestCase
 
     private function comArea(User $user, string $perfil): User
     {
-        UsuarioAcesso::create(['user_id' => $user->id, 'cadastro' => true, 'perfil_cadastro' => $perfil]);
+        UsuarioAcesso::create(['user_id' => $user->id, 'perfil_cadastro' => $perfil]);
 
-        return $user->fresh();
+        return $this->comTelas($user, ['cadastro']);
     }
 
     /** Uma ficha válida, como a página pública manda (campos padrão). */
@@ -342,32 +342,33 @@ class CadastroDeProdutosTest extends TestCase
             ->assertJsonStructure(['fotos' => ['bytes', 'limiteBytes']]);
     }
 
-    // ── Áreas na tela de usuários ────────────────────────────────────────────
+    // ── Áreas na tela de usuários (pelo perfil de acesso) ───────────────────
 
     public function test_admin_libera_as_areas_na_tela_de_usuarios(): void
     {
+        $perfil = \App\Models\PerfilAcesso::create(['nome' => 'Compras com áreas', 'telas' => ['notas', 'padaria', 'cadastro', 'solicitacoes']]);
+
         $this->actingAs($this->admin)->patch(route('usuarios.update', $this->semArea), [
-            'acesso_padaria' => true, 'acesso_cadastro' => true, 'perfil_cadastro' => 'comprador',
+            'perfil_acesso_id' => $perfil->id, 'perfil_cadastro' => 'comprador',
         ])->assertSessionHasNoErrors();
 
-        $acesso = $this->semArea->fresh()->acesso;
-        $this->assertTrue($acesso->padaria);
-        $this->assertTrue($acesso->cadastro);
-        $this->assertSame('comprador', $acesso->perfil_cadastro);
-        $this->assertTrue($this->semArea->fresh()->podeUsarPadaria());
+        $semArea = $this->semArea->fresh();
+        $this->assertSame('comprador', $semArea->acesso->perfil_cadastro);
+        $this->assertTrue($semArea->podeUsarPadaria());
+        $this->assertTrue($semArea->ehCompradorDoCadastro());
 
-        // Tirou o Cadastro: a função some junto
-        $this->actingAs($this->admin)->patch(route('usuarios.update', $this->semArea), ['acesso_cadastro' => false]);
+        // Tirou o Cadastro do perfil da pessoa: a função some junto
+        $semCadastro = \App\Models\PerfilAcesso::create(['nome' => 'Compras só Padaria', 'telas' => ['notas', 'padaria', 'solicitacoes']]);
+        $this->actingAs($this->admin)->patch(route('usuarios.update', $this->semArea), ['perfil_acesso_id' => $semCadastro->id]);
         $this->assertNull($this->semArea->fresh()->acesso->perfil_cadastro);
         $this->assertFalse($this->semArea->fresh()->podeUsarCadastro());
     }
 
     public function test_visitante_nao_entra_mesmo_com_a_marca(): void
     {
-        $visitante = User::factory()->create(['role' => User::ROLE_VISITANTE]);
-        UsuarioAcesso::create(['user_id' => $visitante->id, 'cadastro' => true, 'padaria' => true]);
+        $visitante = $this->comTelas(User::factory()->create(['role' => User::ROLE_VISITANTE]), ['cadastro', 'padaria']);
 
-        $this->assertFalse($visitante->fresh()->podeUsarCadastro());
+        $this->assertFalse($visitante->podeUsarCadastro());
         $this->actingAs($visitante)->get(route('cadastro.fichas'))->assertForbidden();
     }
 }

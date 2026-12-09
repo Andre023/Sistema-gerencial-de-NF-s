@@ -15,7 +15,7 @@ Broadcast::channel('presenca.sistema', function (User $user) {
     ];
 });
 
-// A fila ao vivo: de quem vê a fila (sem perfil de acesso, todo mundo).
+// A fila ao vivo: de quem tem a fila no perfil de acesso (e do admin).
 Broadcast::channel('notas', function (User $user) {
     return $user->podeVerFila();
 });

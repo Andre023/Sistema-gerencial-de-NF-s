@@ -57,7 +57,7 @@ Route::prefix('setor')->name('solicitacoes.setor.')->group(function () {
 });
 
 Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitacoes.')->group(function () {
-    // Pedir e acompanhar: de todos, a não ser que o perfil de acesso feche.
+    // Pedir e acompanhar: de quem tem no perfil, do Solicitante e de quem não tem perfil.
     Route::get('/', [MinhasSolicitacoesController::class, 'index'])
         ->middleware(\App\Http\Middleware\TelaLiberada::class . ':usar-solicitacoes')
         ->name('index');
