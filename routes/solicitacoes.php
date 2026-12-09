@@ -51,6 +51,10 @@ Route::prefix('setor')->name('solicitacoes.setor.')->group(function () {
         Route::get('/ajustes', [AjustesDoSetorController::class, 'index'])->name('ajustes');
         Route::post('/pessoas', [AjustesDoSetorController::class, 'criarPessoa'])->name('pessoas.store');
         Route::patch('/pessoas/{pessoa}', [AjustesDoSetorController::class, 'atualizarPessoa'])->name('pessoas.update');
+        // A conta do sistema de quem está na lista: sugestões pelo nome, ligar e soltar.
+        Route::get('/contas', [AjustesDoSetorController::class, 'contas'])->middleware('throttle:60,1')->name('contas');
+        Route::put('/pessoas/{pessoa}/conta', [AjustesDoSetorController::class, 'vincularConta'])->name('pessoas.conta');
+        Route::delete('/pessoas/{pessoa}/conta', [AjustesDoSetorController::class, 'desvincularConta'])->name('pessoas.conta.destroy');
         Route::post('/tipos', [AjustesDoSetorController::class, 'criarTipo'])->name('tipos.store');
         Route::patch('/tipos/{tipo}', [AjustesDoSetorController::class, 'atualizarTipo'])->name('tipos.update');
     });
