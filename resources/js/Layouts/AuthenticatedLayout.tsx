@@ -7,6 +7,7 @@ import NotificacoesProvider from '@/Components/painel/NotificacoesProvider';
 import ChatProvider from '@/Components/chat/ChatProvider';
 import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/AtalhosDaFila';
 import MenuCompras, { areasDeCompras } from '@/Components/painel/MenuCompras';
+import { AvisosDoSetorProvider, PilulaDoSetor } from '@/Components/solicitacoes/AvisosDoSetor';
 import Avatar from '@/Components/painel/Avatar';
 import Icone from '@/Components/painel/Icone';
 import usePendentesCadastro from '@/Components/cadastro/usePendentesCadastro';
@@ -151,6 +152,9 @@ export default function AuthenticatedLayout({
         {/* O chat mora dentro do provedor do sino porque divide o mesmo canal
             privado (`usuario.{id}`) — ver ChatProvider. */}
         <ChatProvider userId={user.id}>
+        {/* Solicitações: com o navegador também logado como setor, os avisos de
+            pedido novo chegam em qualquer tela (cartão à esquerda, som próprio). */}
+        <AvisosDoSetorProvider>
         <div className={`min-h-screen flex flex-col transition-colors duration-200 ${pageBg}`}>
 
             {/* ── NAVBAR ──
@@ -182,6 +186,14 @@ export default function AuthenticatedLayout({
                                     </NavLink>
                                     <AtalhosDaFila podeVerDevolucoes={!!can.usarDevolucoes} />
                                 </div>
+                                {/* Os menus suspensos vêm primeiro e juntos (Notas ⌄ e Compras ⌄);
+                                    depois, as telas de um clique só.
+                                    Padaria, Campanha e Cadastro: as áreas de compras, num menu só */}
+                                <MenuCompras areas={compras} />
+                                {/* Solicitações: pedir algo a outro setor (de todo mundo) */}
+                                <NavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                                    Solicitações
+                                </NavLink>
 
                                 {can.verEstatisticas && (
                                     <NavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
@@ -198,8 +210,6 @@ export default function AuthenticatedLayout({
                                         Prioridades
                                     </NavLink>
                                 )}
-                                {/* Padaria, Campanha e Cadastro: as áreas de compras, num menu só */}
-                                <MenuCompras areas={compras} />
                                 {can.usarCotacao && (
                                     <NavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
                                         Cotação
@@ -219,6 +229,7 @@ export default function AuthenticatedLayout({
                             ganham cor no passar do mouse: o destaque da tela é da
                             ação principal da página, não da barra. */}
                         <div className="hidden lg:flex shrink-0 items-center gap-1">
+                            <PilulaDoSetor />
                             <SinoNotificacoes />
                             {botaoTema('w-9 h-9')}
 
@@ -259,6 +270,7 @@ export default function AuthenticatedLayout({
 
                         {/* Celular: sino, tema e o botão do menu */}
                         <div className="lg:hidden flex shrink-0 items-center gap-1">
+                            <PilulaDoSetor compacta />
                             <SinoNotificacoes />
                             {botaoTema('w-10 h-10')}
                             <button
@@ -297,6 +309,22 @@ export default function AuthenticatedLayout({
                             ))}
                         </div>
 
+                        {/* Compras: Padaria, Campanha e Cadastro, pendurados por uma guia fina */}
+                        {compras.length > 0 && (
+                            <>
+                                <p className={`flex min-h-[48px] items-center px-3 text-base font-medium ${e.texto}`}>Compras</p>
+                                <div className={`ml-5 border-l pl-2 ${e.guia}`}>
+                                    {compras.map(a => (
+                                        <ResponsiveNavLink key={a.rota} href={route(a.rota)} active={route().current(a.padrao)}>
+                                            {a.rotulo}{(a.contador ?? 0) > 0 ? ` (${a.contador})` : ''}
+                                        </ResponsiveNavLink>
+                                    ))}
+                                </div>
+                            </>
+                        )}
+                        <ResponsiveNavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                            Solicitações
+                        </ResponsiveNavLink>
                         {can.verEstatisticas && (
                             <ResponsiveNavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
                                 Estatísticas
@@ -311,19 +339,6 @@ export default function AuthenticatedLayout({
                             <ResponsiveNavLink href={route('prioridades.index')} active={route().current('prioridades.*')}>
                                 Prioridades
                             </ResponsiveNavLink>
-                        )}
-                        {/* Compras: Padaria, Campanha e Cadastro, pendurados por uma guia fina */}
-                        {compras.length > 0 && (
-                            <>
-                                <p className={`flex min-h-[48px] items-center px-3 text-base font-medium ${e.texto}`}>Compras</p>
-                                <div className={`ml-5 border-l pl-2 ${e.guia}`}>
-                                    {compras.map(a => (
-                                        <ResponsiveNavLink key={a.rota} href={route(a.rota)} active={route().current(a.padrao)}>
-                                            {a.rotulo}{(a.contador ?? 0) > 0 ? ` (${a.contador})` : ''}
-                                        </ResponsiveNavLink>
-                                    ))}
-                                </div>
-                            </>
                         )}
                         {can.usarCotacao && (
                             <ResponsiveNavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
@@ -396,6 +411,7 @@ export default function AuthenticatedLayout({
                 <OnlineSidebar currentUserId={user.id} />
             </div>
         </div>
+        </AvisosDoSetorProvider>
         </ChatProvider>
         </NotificacoesProvider>
     );

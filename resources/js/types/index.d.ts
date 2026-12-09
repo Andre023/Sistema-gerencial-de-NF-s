@@ -86,6 +86,7 @@ export interface Permissoes {
     gerenciarPadaria: boolean;
     gerenciarCampanha: boolean;
     verHistoricoHiper: boolean;
+    gerenciarSolicitacoes: boolean;
 }
 
 /**
@@ -384,4 +385,6 @@ export type PageProps<T extends Record<string, unknown> = Record<string, unknown
     notificacoes?: EstadoSino | null;
     /** Quem está com mensagem por ler, do mais recente para o mais antigo */
     conversasPendentes?: PendenteChat[];
+    /** Solicitações: o setor logado neste navegador (login à parte da conta), se houver */
+    setorSolicitacoes?: { id: number; nome: string; abertas: number } | null;
 };

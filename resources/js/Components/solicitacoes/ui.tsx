@@ -1,0 +1,121 @@
+import { ReactNode, useEffect, useState } from 'react';
+import { Head, Link } from '@inertiajs/react';
+import Icone from '@/Components/painel/Icone';
+import { Botao, usePaletas } from '@/Components/padaria/ui';
+import { useTheme } from '@/Contexts/ThemeContext';
+import { copiar, corDaSolicitacao, corDoStatus, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR } from '@/lib/solicitacoes';
+import { INBOX } from './AvisosDoSetor';
+
+/** Peças comuns às telas de Solicitações. */
+
+const SOL = 'M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z';
+const LUA = 'M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z';
+
+export function BotaoTema() {
+    const { isDark, toggleTheme } = useTheme();
+    const { p } = usePaletas();
+    const rotulo = isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro';
+    return (
+        <button type="button" onClick={toggleTheme} title={rotulo} aria-label={rotulo}
+            className="flex h-9 w-9 items-center justify-center rounded-md transition-opacity hover:opacity-70 focus-visible:outline focus-visible:outline-2"
+            style={{ color: p.MUTED, outlineColor: p.ACCENT }}>
+            <Icone path={isDark ? SOL : LUA} className="h-[18px] w-[18px]" />
+        </button>
+    );
+}
+
+/** A marca do balcão: a caixa de entrada na cor das solicitações. */
+export function MarcaSolicitacoes({ tamanho = 'h-8 w-8' }: { tamanho?: string }) {
+    const { p } = usePaletas();
+    const cor = corDaSolicitacao(p);
+    return (
+        <span className={`flex shrink-0 items-center justify-center rounded-lg ${tamanho}`} style={{ background: cor + '1f', color: cor }}>
+            <Icone path={INBOX} className="h-[18px] w-[18px]" />
+        </span>
+    );
+}
+
+/** As páginas sem login: pedir, acompanhar e entrar como setor. */
+export function LayoutPublico({ titulo, children, largura = 'max-w-2xl' }: { titulo: string; children: ReactNode; largura?: string }) {
+    const { p } = usePaletas();
+    return (
+        <main className="min-h-screen px-4 pb-12 pt-4 sm:pt-6" style={{ background: p.BG }}>
+            <Head title={titulo} />
+            <div className={`mx-auto ${largura} space-y-5`}>
+                <header className="flex items-center justify-between gap-3">
+                    <Link href={route('solicitacoes.publico.setores')} className="flex min-w-0 items-center gap-2 rounded-md">
+                        <MarcaSolicitacoes />
+                        <span className="truncate text-sm font-semibold" style={{ color: p.TEXT }}>Solicitações</span>
+                    </Link>
+                    <nav className="flex shrink-0 items-center gap-1">
+                        <Link href={route('solicitacoes.publico.buscar')} className="rounded-md px-2.5 py-2 text-sm font-medium hover:opacity-80" style={{ color: p.ACCENT }}>
+                            Acompanhar um pedido
+                        </Link>
+                        <BotaoTema />
+                    </nav>
+                </header>
+                {children}
+            </div>
+        </main>
+    );
+}
+
+export function ChipStatus({ status, visao, children }: { status: StatusSolicitacao; visao: 'publica' | 'setor'; children?: ReactNode }) {
+    const { p } = usePaletas();
+    const cor = corDoStatus(status, p);
+    return (
+        <span className="inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+            style={{ background: cor + '1c', color: status === 'recusada' ? p.TEXT : cor, border: `1px solid ${cor}40` }}>
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cor }} aria-hidden />
+            <span className="truncate">{children ?? (visao === 'publica' ? STATUS_PUBLICO[status] : STATUS_SETOR[status])}</span>
+        </span>
+    );
+}
+
+/** Copia um texto (o link do pedido, o link do setor) e confirma no próprio botão. */
+export function BotaoCopiar({ texto, rotulo = 'Copiar link', primario }: { texto: string; rotulo?: string; primario?: boolean }) {
+    const [copiado, setCopiado] = useState<boolean | null>(null);
+    useEffect(() => {
+        if (copiado === null) return;
+        const t = window.setTimeout(() => setCopiado(null), 2500);
+        return () => window.clearTimeout(t);
+    }, [copiado]);
+
+    return (
+        <Botao primario={primario} onClick={async () => setCopiado(await copiar(texto))} aria-live="polite">
+            {copiado === true ? 'Copiado' : copiado === false ? 'Não deu para copiar' : rotulo}
+        </Botao>
+    );
+}
+
+/** Janela por cima da tela (resolver, recusar, trocar senha). */
+export function Dialogo({ titulo, subtitulo, aoFechar, travado = false, children }: { titulo: string; subtitulo?: ReactNode; aoFechar: () => void; travado?: boolean; children: ReactNode }) {
+    const { p } = usePaletas();
+    useEffect(() => {
+        const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !travado) aoFechar(); };
+        window.addEventListener('keydown', esc);
+        return () => window.removeEventListener('keydown', esc);
+    }, [aoFechar, travado]);
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 sm:p-6 sm:pt-20"
+            onMouseDown={e => { if (e.target === e.currentTarget && !travado) aoFechar(); }}>
+            <section className="w-full max-w-lg rounded-xl" role="dialog" aria-modal="true" aria-label={titulo} style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
+                <header className="flex items-start justify-between gap-3 px-5 py-4" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
+                    <div className="min-w-0">
+                        <h2 className="text-base font-semibold" style={{ color: p.TEXT }}>{titulo}</h2>
+                        {subtitulo && <p className="mt-0.5 text-xs" style={{ color: p.MUTED }}>{subtitulo}</p>}
+                    </div>
+                    <Botao onClick={aoFechar} disabled={travado}>Fechar</Botao>
+                </header>
+                <div className="space-y-4 px-5 py-4">{children}</div>
+            </section>
+        </div>
+    );
+}
+
+/** Contador de caracteres embaixo de um campo de texto. */
+export function Contador({ atual, maximo }: { atual: number; maximo: number }) {
+    const { p } = usePaletas();
+    return <span className="mt-1 block text-right text-xs tabular-nums" style={{ color: atual > maximo ? p.RED : p.MUTED }}>{atual}/{maximo}</span>;
+}
