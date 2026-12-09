@@ -5,9 +5,9 @@ namespace App\Support\Solicitacoes;
 use App\Models\SolicitacaoPessoa;
 use App\Models\SolicitacaoPessoaConta;
 use App\Models\User;
-use Illuminate\Database\QueryException;
+use App\Support\Cadastro\Texto;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -16,8 +16,9 @@ use Illuminate\Validation\ValidationException;
  *   • parecidas(): enquanto o nome é digitado, as contas com nome parecido,
  *     para ligar a pessoa à conta dela. Só aparecem contas que ainda não
  *     estão em setor nenhum: uma conta fica em UM setor só.
- *   • vincular() / desvincular(): liga e solta. Quem sai da lista solta a
- *     conta (ver AjustesDoSetorController), que pode então entrar em outro setor.
+ *   • vincular() / desvincular(): liga e solta. Só quem está na lista tem
+ *     conta: quem sai solta a conta (ver SolicitacaoPessoa::booted), que pode
+ *     então entrar em outro setor.
  *
  * A trava "uma conta, um setor" também está no banco (user_id único em
  * solicitacao_pessoa_contas): duas telas ligando a mesma conta no mesmo
@@ -25,7 +26,7 @@ use Illuminate\Validation\ValidationException;
  */
 class ContasDasPessoas
 {
-    public const LIMITE = 6;
+    private const LIMITE = 6;
 
     /** Palavras que não ajudam a achar ninguém ("Maria DA Silva"). */
     private const LIGACOES = ['da', 'das', 'de', 'do', 'dos', 'e'];
@@ -37,17 +38,17 @@ class ContasDasPessoas
      */
     public static function parecidas(string $nome): array
     {
-        $procuradas = self::palavras($nome);
+        $procuradas = self::palavras(Texto::chave($nome));
         if ($procuradas === []) {
             return [];
         }
 
         return self::livres()
-            ->map(fn (User $conta) => [
-                'conta'  => $conta,
-                'pontos' => self::pontos($procuradas, self::palavras($conta->name)),
-                'ordem'  => self::normal($conta->name),
-            ])
+            ->map(function (User $conta) use ($procuradas) {
+                $chave = Texto::chave($conta->name);
+
+                return ['conta' => $conta, 'ordem' => $chave, 'pontos' => self::pontos($procuradas, self::palavras($chave))];
+            })
             ->filter(fn (array $x) => $x['pontos'] > 0)
             ->sortBy([['pontos', 'desc'], ['ordem', 'asc']])
             ->take(self::LIMITE)
@@ -57,36 +58,38 @@ class ContasDasPessoas
     }
 
     /**
-     * Liga a pessoa à conta. Conta que já está em outro setor (ou com outra
-     * pessoa deste) não passa. Chamar dentro de uma transação quando a pessoa
-     * acabou de ser criada, para ela não ficar na lista sem a conta pedida.
+     * Liga a pessoa à conta. Quem está fora da lista não tem conta, e conta que
+     * já está em outro setor (ou com outra pessoa deste) não passa. Chamar dentro
+     * de uma transação quando a pessoa acabou de ser criada, para ela não ficar
+     * na lista sem a conta pedida.
      */
-    public static function vincular(SolicitacaoPessoa $pessoa, int $userId, string $campo = 'user_id'): void
+    public static function vincular(SolicitacaoPessoa $pessoa, int $userId): void
     {
+        if (! $pessoa->ativo) {
+            throw ValidationException::withMessages(['user_id' => 'Volte a pessoa para a lista antes de ligar a conta.']);
+        }
+
         $conta = User::where('role', '!=', User::ROLE_SISTEMA)->find($userId);
         if (! $conta) {
-            throw ValidationException::withMessages([$campo => 'Essa conta não existe mais. Escolha outra.']);
+            throw ValidationException::withMessages(['user_id' => 'Essa conta não existe mais. Escolha outra.']);
         }
 
         $ocupada = SolicitacaoPessoaConta::with('pessoa.setor')->where('user_id', $conta->id)->first();
         if ($ocupada && $ocupada->pessoa_id !== $pessoa->id) {
-            throw ValidationException::withMessages([$campo => self::ondeEsta($conta, $ocupada, $pessoa)]);
+            throw ValidationException::withMessages(['user_id' => self::ondeEsta($conta, $ocupada, $pessoa)]);
         }
 
         try {
             SolicitacaoPessoaConta::updateOrCreate(['pessoa_id' => $pessoa->id], ['user_id' => $conta->id]);
-        } catch (QueryException $e) {
+        } catch (UniqueConstraintViolationException) {
             // A chave única do banco segurou: outra tela ligou a mesma conta agora há pouco.
-            if (($e->errorInfo[0] ?? null) !== '23000') {
-                throw $e;
-            }
-            throw ValidationException::withMessages([$campo => "A conta de {$conta->name} acabou de entrar em outro setor."]);
+            throw ValidationException::withMessages(['user_id' => "A conta de {$conta->name} acabou de entrar em outro setor."]);
         }
     }
 
     public static function desvincular(SolicitacaoPessoa $pessoa): void
     {
-        SolicitacaoPessoaConta::where('pessoa_id', $pessoa->id)->delete();
+        $pessoa->vinculo()->delete();
     }
 
     /** O que a tela mostra de uma conta: o nome e o e-mail só em parte. */
@@ -96,7 +99,7 @@ class ContasDasPessoas
     }
 
     /** "mariana.souza@hiper.com" → "ma•••@hiper.com": dá para distinguir duas Marianas sem expor o e-mail. */
-    public static function emailEmParte(string $email): string
+    private static function emailEmParte(string $email): string
     {
         [$nome, $dominio] = array_pad(explode('@', $email, 2), 2, '');
 
@@ -145,20 +148,19 @@ class ContasDasPessoas
         return $total;
     }
 
-    /** @return list<string> */
-    private static function palavras(string $nome): array
+    /**
+     * As palavras que contam de um nome já passado por Texto::chave (sem acento,
+     * minúsculo, um espaço entre as palavras).
+     *
+     * @return list<string>
+     */
+    private static function palavras(string $chave): array
     {
         $palavras = array_filter(
-            explode(' ', self::normal($nome)),
+            explode(' ', $chave),
             fn (string $p) => strlen($p) >= 2 && ! in_array($p, self::LIGACOES, true),
         );
 
         return array_values(array_unique($palavras));
-    }
-
-    /** Sem acento, minúsculo, um espaço entre as palavras: "  JOÃO  pedro" → "joao pedro". */
-    private static function normal(string $nome): string
-    {
-        return trim(preg_replace('/\s+/', ' ', mb_strtolower(Str::ascii($nome))));
     }
 }

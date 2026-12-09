@@ -34,19 +34,16 @@ class AjustesDoSetorController extends Controller
     public function index(Request $request): Response
     {
         $setor = $this->setor($request);
-        $lista = fn (HasMany $rel) => $rel->orderByDesc('ativo')->orderBy('nome')->get(['id', 'nome', 'ativo'])
-            ->map(fn ($x) => ['id' => $x->id, 'nome' => $x->nome, 'ativo' => (bool) $x->ativo])->all();
+        $lista = fn (HasMany $rel) => $rel->orderByDesc('ativo')->orderBy('nome')->get(['id', 'nome', 'ativo']);
+        $item = fn (Model $x) => ['id' => $x->id, 'nome' => $x->nome, 'ativo' => (bool) $x->ativo];
 
         return Inertia::render('Solicitacoes/Setor/Ajustes', [
             'setor'   => PainelDoSetorController::dadosDoSetor($setor),
-            'pessoas' => $setor->pessoas()->with('vinculo.user:id,name,email')->orderByDesc('ativo')->orderBy('nome')->get()
-                ->map(fn (SolicitacaoPessoa $x) => [
-                    'id'    => $x->id,
-                    'nome'  => $x->nome,
-                    'ativo' => (bool) $x->ativo,
+            'pessoas' => $lista($setor->pessoas()->with('vinculo.user:id,name,email'))
+                ->map(fn (SolicitacaoPessoa $x) => $item($x) + [
                     'conta' => $x->vinculo?->user ? ContasDasPessoas::dados($x->vinculo->user) : null,
                 ])->all(),
-            'tipos'   => $lista($setor->tipos()),
+            'tipos'   => $lista($setor->tipos())->map($item)->all(),
         ]);
     }
 
@@ -66,17 +63,12 @@ class AjustesDoSetorController extends Controller
         return back();
     }
 
-    /** Renomear, tirar da lista ou voltar. Quem sai da lista solta a conta, que pode entrar em outro setor. */
+    /** Renomear, tirar da lista ou voltar. Quem sai da lista solta a conta (ver SolicitacaoPessoa::booted). */
     public function atualizarPessoa(Request $request, SolicitacaoPessoa $pessoa): RedirectResponse
     {
-        return DB::transaction(function () use ($request, $pessoa) {
-            $resposta = $this->atualizar($request, $pessoa, $this->setor($request)->pessoas(), 'Já existe alguém com esse nome na lista.');
-            if (! $pessoa->ativo) {
-                ContasDasPessoas::desvincular($pessoa);
-            }
+        DB::transaction(fn () => $this->atualizar($request, $pessoa, $this->setor($request)->pessoas(), 'Já existe alguém com esse nome na lista.'));
 
-            return $resposta;
-        });
+        return back();
     }
 
     /** As contas com nome parecido com o que está sendo digitado (só as que não estão em setor nenhum). */
@@ -88,20 +80,16 @@ class AjustesDoSetorController extends Controller
     /** Ligar alguém que já está na lista à conta dele. */
     public function vincularConta(Request $request, SolicitacaoPessoa $pessoa): RedirectResponse
     {
-        abort_unless((int) $pessoa->setor_id === $this->setor($request)->id, 404);
+        $this->doSetor($request, $pessoa);
         $request->validate(['user_id' => ['required', 'integer']], ['user_id.required' => 'Escolha a conta.']);
-        if (! $pessoa->ativo) {
-            throw ValidationException::withMessages(['user_id' => 'Volte a pessoa para a lista antes de ligar a conta.']);
-        }
-
-        DB::transaction(fn () => ContasDasPessoas::vincular($pessoa, (int) $request->input('user_id')));
+        ContasDasPessoas::vincular($pessoa, (int) $request->input('user_id'));
 
         return back();
     }
 
     public function desvincularConta(Request $request, SolicitacaoPessoa $pessoa): RedirectResponse
     {
-        abort_unless((int) $pessoa->setor_id === $this->setor($request)->id, 404);
+        $this->doSetor($request, $pessoa);
         ContasDasPessoas::desvincular($pessoa);
 
         return back();
@@ -116,7 +104,9 @@ class AjustesDoSetorController extends Controller
 
     public function atualizarTipo(Request $request, SolicitacaoTipo $tipo): RedirectResponse
     {
-        return $this->atualizar($request, $tipo, $this->setor($request)->tipos(), 'Já existe um tipo com esse nome.');
+        $this->atualizar($request, $tipo, $this->setor($request)->tipos(), 'Já existe um tipo com esse nome.');
+
+        return back();
     }
 
     /** Nome repetido de alguém que saiu da lista: volta para a lista, em vez de duplicar. */
@@ -137,9 +127,9 @@ class AjustesDoSetorController extends Controller
         return $relacao->create(['nome' => $nome]);
     }
 
-    private function atualizar(Request $request, Model $item, HasMany $relacao, string $repetido): RedirectResponse
+    private function atualizar(Request $request, Model $item, HasMany $relacao, string $repetido): void
     {
-        abort_unless((int) $item->setor_id === $this->setor($request)->id, 404);
+        $this->doSetor($request, $item);
 
         if ($request->has('ativo')) {
             $item->update(['ativo' => $request->boolean('ativo')]);
@@ -152,8 +142,6 @@ class AjustesDoSetorController extends Controller
             }
             $item->update(['nome' => $nome]);
         }
-
-        return back();
     }
 
     private function nome(Request $request, string $campo): string
@@ -173,5 +161,11 @@ class AjustesDoSetorController extends Controller
     private function setor(Request $request): SolicitacaoSetor
     {
         return $request->attributes->get('setor');
+    }
+
+    /** Pessoa ou tipo de outro setor: 404, como se não existisse. */
+    private function doSetor(Request $request, Model $item): void
+    {
+        abort_unless((int) $item->setor_id === $this->setor($request)->id, 404);
     }
 }

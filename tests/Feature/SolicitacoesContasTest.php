@@ -166,6 +166,10 @@ class SolicitacoesContasTest extends TestCase
         $mari = $this->eficiencia->pessoas()->sole();
         $this->comoSetor($this->eficiencia)->patch(route('solicitacoes.setor.pessoas.update', $mari), ['nome' => 'Mari'])->assertRedirect();
         $this->assertSame($this->mariana->id, $mari->fresh()->vinculo->user_id);
+
+        // A regra é da pessoa, não da tela: saindo da lista por qualquer caminho, a conta fica livre.
+        $mari->fresh()->update(['ativo' => false]);
+        $this->assertNull($mari->fresh()->vinculo);
     }
 
     public function test_ligar_e_soltar_quem_ja_esta_na_lista(): void

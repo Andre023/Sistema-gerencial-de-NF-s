@@ -21,6 +21,16 @@ class SolicitacaoPessoa extends Model
         return ['ativo' => 'boolean'];
     }
 
+    /** Quem sai da lista solta a conta, que pode então entrar em outro setor (uma conta, um setor). */
+    protected static function booted(): void
+    {
+        static::updated(function (self $pessoa) {
+            if ($pessoa->wasChanged('ativo') && ! $pessoa->ativo) {
+                $pessoa->vinculo()->delete();
+            }
+        });
+    }
+
     public function setor(): BelongsTo
     {
         return $this->belongsTo(SolicitacaoSetor::class, 'setor_id');

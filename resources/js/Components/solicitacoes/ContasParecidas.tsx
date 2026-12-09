@@ -10,9 +10,12 @@ import { usePaletas } from '@/Components/padaria/ui';
 
 export interface ContaSugerida { id: number; nome: string; email: string }
 
-/** Procura enquanto se digita (com uma pausa curta). `pronto` diz se a lista já é a do texto atual. */
-export function useContasParecidas(nome: string, ligado = true): { contas: ContaSugerida[]; pronto: boolean } {
-    const busca = ligado ? nome.trim() : '';
+/**
+ * Procura enquanto se digita (com uma pausa curta); texto vazio não procura.
+ * `pronto` diz se a lista já é a do texto atual.
+ */
+export function useContasParecidas(nome: string): { contas: ContaSugerida[]; pronto: boolean } {
+    const busca = nome.trim();
     const [achado, setAchado] = useState<{ busca: string; contas: ContaSugerida[] }>({ busca: '', contas: [] });
 
     useEffect(() => {
@@ -27,9 +30,9 @@ export function useContasParecidas(nome: string, ligado = true): { contas: Conta
         return () => { valido = false; window.clearTimeout(espera); };
     }, [busca]);
 
-    if (busca.length < 2) return { contas: [], pronto: false };
+    const pronto = busca.length >= 2 && achado.busca === busca;
 
-    return { contas: achado.busca === busca ? achado.contas : [], pronto: achado.busca === busca };
+    return { contas: pronto ? achado.contas : [], pronto };
 }
 
 export default function ContasParecidas({ contas, titulo, acao, onEscolher }: {
