@@ -115,6 +115,15 @@ server {
     gzip_types text/plain text/css text/javascript application/javascript
                application/json application/xml image/svg+xml;
 
+    # Folga para o cabeçalho que vem do PHP. O padrão do nginx é 4 KB: passou
+    # disso, a página vira 502 ("upstream sent too big header"). Foi o que
+    # derrubou o site em 09/12. A aplicação hoje fica bem abaixo (a trava está
+    # em tests/Feature/TamanhoDoCabecalhoTest.php), isto aqui é o cinto de
+    # segurança caso algo escape.
+    fastcgi_buffer_size 64k;
+    fastcgi_buffers 16 32k;
+    fastcgi_busy_buffers_size 64k;
+
     location / { try_files $uri $uri/ /index.php?$query_string; }
 
     # Cache dos estáticos. Nestes dois blocos NÃO use add_header: no nginx, um
