@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Secoes from '@/Components/configuracoes/Secoes';
 import { Head, router, usePage } from '@inertiajs/react';
-import { Papel } from '@/types';
+import { Papel, TelaDoPerfil } from '@/types';
 import { useTheme } from '@/Contexts/ThemeContext';
 import { DARK, LIGHT, Palette } from '@/lib/tema';
 import Icone from '@/Components/painel/Icone';
@@ -21,7 +21,12 @@ interface Usuario {
     acesso_padaria: boolean;
     acesso_cadastro: boolean;
     perfil_cadastro: PerfilCadastro | null;
+    /** Perfil de acesso (quais telas vê); null = as telas seguem o papel */
+    perfil_acesso_id: number | null;
 }
+
+/** Um perfil de acesso, como a tela de Usuários precisa (Configurações › Perfis de acesso). */
+interface PerfilAcesso { id: number; nome: string; telas: string[] }
 
 type PerfilCadastro = 'comprador' | 'auxiliar';
 
@@ -33,6 +38,8 @@ const PERFIL_CADASTRO_LABEL: Record<PerfilCadastro, string> = {
 interface Props {
     usuarios: Usuario[];
     papeis: Papel[];
+    perfis: PerfilAcesso[];
+    telas: TelaDoPerfil[];
 }
 
 const PAPEL_LABEL: Record<Papel, string> = {
@@ -57,13 +64,25 @@ interface DadosForm {
     name: string; email: string; password: string; password_confirmation: string; role: Papel;
     acumula_recebimento: boolean;
     acesso_padaria: boolean; acesso_cadastro: boolean; perfil_cadastro: PerfilCadastro;
+    perfil_acesso_id: number | null;
 }
 
 /** Admin tem as duas áreas sempre; visitante é só leitura e não entra nelas. */
 const usaAreasNovas = (papel: Papel) => papel !== 'admin' && papel !== 'visitante';
 
-function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros, labelSubmit, edicao, p }: {
-    papeis: Papel[]; inicial?: Usuario; onSubmit: (d: DadosForm) => void; onCancelar: () => void;
+/** O perfil escolhido no formulário (ou null: as telas seguem o papel). Admin não tem perfil. */
+const perfilDe = (dados: { role: Papel; perfil_acesso_id: number | null }, perfis: PerfilAcesso[]) =>
+    dados.role === 'admin' ? null : perfis.find(pf => pf.id === dados.perfil_acesso_id) ?? null;
+
+/** Com perfil, o Cadastro abre pelo perfil; sem perfil, pela caixinha da pessoa. */
+const abreCadastro = (dados: DadosForm, perfis: PerfilAcesso[]) => {
+    if (!usaAreasNovas(dados.role)) return false;
+    const perfil = perfilDe(dados, perfis);
+    return perfil ? perfil.telas.includes('cadastro') : dados.acesso_cadastro;
+};
+
+function FormUsuario({ papeis, perfis, telas, inicial, onSubmit, onCancelar, carregando, erros, labelSubmit, edicao, p }: {
+    papeis: Papel[]; perfis: PerfilAcesso[]; telas: TelaDoPerfil[]; inicial?: Usuario; onSubmit: (d: DadosForm) => void; onCancelar: () => void;
     carregando: boolean; erros: Record<string, string>; labelSubmit: string; edicao: boolean; p: Palette;
 }) {
     const [form, setForm] = useState<DadosForm>({
@@ -73,7 +92,11 @@ function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros,
         acesso_padaria: inicial?.acesso_padaria ?? false,
         acesso_cadastro: inicial?.acesso_cadastro ?? false,
         perfil_cadastro: inicial?.perfil_cadastro ?? 'auxiliar',
+        perfil_acesso_id: inicial?.perfil_acesso_id ?? null,
     });
+
+    const perfil = perfilDe(form, perfis);
+    const rotuloTela = (chave: string) => telas.find(t => t.chave === chave)?.rotulo ?? chave;
 
     const set = <K extends keyof DadosForm>(k: K, v: DadosForm[K]) => setForm(prev => ({ ...prev, [k]: v }));
 
@@ -147,9 +170,32 @@ function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros,
                     </span>
                 </label>
             )}
+            {/* Perfil de acesso: quais telas a pessoa vê (Configurações › Perfis de
+                acesso). O papel acima continua mandando no que ela faz na fila.
+                Admin vê tudo e não tem perfil. */}
+            {form.role !== 'admin' && campo('Perfil de acesso', false,
+                <>
+                    <select value={form.perfil_acesso_id ?? ''}
+                        onChange={e => set('perfil_acesso_id', e.target.value === '' ? null : Number(e.target.value))}
+                        className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
+                        style={inputStyle(!!erros.perfil_acesso_id)}>
+                        <option value="">Sem perfil: as telas seguem o papel (como hoje)</option>
+                        {perfis.map(pf => <option key={pf.id} value={pf.id}>{pf.nome}</option>)}
+                    </select>
+                    <p className="text-xs mt-1" style={{ color: p.MUTED }}>
+                        {perfil
+                            ? `Vê: ${perfil.telas.map(rotuloTela).join(', ')}.`
+                            : perfis.length === 0
+                                ? 'Nenhum perfil criado ainda. Crie em Configurações › Perfis de acesso.'
+                                : 'O papel diz o que a pessoa faz na fila; o perfil, quais telas ela vê.'}
+                    </p>
+                </>, erros.perfil_acesso_id
+            )}
+
             {/* Áreas que vieram do Hiper Compras. Ficam em tabela própria
-                (usuario_acessos): o papel acima continua mandando na fila. */}
-            {usaAreasNovas(form.role) && (
+                (usuario_acessos): o papel acima continua mandando na fila.
+                Com perfil de acesso, quem abre as áreas é o perfil. */}
+            {usaAreasNovas(form.role) && !perfil && (
                 <fieldset className="rounded-lg px-3 py-2.5 space-y-2.5"
                     style={{ background: p.INPUT_BG, border: `1px solid ${p.INPUT_BORDER}` }}>
                     <legend className="px-1 text-sm font-medium" style={{ color: p.MUTED }}>Áreas do Hiper Compras</legend>
@@ -175,16 +221,16 @@ function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros,
                             </span>
                         </span>
                     </label>
-                    {form.acesso_cadastro && campo('Função no Cadastro', true,
-                        <select value={form.perfil_cadastro} onChange={e => set('perfil_cadastro', e.target.value as PerfilCadastro)}
-                            className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
-                            style={inputStyle(!!erros.perfil_cadastro)}>
-                            {(Object.keys(PERFIL_CADASTRO_LABEL) as PerfilCadastro[]).map(k => (
-                                <option key={k} value={k}>{PERFIL_CADASTRO_LABEL[k]}</option>
-                            ))}
-                        </select>, erros.perfil_cadastro
-                    )}
                 </fieldset>
+            )}
+            {abreCadastro(form, perfis) && campo('Função no Cadastro', true,
+                <select value={form.perfil_cadastro} onChange={e => set('perfil_cadastro', e.target.value as PerfilCadastro)}
+                    className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
+                    style={inputStyle(!!erros.perfil_cadastro)}>
+                    {(Object.keys(PERFIL_CADASTRO_LABEL) as PerfilCadastro[]).map(k => (
+                        <option key={k} value={k}>{PERFIL_CADASTRO_LABEL[k]}</option>
+                    ))}
+                </select>, erros.perfil_cadastro
             )}
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 pt-3 mt-1" style={{ borderTop: `1px solid ${p.BORDER}` }}>
                 <button type="button" onClick={onCancelar} className="px-4 py-2.5 text-sm rounded-lg" style={{ color: p.MUTED }}>
@@ -202,7 +248,7 @@ function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros,
 
 // ─── Página ─────────────────────────────────────────────────────────────────────
 
-export default function Index({ usuarios, papeis }: Props) {
+export default function Index({ usuarios, papeis, perfis, telas }: Props) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const meuId = usePage().props.auth.user.id;
@@ -229,13 +275,18 @@ export default function Index({ usuarios, papeis }: Props) {
         papel: u => PAPEL_LABEL[u.role],
     });
 
-    /** As áreas do Hiper Compras como o servidor espera (sem Cadastro, sem função). */
+    /**
+     * As áreas do Hiper Compras e o perfil de acesso como o servidor espera.
+     * Com perfil, as caixinhas da pessoa ficam guardadas como estavam (voltam
+     * se o perfil sair); a função no Cadastro vale se o Cadastro abre.
+     */
     const areas = (dados: DadosForm) => {
         const usa = usaAreasNovas(dados.role);
         return {
             acesso_padaria: usa && dados.acesso_padaria,
             acesso_cadastro: usa && dados.acesso_cadastro,
-            perfil_cadastro: usa && dados.acesso_cadastro ? dados.perfil_cadastro : null,
+            perfil_cadastro: abreCadastro(dados, perfis) ? dados.perfil_cadastro : null,
+            perfil_acesso_id: perfilDe(dados, perfis)?.id ?? null,
         };
     };
 
@@ -290,13 +341,13 @@ export default function Index({ usuarios, papeis }: Props) {
             <Head title="Configurações — Usuários" />
 
             <Modal aberto={modalNovo} onFechar={() => { setModalNovo(false); setErros({}); }} titulo="Novo usuário" p={p}>
-                <FormUsuario papeis={papeis} onSubmit={criar} onCancelar={() => { setModalNovo(false); setErros({}); }}
+                <FormUsuario papeis={papeis} perfis={perfis} telas={telas} onSubmit={criar} onCancelar={() => { setModalNovo(false); setErros({}); }}
                     carregando={submetendo} erros={erros} labelSubmit="Criar usuário" edicao={false} p={p} />
             </Modal>
 
             <Modal aberto={!!modalEditar} onFechar={() => { setModalEditar(null); setErros({}); }} titulo="Editar usuário" p={p}>
                 {modalEditar && (
-                    <FormUsuario papeis={papeis} inicial={modalEditar} onSubmit={salvarEdicao}
+                    <FormUsuario papeis={papeis} perfis={perfis} telas={telas} inicial={modalEditar} onSubmit={salvarEdicao}
                         onCancelar={() => { setModalEditar(null); setErros({}); }}
                         carregando={submetendo} erros={erros} labelSubmit="Salvar alterações" edicao p={p} />
                 )}
@@ -366,8 +417,16 @@ export default function Index({ usuarios, papeis }: Props) {
                                                 style={{ background: papelCor(u.role, p) + '1a', color: papelCor(u.role, p), border: `1px solid ${papelCor(u.role, p)}40` }}>
                                                 {PAPEL_LABEL[u.role]}
                                             </span>
-                                            {/* Áreas do Hiper Compras, discretas ao lado do papel */}
-                                            {usaAreasNovas(u.role) && (u.acesso_padaria || u.acesso_cadastro) && (
+                                            {/* Perfil de acesso, ao lado do papel */}
+                                            {perfilDe(u, perfis) && (
+                                                <span className="ml-1.5 inline-flex items-center rounded px-2 py-0.5 text-xs font-medium"
+                                                    title="Perfil de acesso: as telas que a pessoa vê"
+                                                    style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                                                    {perfilDe(u, perfis)!.nome}
+                                                </span>
+                                            )}
+                                            {/* Áreas do Hiper Compras, discretas ao lado do papel (sem perfil) */}
+                                            {!perfilDe(u, perfis) && usaAreasNovas(u.role) && (u.acesso_padaria || u.acesso_cadastro) && (
                                                 <span className="ml-1.5 text-xs" style={{ color: p.MUTED }}>
                                                     {[u.acesso_padaria && 'Padaria', u.acesso_cadastro && `Cadastro${u.perfil_cadastro === 'comprador' ? ' (comprador)' : ''}`].filter(Boolean).join(' · ')}
                                                 </span>

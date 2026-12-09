@@ -37,7 +37,7 @@ const FECHAR = 'M6 18L18 6M6 6l12 12';
  * mudaram de casa: Usuários (usuarios.*) e Matriz/Filial (fornecedores.*).
  */
 const emConfiguracoes = () =>
-    route().current('configuracoes.*') || route().current('usuarios.*') || route().current('fornecedores.*');
+    route().current('configuracoes.*') || route().current('usuarios.*') || route().current('perfis.*') || route().current('fornecedores.*');
 
 export default function AuthenticatedLayout({
     header,
@@ -170,7 +170,7 @@ export default function AuthenticatedLayout({
                     <div className="flex h-16 items-center justify-between gap-4">
 
                         <div className="flex min-w-0 items-center gap-3 xl:gap-5">
-                            <Link href="/" aria-label="Ir para a fila de notas" className={`flex shrink-0 items-center rounded-md ${e.foco}`}>
+                            <Link href="/" aria-label="Ir para a tela inicial" className={`flex shrink-0 items-center rounded-md ${e.foco}`}>
                                 <ApplicationLogo className={`block h-7 w-auto fill-current ${e.logo}`} />
                             </Link>
 
@@ -180,20 +180,26 @@ export default function AuthenticatedLayout({
                                 tudo. A barra de rolagem fica oculta
                                 (scrollbar-oculta); os menus abrem fora dela. */}
                             <div className="hidden lg:flex min-w-0 items-center gap-0.5 xl:gap-1 overflow-x-auto scrollbar-oculta">
-                                <div className="flex shrink-0 items-center">
-                                    <NavLink href={route('notas.index')} active={route().current('notas.*')}>
-                                        Notas
-                                    </NavLink>
-                                    <AtalhosDaFila podeVerDevolucoes={!!can.usarDevolucoes} />
-                                </div>
+                                {/* A fila e as telas abaixo podem sair pelo perfil de
+                                    acesso (Configurações › Perfis de acesso). */}
+                                {can.verFila && (
+                                    <div className="flex shrink-0 items-center">
+                                        <NavLink href={route('notas.index')} active={route().current('notas.*')}>
+                                            Notas
+                                        </NavLink>
+                                        <AtalhosDaFila podeVerDevolucoes={!!can.usarDevolucoes} />
+                                    </div>
+                                )}
                                 {/* Os menus suspensos vêm primeiro e juntos (Notas ⌄ e Compras ⌄);
                                     depois, as telas de um clique só.
                                     Padaria, Campanha e Cadastro: as áreas de compras, num menu só */}
                                 <MenuCompras areas={compras} />
-                                {/* Solicitações: pedir algo a outro setor (de todo mundo) */}
-                                <NavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
-                                    Solicitações
-                                </NavLink>
+                                {/* Solicitações: pedir algo a outro setor */}
+                                {can.usarSolicitacoes && (
+                                    <NavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                                        Solicitações
+                                    </NavLink>
+                                )}
 
                                 {can.verEstatisticas && (
                                     <NavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
@@ -219,9 +225,11 @@ export default function AuthenticatedLayout({
                                     papel é a lista de seções lá dentro. O link aponta
                                     para a porta (configuracoes.index), que manda cada
                                     papel para a primeira seção dele. */}
-                                <NavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
-                                    Configurações
-                                </NavLink>
+                                {can.verFila && (
+                                    <NavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
+                                        Configurações
+                                    </NavLink>
+                                )}
                             </div>
                         </div>
 
@@ -291,23 +299,27 @@ export default function AuthenticatedLayout({
                     fora do alcance. */}
                 <div className={`${showingNavDropdown ? 'block' : 'hidden'} lg:hidden border-t ${e.barra} max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain`}>
                     <div className="space-y-0.5 px-2 py-2">
-                        <ResponsiveNavLink href={route('notas.index')} active={route().current('notas.*')}>
-                            Notas
-                        </ResponsiveNavLink>
+                        {can.verFila && (
+                            <>
+                                <ResponsiveNavLink href={route('notas.index')} active={route().current('notas.*')}>
+                                    Notas
+                                </ResponsiveNavLink>
 
-                        {/* Os atalhos da fila, pendurados em Notas por uma guia fina */}
-                        <div className={`ml-5 border-l pl-2 ${e.guia}`}>
-                            {atalhos.map(a => (
-                                <button
-                                    key={a.id}
-                                    type="button"
-                                    onClick={() => irPeloCelular(a.id)}
-                                    className={`flex w-full min-h-[44px] items-center rounded-md px-3 text-left text-sm font-medium transition-colors duration-150 ${e.subitemCelular} ${e.focoInterno}`}
-                                >
-                                    {a.rotulo}
-                                </button>
-                            ))}
-                        </div>
+                                {/* Os atalhos da fila, pendurados em Notas por uma guia fina */}
+                                <div className={`ml-5 border-l pl-2 ${e.guia}`}>
+                                    {atalhos.map(a => (
+                                        <button
+                                            key={a.id}
+                                            type="button"
+                                            onClick={() => irPeloCelular(a.id)}
+                                            className={`flex w-full min-h-[44px] items-center rounded-md px-3 text-left text-sm font-medium transition-colors duration-150 ${e.subitemCelular} ${e.focoInterno}`}
+                                        >
+                                            {a.rotulo}
+                                        </button>
+                                    ))}
+                                </div>
+                            </>
+                        )}
 
                         {/* Compras: Padaria, Campanha e Cadastro, pendurados por uma guia fina */}
                         {compras.length > 0 && (
@@ -322,9 +334,11 @@ export default function AuthenticatedLayout({
                                 </div>
                             </>
                         )}
-                        <ResponsiveNavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
-                            Solicitações
-                        </ResponsiveNavLink>
+                        {can.usarSolicitacoes && (
+                            <ResponsiveNavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                                Solicitações
+                            </ResponsiveNavLink>
+                        )}
                         {can.verEstatisticas && (
                             <ResponsiveNavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
                                 Estatísticas
@@ -345,9 +359,11 @@ export default function AuthenticatedLayout({
                                 Cotação
                             </ResponsiveNavLink>
                         )}
-                        <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
-                            Configurações
-                        </ResponsiveNavLink>
+                        {can.verFila && (
+                            <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
+                                Configurações
+                            </ResponsiveNavLink>
+                        )}
                     </div>
 
                     <div className={`border-t px-2 pb-3 pt-3 ${e.barra}`}>

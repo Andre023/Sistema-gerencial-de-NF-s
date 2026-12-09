@@ -87,6 +87,19 @@ export interface Permissoes {
     gerenciarCampanha: boolean;
     verHistoricoHiper: boolean;
     gerenciarSolicitacoes: boolean;
+    /** Perfil de acesso: a fila de notas (e Configurações, que são as listas dela). Sem perfil, todos. */
+    verFila: boolean;
+    /** Perfil de acesso: pedir a outro setor. Sem perfil, todos. */
+    usarSolicitacoes: boolean;
+}
+
+/** Uma tela que o perfil de acesso libera (App\Support\Telas). */
+export interface TelaDoPerfil {
+    chave: string;
+    rotulo: string;
+    descricao: string;
+    /** Tela que mora dentro de outra (Devoluções, dentro da fila) */
+    dependeDe: string | null;
 }
 
 /**

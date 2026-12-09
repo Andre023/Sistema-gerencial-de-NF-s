@@ -3,8 +3,11 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Support\Telas;
+use Closure;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -317,7 +320,7 @@ class User extends Authenticatable
     /** Ver Estatísticas — admin e compras */
     public function podeVerEstatisticas(): bool
     {
-        return $this->ehUmDe(self::ROLE_COMPRAS);
+        return $this->pelaTela(Telas::ESTATISTICAS, fn() => $this->ehUmDe(self::ROLE_COMPRAS));
     }
 
     /**
@@ -327,7 +330,7 @@ class User extends Authenticatable
      */
     public function podeVerDossie(): bool
     {
-        return $this->ehUmDe(self::ROLE_COMPRAS);
+        return $this->pelaTela(Telas::DOSSIE, fn() => $this->ehUmDe(self::ROLE_COMPRAS));
     }
 
     /** Gerenciar usuários — só admin */
@@ -364,7 +367,7 @@ class User extends Authenticatable
      */
     public function podeVincularFornecedores(): bool
     {
-        return ! $this->ehVisitante();
+        return ! $this->ehVisitante() && $this->podeVerFila();
     }
 
     /**
@@ -431,7 +434,8 @@ class User extends Authenticatable
      */
     public function podeUsarDevolucoes(): bool
     {
-        return $this->podeLancarNota();
+        return $this->pelaTela(Telas::DEVOLUCOES, fn() => $this->podeLancarNota(), soQuemAge: true)
+            && $this->podeVerFila();
     }
 
     /**
@@ -446,7 +450,8 @@ class User extends Authenticatable
      */
     public function podeUsarCampanha(): bool
     {
-        return $this->ehUmDe(self::ROLE_COMPRAS) && Configuracao::campanhaAtiva();
+        return $this->pelaTela(Telas::CAMPANHA, fn() => $this->ehUmDe(self::ROLE_COMPRAS), soQuemAge: true)
+            && Configuracao::campanhaAtiva();
     }
 
     /**
@@ -457,7 +462,7 @@ class User extends Authenticatable
      */
     public function podeUsarCotacao(): bool
     {
-        return $this->ehUmDe(self::ROLE_COMPRAS);
+        return $this->pelaTela(Telas::COTACAO, fn() => $this->ehUmDe(self::ROLE_COMPRAS), soQuemAge: true);
     }
 
     /**
@@ -485,7 +490,7 @@ class User extends Authenticatable
      */
     public function podeMarcarFornecedores(): bool
     {
-        return ! $this->ehVisitante();
+        return ! $this->ehVisitante() && $this->podeVerFila();
     }
 
     // ─── Áreas vindas do Hiper Compras (Padaria e Cadastro de produtos) ─────
@@ -501,7 +506,8 @@ class User extends Authenticatable
 
     public function podeUsarCadastro(): bool
     {
-        return $this->isAdmin() || ($this->ehDoTime() && (bool) $this->acesso?->cadastro);
+        return $this->isAdmin()
+            || ($this->ehDoTime() && $this->pelaTela(Telas::CADASTRO, fn() => (bool) $this->acesso?->cadastro));
     }
 
     /** Comprador do Cadastro: dá o parecer e, nas pendentes, vê só as fichas dele. */
@@ -532,12 +538,98 @@ class User extends Authenticatable
 
     public function podeUsarPadaria(): bool
     {
-        return $this->isAdmin() || ($this->ehDoTime() && (bool) $this->acesso?->padaria);
+        return $this->isAdmin()
+            || ($this->ehDoTime() && $this->pelaTela(Telas::PADARIA, fn() => (bool) $this->acesso?->padaria));
     }
 
     /** Conta de gente (não o Hipermon) e que não é só de leitura. */
     private function ehDoTime(): bool
     {
         return ! $this->ehHipermon() && ! $this->ehVisitante();
+    }
+
+    // ─── Perfil de acesso: quais telas a pessoa vê ──────────────────────────
+    //
+    // O admin monta perfis por setor (Compras, Recebimento, Padaria...) em
+    // Configurações › Perfis de acesso, e cada conta recebe um. O papel continua
+    // mandando no que a pessoa FAZ na fila de notas; o perfil, nas telas que ela
+    // VÊ. Tabelas novas (perfis_acesso e usuario_perfil_acesso): `users` não muda.
+    //
+    // Conta SEM perfil fica exatamente como antes dos perfis: cada tela segue a
+    // regra do papel. Por isso o deploy não muda o acesso de ninguém.
+
+    public function perfisDeAcesso(): BelongsToMany
+    {
+        return $this->belongsToMany(PerfilAcesso::class, 'usuario_perfil_acesso', 'user_id', 'perfil_acesso_id')
+            ->withTimestamps();
+    }
+
+    /** O perfil desta conta — null para o admin (vê tudo) e para quem não tem. */
+    public function perfilDeAcesso(): ?PerfilAcesso
+    {
+        if ($this->isAdmin() || $this->ehHipermon()) {
+            return null;
+        }
+
+        return $this->perfisDeAcesso->first();
+    }
+
+    /**
+     * A tela está liberada? Com perfil, quem decide é o perfil (e, nas telas
+     * em que se age, a conta não pode ser de visitante, que é só leitura); sem
+     * perfil, a regra de sempre, a do papel.
+     */
+    private function pelaTela(string $tela, Closure $semPerfil, bool $soQuemAge = false): bool
+    {
+        $perfil = $this->perfilDeAcesso();
+
+        if (! $perfil) {
+            return (bool) $semPerfil();
+        }
+
+        return $perfil->libera($tela) && (! $soQuemAge || $this->ehDoTime());
+    }
+
+    /**
+     * Ver a fila de notas (e o que mora junto dela: cards, anexos, comentários,
+     * as listas de fornecedores em Configurações). Sem perfil, todo mundo vê,
+     * como sempre foi.
+     */
+    public function podeVerFila(): bool
+    {
+        return $this->pelaTela(Telas::NOTAS, fn() => true);
+    }
+
+    /** Pedir a outro setor e acompanhar os próprios pedidos. Sem perfil, todos. */
+    public function podeUsarSolicitacoes(): bool
+    {
+        return $this->pelaTela(Telas::SOLICITACOES, fn() => true);
+    }
+
+    /**
+     * Para onde a conta vai ao entrar (e ao clicar no logo): a primeira tela
+     * liberada, na ordem de App\Support\Telas. Perfil sem tela nenhuma não
+     * passa na validação; se acontecer mesmo assim, cai no Perfil da conta.
+     */
+    public function rotaInicial(): string
+    {
+        $telas = [
+            'notas.index'        => fn() => $this->podeVerFila(),
+            'padaria.inicio'     => fn() => $this->podeUsarPadaria(),
+            'campanha.index'     => fn() => $this->podeUsarCampanha(),
+            'cadastro.fichas'    => fn() => $this->podeUsarCadastro(),
+            'solicitacoes.index' => fn() => $this->podeUsarSolicitacoes(),
+            'estatisticas.index' => fn() => $this->podeVerEstatisticas(),
+            'dossie.index'       => fn() => $this->podeVerDossie(),
+            'cotacao.index'      => fn() => $this->podeUsarCotacao(),
+        ];
+
+        foreach ($telas as $rota => $pode) {
+            if ($pode()) {
+                return $rota;
+            }
+        }
+
+        return 'profile.edit';
     }
 }

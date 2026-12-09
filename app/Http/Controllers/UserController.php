@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PerfilAcesso;
 use App\Models\User;
 use App\Models\UsuarioAcesso;
+use App\Support\Telas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -19,7 +21,25 @@ class UserController extends Controller
         'acesso_padaria'  => ['sometimes', 'boolean'],
         'acesso_cadastro' => ['sometimes', 'boolean'],
         'perfil_cadastro' => ['sometimes', 'nullable', 'in:comprador,auxiliar'],
+        // Perfil de acesso (quais telas vê). Vazio: as telas seguem o papel.
+        'perfil_acesso_id' => ['sometimes', 'nullable', 'integer', 'exists:perfis_acesso,id'],
     ];
+
+    /**
+     * Grava o perfil de acesso em `usuario_perfil_acesso` (tabela nova).
+     * Admin vê tudo e não tem perfil: virar admin apaga o que houver.
+     */
+    private function salvarPerfil(User $user, array $dados): void
+    {
+        if (! array_key_exists('perfil_acesso_id', $dados) && ! $user->isAdmin()) {
+            return;
+        }
+
+        $id = $user->isAdmin() ? null : ($dados['perfil_acesso_id'] ?? null);
+
+        $user->perfisDeAcesso()->sync($id ? [$id] : []);
+        $user->unsetRelation('perfisDeAcesso');
+    }
 
     /**
      * Grava as áreas em `usuario_acessos` (tabela nova; `users` não muda).
@@ -35,10 +55,14 @@ class UserController extends Controller
         $atual = $user->acesso;
         $cadastro = (bool) ($dados['acesso_cadastro'] ?? $atual?->cadastro ?? false);
 
+        // Com perfil de acesso, quem abre o Cadastro é o perfil; a função
+        // (comprador ou auxiliar) continua sendo de cada pessoa.
+        $perfilAbreCadastro = (bool) $user->perfilDeAcesso()?->libera(Telas::CADASTRO);
+
         UsuarioAcesso::updateOrCreate(['user_id' => $user->id], [
             'padaria'         => (bool) ($dados['acesso_padaria'] ?? $atual?->padaria ?? false),
             'cadastro'        => $cadastro,
-            'perfil_cadastro' => $cadastro
+            'perfil_cadastro' => ($cadastro || $perfilAbreCadastro)
                 ? ($dados['perfil_cadastro'] ?? $atual?->perfil_cadastro ?? UsuarioAcesso::PERFIL_AUXILIAR)
                 : null,
         ]);
@@ -50,7 +74,7 @@ class UserController extends Controller
     {
         // O Hipermon (perfil de novidades) não é conta de gente: fica fora
         $usuarios = User::select('id', 'name', 'email', 'role', 'acumula_recebimento', 'created_at')
-            ->with('acesso')
+            ->with(['acesso', 'perfisDeAcesso'])
             ->where('role', '!=', User::ROLE_SISTEMA)
             ->orderBy('name')
             ->get()
@@ -65,11 +89,16 @@ class UserController extends Controller
                 'acesso_padaria'  => (bool) $u->acesso?->padaria,
                 'acesso_cadastro' => (bool) $u->acesso?->cadastro,
                 'perfil_cadastro' => $u->acesso?->perfil_cadastro,
+                'perfil_acesso_id' => $u->perfilDeAcesso()?->id,
             ]);
 
         return Inertia::render('Usuarios/Index', [
             'usuarios' => $usuarios,
             'papeis'   => User::ROLES,
+            // Os perfis para escolher, com as telas (a tela mostra o que cada um abre)
+            'perfis'   => PerfilAcesso::orderBy('nome')->get(['id', 'nome', 'telas'])
+                ->map(fn (PerfilAcesso $p) => ['id' => $p->id, 'nome' => $p->nome, 'telas' => Telas::normalizar($p->telas ?? [])]),
+            'telas'    => Telas::paraTela(),
         ]);
     }
 
@@ -95,6 +124,8 @@ class UserController extends Controller
             'email_verified_at' => now(), // criado por um admin — já confiável
         ]);
 
+        // O perfil antes das áreas: é ele que diz se a função no Cadastro fica
+        $this->salvarPerfil($user, $dados);
         $this->salvarAcesso($user, $dados);
 
         return back()->with('sucesso', 'Usuário criado com sucesso.');
@@ -141,6 +172,7 @@ class UserController extends Controller
         }
 
         $user->save();
+        $this->salvarPerfil($user, $dados);
         $this->salvarAcesso($user, $dados);
 
         return back()->with('sucesso', 'Usuário atualizado.');
