@@ -23,7 +23,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // O terminate() do medidor precisa da mesma instância do handle()
+        $this->app->singleton(\App\Http\Middleware\MedirDesempenho::class);
     }
 
     /**

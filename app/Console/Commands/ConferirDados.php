@@ -43,7 +43,11 @@ class ConferirDados extends Command
     protected $description = 'Fotografa as tabelas do banco e confere depois que nada do que existia mudou';
 
     /** Mudam sozinhas e não são dado de ninguém: só a estrutura é conferida. */
-    private const VOLATEIS = ['sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs'];
+    private const VOLATEIS = [
+        'sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs',
+        // As medidas do painel de desempenho
+        'desempenho_requisicoes', 'desempenho_consultas_lentas', 'desempenho_servidor',
+    ];
 
     public function handle(): int
     {
