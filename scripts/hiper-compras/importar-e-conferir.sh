@@ -15,7 +15,8 @@
 #      manutenção até alguém olhar;
 #   6. confere a importação registro por registro e centavo por centavo
 #      contra a exportação (hiper:conferir);
-#   7. religa o site.
+#   7. grava a planilha dos fornecedores que estavam nas duas listas da
+#      campanha (vale o acordo do Hiper; campanha:repetidos) e religa o site.
 #
 # Pode rodar de novo com uma exportação mais nova: o que já veio é pulado.
 #
@@ -37,8 +38,9 @@ if [[ -z "${PASTA}" || ! -f "${PASTA}/manifesto.json" ]]; then
 fi
 
 # As tabelas que a importação (e o trazer-atendidos) preenchem. Todas são das
-# PRs do Hiper Compras; nenhuma tabela do sistema que já existia está aqui.
-TABELAS_DO_HIPER="lojas,padaria_*,campanha_acordos,campanha_acordo_parcelas,campanha_pagamentos,campanha_notas,campanha_nota_itens,fichas_cadastro,ficha_*,hiper_historico,usuario_acessos"
+# PRs do Hiper Compras e dos perfis de acesso (quem usava Cadastro ou Padaria
+# no Hiper ganha essas telas); nenhuma tabela do sistema que já existia está aqui.
+TABELAS_DO_HIPER="lojas,padaria_*,campanha_acordos,campanha_acordo_parcelas,campanha_pagamentos,campanha_notas,campanha_nota_itens,fichas_cadastro,ficha_*,hiper_historico,usuario_acessos,perfis_acesso,usuario_perfil_acesso"
 
 # ─── 1. Backup ───────────────────────────────────────────────────────────────
 if [[ "${ENSAIO}" != "1" ]]; then
@@ -113,6 +115,11 @@ if ! php artisan hiper:conferir "${PASTA}"; then
     echo "  estão intactos e o site volta ao ar; resolva o motivo e rode de novo." >&2
     exit 1
 fi
+
+# ─── 7. Fornecedores que estavam nas duas listas da campanha ─────────────────
+echo
+echo "→ Fornecedores que estavam nas duas listas da campanha (vale o acordo do Hiper)..."
+php artisan campanha:repetidos --csv="storage/app/conferencia/repetidos-da-campanha-$(date '+%Y%m%d-%H%M%S').csv"
 
 echo
 echo "✓ Importação concluída e conferida. O site volta ao ar agora."

@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\CampanhaAcordo;
+use App\Models\CampanhaAtendimento;
+use App\Models\CampanhaFornecedor;
+use App\Models\PerfilAcesso;
 use App\Models\CampanhaNota;
 use App\Models\CampanhaPagamento;
 use App\Models\CompraPadaria;
@@ -413,5 +416,116 @@ class ImportarHiperComprasTest extends TestCase
         $this->travelTo(now()->setDate(2026, 12, 7));
         $this->artisan('hiper:conferir', ['pasta' => $this->pasta])->assertFailed();
         $this->assertSame(0, Loja::count());
+    }
+
+    // ─── Contas pelo nome e as telas que a pessoa usava no Hiper ─────────────
+
+    public function test_sem_email_igual_liga_pelo_nome_e_da_as_telas_do_hiper(): void
+    {
+        // Pedro do Hiper (pedro@empresa.test) aqui tem outro e-mail e o nome completo
+        $pedro = User::factory()->create(['name' => 'Pedro Sem Conta da Silva', 'email' => 'pedro.silva@empresa.test', 'role' => User::ROLE_PRE_LOTE]);
+
+        $this->importar(['--com-acessos' => true])
+            ->expectsOutputToContain('Ligado pelo nome: Pedro Sem Conta')
+            ->assertSuccessful();
+
+        $pedro = $pedro->fresh();
+        $ficha = FichaCadastro::where('origem_id', 'f2')->sole();
+        $this->assertSame($pedro->id, $ficha->responsavel_id);
+        $this->assertSame($pedro->id, $ficha->tratado_por_id);
+        $this->assertSame('Pré-lote + Cadastro', $pedro->perfilDeAcesso()->nome);
+        $this->assertTrue($pedro->podeUsarCadastro());
+        $this->assertTrue($pedro->podeVerFila(), 'continua com o que já tinha');
+        $this->assertFalse($pedro->ehCompradorDoCadastro(), 'no Hiper era auxiliar');
+
+        // A Carla (mesmo e-mail) era compradora com Padaria e Cadastro
+        $carla = $this->carla->fresh();
+        $this->assertSame('Compras + Padaria + Cadastro', $carla->perfilDeAcesso()->nome);
+        $this->assertTrue($carla->ehCompradorDoCadastro());
+        $this->assertTrue($carla->podeUsarPadaria());
+    }
+
+    public function test_nome_com_duvida_nao_liga(): void
+    {
+        User::factory()->create(['name' => 'Pedro Sem Conta Alves', 'email' => 'p1@empresa.test']);
+        User::factory()->create(['name' => 'Pedro Sem Conta Borges', 'email' => 'p2@empresa.test']);
+
+        $this->importar(['--com-acessos' => true])
+            ->expectsOutputToContain('Sem conta aqui')
+            ->assertSuccessful();
+
+        $this->assertNull(FichaCadastro::where('origem_id', 'f2')->value('responsavel_id'));
+    }
+
+    public function test_rodar_de_novo_nao_troca_o_perfil_de_novo(): void
+    {
+        $this->importar(['--com-acessos' => true])->assertSuccessful();
+        $perfis = PerfilAcesso::count();
+        $this->importar(['--com-acessos' => true])->assertSuccessful();
+
+        $this->assertSame($perfis, PerfilAcesso::count());
+        $this->assertSame('Compras + Padaria + Cadastro', $this->carla->fresh()->perfilDeAcesso()->nome);
+    }
+
+    // ─── Fornecedor nas duas listas da campanha: vale o do Hiper ─────────────
+
+    private function atendidoDoCafe(): CampanhaAtendimento
+    {
+        return CampanhaAtendimento::create([
+            'user_id' => $this->carla->id, 'fornecedor' => 'CAFE TRES CORACOES', 'chave' => CampanhaFornecedor::chaveDe('Café Três Corações'),
+            'faturamento' => null, 'investimento' => 800, 'pago' => 0,
+        ]);
+    }
+
+    public function test_atendidos_antes_do_hiper_a_copia_fica_escondida(): void
+    {
+        $this->atendidoDoCafe();
+        $this->artisan('campanha:trazer-atendidos')->assertSuccessful();
+        $this->importar()->assertSuccessful();
+
+        $copia = CampanhaAcordo::whereNotNull('atendimento_id')->sole();
+        $doHiper = CampanhaAcordo::where('importado_de', str_repeat('a', 64))->sole();
+        $this->assertNotNull($copia->excluido_em, 'a cópia da lista de atendidos fica escondida');
+        $this->assertStringContainsString('vale o acordo de lá', $copia->observacoes);
+        $this->assertNull($doHiper->excluido_em);
+        $this->assertSame(1, CampanhaAcordo::visiveis()->where('chave', $doHiper->chave)->count());
+        $this->assertSame(1, CampanhaAtendimento::count(), 'a lista original não muda');
+    }
+
+    public function test_hiper_antes_dos_atendidos_a_copia_ja_nasce_escondida(): void
+    {
+        $this->atendidoDoCafe();
+        $this->importar()->assertSuccessful();
+        $this->artisan('campanha:trazer-atendidos')->assertSuccessful();
+
+        $this->assertNotNull(CampanhaAcordo::whereNotNull('atendimento_id')->sole()->excluido_em);
+        $this->assertSame(1, CampanhaAcordo::visiveis()->where('chave', CampanhaFornecedor::chaveDe('Café Três Corações'))->count());
+    }
+
+    public function test_planilha_dos_repetidos_e_a_troca_de_qual_vale(): void
+    {
+        $this->atendidoDoCafe();
+        $this->artisan('campanha:trazer-atendidos')->assertSuccessful();
+        $this->importar()->assertSuccessful();
+
+        $csv = "{$this->pasta}/repetidos.csv";
+        $this->artisan('campanha:repetidos', ['--csv' => $csv])->assertSuccessful();
+        $linhas = array_map(fn ($l) => str_getcsv($l, ';'), file($csv, FILE_IGNORE_NEW_LINES));
+        $this->assertCount(2, $linhas); // cabeçalho + o café
+        $this->assertSame('CAFE TRES CORACOES', $linhas[1][0]);
+        $this->assertSame('800,00', $linhas[1][3]);
+        $this->assertSame('1.000,00', $linhas[1][7]);
+
+        // Valer o da lista do André; e a importação de novo não desfaz a escolha
+        $copia = CampanhaAcordo::whereNotNull('atendimento_id')->sole();
+        $this->artisan('campanha:repetidos', ['--valer-o-dos-atendidos' => $copia->id])->assertSuccessful();
+        $this->importar()->assertSuccessful();
+
+        $this->assertNull($copia->fresh()->excluido_em);
+        $this->assertNotNull(CampanhaAcordo::where('importado_de', str_repeat('a', 64))->sole()->excluido_em);
+
+        // E dá para voltar
+        $this->artisan('campanha:repetidos', ['--valer-o-do-hiper' => CampanhaAcordo::where('importado_de', str_repeat('a', 64))->value('id')])->assertSuccessful();
+        $this->assertNotNull($copia->fresh()->excluido_em);
     }
 }
