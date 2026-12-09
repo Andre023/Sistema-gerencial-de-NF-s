@@ -123,13 +123,18 @@ Estando certo, rode de verdade:
 php artisan hiper:importar /tmp/hiper-exportacao --com-acessos
 ```
 
-- `--com-acessos` guarda a função no Cadastro (comprador ou auxiliar) das
-  contas daqui com o mesmo e-mail de quem tinha essas áreas no Hiper Compras, e
-  o relatório lista quem usava Padaria, Cadastro ou Campanha no Hiper e ainda
-  não tem um perfil de acesso com essas telas. Quem abre as telas é o perfil:
-  depois da importação, em **Configurações › Usuários**, escolha o perfil de
-  cada pessoa (conta sem perfil só vê as Solicitações). Nunca tira nada de
-  ninguém.
+- `--com-acessos` acha a conta daqui de cada pessoa do Hiper (pelo e-mail;
+  sem e-mail igual, pelo **nome**, só quando há uma única conta compatível) e
+  dá a ela as telas que usava no Hiper: quem tinha Padaria, Cadastro ou
+  Campanha passa a um perfil igual ao atual mais essas telas (ex.: "Compras +
+  Cadastro"), e a função no Cadastro (comprador ou auxiliar) vem junto. Nunca
+  tira tela de ninguém. O relatório lista cada troca de perfil.
+- **Fornecedor nas duas listas da campanha** (acordo no Hiper e na lista de
+  atendidos daqui): vale o acordo do Hiper, e a cópia da lista de atendidos
+  fica escondida (não apagada; a lista original não muda). A planilha dos
+  casos sai com `php artisan campanha:repetidos --csv=arquivo.csv`, e para
+  valer o da lista de atendidos num fornecedor:
+  `php artisan campanha:repetidos --valer-o-dos-atendidos=<id do acordo>`.
 - `--criar-fornecedores` cria no cadastro de fornecedores os que as notas
   trazem e não existem aqui (em maiúsculas, com o CNPJ formatado). Sem ele, o
   cadastro fica como está.

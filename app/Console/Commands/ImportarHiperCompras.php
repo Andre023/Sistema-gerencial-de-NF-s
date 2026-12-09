@@ -11,9 +11,11 @@ use App\Models\FichaFoto;
 use App\Models\FichaFormulario;
 use App\Models\Fornecedor;
 use App\Models\Loja;
+use App\Models\PerfilAcesso;
 use App\Models\TransferenciaPadaria;
 use App\Models\User;
 use App\Models\UsuarioAcesso;
+use App\Support\Campanha\RepetidosDaVirada;
 use App\Support\Telas;
 use App\Support\Cadastro\FotosDaFicha;
 use App\Support\Padaria\FornecedorDaPadaria;
@@ -46,7 +48,7 @@ class ImportarHiperCompras extends Command
     protected $signature = 'hiper:importar
         {pasta : A pasta gerada pelo scripts/hiper-compras/exportar.cjs}
         {--simular : Confere tudo e mostra o relatório, sem gravar nada}
-        {--com-acessos : Guarda a função no Cadastro de quem tinha as áreas no Hiper Compras e lista quem precisa de perfil de acesso com Padaria, Cadastro ou Campanha}
+        {--com-acessos : Dá às contas daqui (pelo e-mail ou pelo nome) as telas que a pessoa usava no Hiper Compras (Padaria, Cadastro, Campanha) e a função no Cadastro}
         {--criar-fornecedores : Cria no cadastro de fornecedores os que as notas trazem e não existem aqui}';
 
     protected $description = 'Importa lojas, notas da Padaria, transferências e fichas do Cadastro exportadas do Hiper Compras';
@@ -133,8 +135,10 @@ class ImportarHiperCompras extends Command
 
     private function usuarios(): void
     {
-        $porEmail = User::query()->get(['id', 'email'])->mapWithKeys(fn(User $u) => [mb_strtolower(trim($u->email)) => $u->id]);
+        $contas = User::where('role', '!=', User::ROLE_SISTEMA)->get(['id', 'name', 'email']);
+        $porEmail = $contas->mapWithKeys(fn(User $u) => [mb_strtolower(trim($u->email)) => $u->id]);
         $this->porEmail = $porEmail->all();
+        $semEmail = [];
         $semConta = [];
 
         foreach ($this->linhas('usuarios.ndjson') as $u) {
@@ -143,6 +147,23 @@ class ImportarHiperCompras extends Command
             if ($id) {
                 $this->usuarios[$u['_id']] = $id;
                 $this->contar('Usuários do Hiper com conta aqui (mesmo e-mail)');
+            } else {
+                $semEmail[] = $u;
+            }
+        }
+
+        // Pedido do Samuell (09/12/2026): quem tem conta no Hiper tem conta aqui,
+        // às vezes com outro e-mail. Sem e-mail igual, liga pelo NOME — só quando
+        // há exatamente uma conta compatível (nome igual ou que contém todas as
+        // palavras do nome do Hiper) e ela ainda não foi ligada a outra pessoa.
+        $jaLigadas = array_flip($this->usuarios);
+        foreach ($semEmail as $u) {
+            $conta = $this->contaPeloNome((string) ($u['nome'] ?? ''), $contas->reject(fn(User $c) => isset($jaLigadas[$c->id])));
+            if ($conta) {
+                $this->usuarios[$u['_id']] = $conta->id;
+                $jaLigadas[$conta->id] = $u['_id'];
+                $this->contar('Usuários do Hiper com conta aqui (pelo nome, e-mail diferente)');
+                $this->avisos[] = "Ligado pelo nome: {$u['nome']} do Hiper é a conta {$conta->name} ({$conta->email}) daqui.";
             } else {
                 $semConta[] = trim(($u['nome'] ?? '?') . (! empty($u['email']) ? " ({$u['email']})" : ''));
                 $this->contar('Usuários do Hiper sem conta aqui');
@@ -154,6 +175,33 @@ class ImportarHiperCompras extends Command
         if ($semConta) {
             $this->avisos[] = 'Sem conta aqui (crie em Usuários; até lá o nome fica nas fichas e acordos, sem avisos): ' . implode(', ', $semConta) . '.';
         }
+    }
+
+    /**
+     * A conta daqui com o mesmo nome: igual (sem acento, maiúscula ou espaço a
+     * mais) ou, não havendo, a única cujo nome contém todas as palavras do nome
+     * do Hiper ("Leonardo" → "Leonardo Magalhães"). Mais de uma: nenhuma.
+     */
+    private function contaPeloNome(string $nome, \Illuminate\Support\Collection $contas): ?User
+    {
+        $normal = fn(string $n) => trim(preg_replace('/\s+/', ' ', mb_strtolower(\Illuminate\Support\Str::ascii($n))));
+        $alvo = $normal($nome);
+        if (mb_strlen($alvo) < 3) {
+            return null;
+        }
+
+        $iguais = $contas->filter(fn(User $c) => $normal($c->name) === $alvo);
+        if ($iguais->count() === 1) {
+            return $iguais->first();
+        }
+        if ($iguais->count() > 1) {
+            return null;
+        }
+
+        $palavras = explode(' ', $alvo);
+        $contem = $contas->filter(fn(User $c) => ! array_diff($palavras, explode(' ', $normal($c->name))));
+
+        return $contem->count() === 1 ? $contem->first() : null;
     }
 
     // ─── Lojas ───────────────────────────────────────────────────────────────
@@ -320,6 +368,8 @@ class ImportarHiperCompras extends Command
                 if ($ja = CampanhaAcordo::where('importado_de', $r['_id'])->value('id')) {
                     $this->acordos[$r['_id']] = $ja;
                     $this->contar('Acordos da campanha já importados antes');
+                    // A lista de atendidos pode ter sido copiada depois da primeira importação
+                    $this->valeODoHiper($ja);
                     // Conta criada depois da primeira importação: liga agora (só onde estava vazio).
                     $ligou = $this->ligarConta('campanha_acordos', ['id' => $ja], 'comprador_id', $r['compradorId'] ?? null)
                         + $this->ligarConta('campanha_acordos', ['id' => $ja], 'lancado_por_id', $r['lancadoPorId'] ?? null);
@@ -337,10 +387,6 @@ class ImportarHiperCompras extends Command
                 $cnpj = preg_replace('/\D/', '', (string) ($r['cnpjFornecedor'] ?? ''));
                 $cnpj = in_array(strlen($cnpj), [11, 14], true) ? $cnpj : '';
                 $chave = CampanhaFornecedor::chaveDe($nome);
-                if (CampanhaAcordo::visiveis()->where('chave', $chave)->whereNotNull('atendimento_id')->exists()) {
-                    $this->contar('Acordos do Hiper com fornecedor que já estava na lista de atendidos (confira)');
-                    $this->avisos[] = "Confira: {$nome} tem acordo no Hiper Compras e também estava na lista de atendidos.";
-                }
 
                 $acordo = CampanhaAcordo::create([
                     'fornecedor' => $nome, 'chave' => $chave, 'cnpj' => $cnpj, 'fornecedor_id' => $this->fornecedor($nome, $cnpj),
@@ -355,6 +401,7 @@ class ImportarHiperCompras extends Command
                     'created_at' => $this->data($r['createdAt'] ?? null), 'updated_at' => $this->data($r['updatedAt'] ?? null),
                 ]);
                 $this->acordos[$r['_id']] = $acordo->id;
+                $this->valeODoHiper($acordo->id);
                 $this->contar($acordo->excluido_em ? 'Acordos da campanha importados (excluídos no Hiper, ficam escondidos)' : 'Acordos da campanha importados');
                 if (! empty($r['compradorId']) && ! isset($this->usuarios[$r['compradorId']])) {
                     $this->contar('Acordos cujo comprador não tem conta aqui (fica o nome)');
@@ -621,17 +668,20 @@ class ImportarHiperCompras extends Command
     }
 
     /**
-     * Quem usava Padaria, Cadastro ou Aniversário no Hiper.
+     * Quem usava Padaria, Cadastro ou Aniversário no Hiper ganha essas telas aqui.
      *
-     * Desde os perfis de acesso, quem abre as telas é o perfil da conta
-     * (Configurações › Usuários), e não mais as áreas marcadas por pessoa. Aqui
-     * fica anotado o que a pessoa tinha no Hiper (com a função no Cadastro:
-     * comprador ou auxiliar) e o relatório lista quem ainda precisa de um perfil
-     * com essas telas. Nunca tira nada de ninguém.
+     * Quem abre as telas é o perfil de acesso da conta. Pedido do Samuell
+     * (09/12/2026): fazer a comparação sozinho. Para cada pessoa do Hiper com
+     * conta aqui (pelo e-mail ou pelo nome), se o perfil dela não tem alguma tela
+     * que ela usava lá, ela passa a um perfil igual ao atual MAIS essas telas
+     * (ex.: "Compras" → "Compras + Cadastro"), criado na primeira vez e
+     * reaproveitado para quem precisar da mesma combinação. Nunca tira tela de
+     * ninguém. A função no Cadastro (comprador ou auxiliar) vem do Hiper.
      */
     private function acessos(): void
     {
-        $telas = ['padaria' => [Telas::PADARIA, 'Padaria'], 'cadastro' => [Telas::CADASTRO, 'Cadastro'], 'aniversario' => [Telas::CAMPANHA, 'Campanha']];
+        $telas = ['padaria' => Telas::PADARIA, 'aniversario' => Telas::CAMPANHA, 'cadastro' => Telas::CADASTRO];
+        $rotulos = [Telas::PADARIA => 'Padaria', Telas::CAMPANHA => 'Campanha', Telas::CADASTRO => 'Cadastro'];
 
         foreach ($this->linhas('usuarios.ndjson') as $u) {
             $userId = $this->usuarios[$u['_id']] ?? null;
@@ -640,6 +690,7 @@ class ImportarHiperCompras extends Command
                 continue;
             }
 
+            // A função no Cadastro e as áreas, anotadas como no Hiper
             if (array_intersect($areas, ['padaria', 'cadastro'])) {
                 $acesso = UsuarioAcesso::firstOrNew(['user_id' => $userId]);
                 $acesso->padaria = $acesso->padaria || in_array('padaria', $areas, true);
@@ -649,22 +700,70 @@ class ImportarHiperCompras extends Command
                 }
                 if ($acesso->isDirty()) {
                     $acesso->save();
-                    $this->contar('Contas com as áreas do Hiper anotadas (mesmo e-mail)');
+                    $this->contar('Contas com a função no Cadastro anotada (do Hiper)');
                 }
             }
 
-            // O que o perfil de acesso da conta ainda não abre
             $conta = User::find($userId);
-            $perfil = $conta?->isAdmin() ? null : $conta?->perfilDeAcesso();
-            $faltam = $conta?->isAdmin() ? [] : array_values(array_map(
-                fn ($a) => $telas[$a][1],
-                array_filter(array_intersect($areas, array_keys($telas)), fn ($a) => ! $perfil?->libera($telas[$a][0])),
-            ));
-
-            if ($faltam) {
-                $this->contar('Contas que precisam de perfil com as telas que usavam no Hiper');
-                $this->avisos[] = "{$u['nome']} usava " . implode(', ', $faltam) . ' no Hiper: em Configurações › Usuários, dê a essa conta um perfil de acesso com essas telas.';
+            if (! $conta || $conta->isAdmin()) {
+                continue; // o admin já vê tudo
             }
+            if (! $conta->usaPerfilDeAcesso() || $conta->ehVisitante()) {
+                $this->avisos[] = "{$conta->name} usava " . implode(', ', array_map(fn($a) => $rotulos[$telas[$a]], array_intersect(array_keys($telas), $areas)))
+                    . ' no Hiper, mas aqui o papel dela é ' . $conta->role . ' (só ' . ($conta->ehVisitante() ? 'olha' : 'faz pedidos') . '): mude o papel em Usuários, se for o caso.';
+                continue;
+            }
+
+            $perfil = $conta->perfilDeAcesso();
+            $atuais = $perfil?->telas ?? [Telas::SOLICITACOES];
+            $faltam = array_values(array_diff(array_values(array_intersect_key($telas, array_flip($areas))), $atuais));
+            $faltam = array_values(array_intersect(array_keys($rotulos), $faltam)); // na ordem das telas
+            if (! $faltam) {
+                continue;
+            }
+
+            $base = $perfil?->nome ?? (PerfilAcesso::PADRAO_DOS_PAPEIS[$conta->role][0] ?? ucfirst($conta->role));
+            $novo = $this->perfilComTelas(
+                $base . ' + ' . implode(' + ', array_map(fn($t) => $rotulos[$t], $faltam)),
+                Telas::normalizar([...$atuais, ...$faltam]),
+            );
+            $conta->perfisDeAcesso()->sync([$novo->id]);
+
+            $this->contar('Contas que ganharam as telas que usavam no Hiper');
+            $this->avisos[] = "{$conta->name}: perfil " . ($perfil?->nome ?? 'nenhum') . " → {$novo->nome} (usava " . implode(', ', array_map(fn($t) => $rotulos[$t], $faltam)) . ' no Hiper).';
+        }
+    }
+
+    /** O perfil com este nome e estas telas: reaproveita o igual; nome já usado com outras telas ganha "(Hiper)". */
+    private function perfilComTelas(string $nome, array $telas): PerfilAcesso
+    {
+        for ($tentativa = 0; ; $tentativa++) {
+            $candidato = $tentativa === 0 ? $nome : "{$nome} (Hiper" . ($tentativa > 1 ? " {$tentativa}" : '') . ')';
+            $existente = PerfilAcesso::where('nome', $candidato)->first();
+            if (! $existente) {
+                return PerfilAcesso::create(['nome' => mb_substr($candidato, 0, 60), 'telas' => $telas]);
+            }
+            if (Telas::normalizar($existente->telas ?? []) === $telas) {
+                return $existente;
+            }
+        }
+    }
+
+    /**
+     * Fornecedor nas duas listas da campanha: vale o acordo do Hiper, e a cópia
+     * da lista de atendidos fica escondida (ver RepetidosDaVirada). Só o acordo
+     * ativo do Hiper manda; o que estava excluído lá não esconde nada aqui.
+     */
+    private function valeODoHiper(int $acordoId): void
+    {
+        $acordo = CampanhaAcordo::find($acordoId);
+        if (! $acordo || $acordo->excluido_em) {
+            return;
+        }
+
+        $escondidas = RepetidosDaVirada::esconderCopiaDosAtendidos($acordo->chave, $acordo->id);
+        if ($escondidas) {
+            $this->contar('Fornecedores nas duas listas da campanha: vale o do Hiper (a cópia dos atendidos ficou escondida)');
         }
     }
 

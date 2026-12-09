@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\CampanhaAcordo;
+use App\Support\Campanha\RepetidosDaVirada;
 use App\Models\CampanhaAtendimento;
 use App\Models\CampanhaParcela;
 use Illuminate\Console\Command;
@@ -55,9 +56,14 @@ class TrazerAtendidosDaCampanha extends Command
                         continue;
                     }
 
-                    $mesmoFornecedor = CampanhaAcordo::visiveis()->where('chave', $at->chave)->whereNull('atendimento_id')->exists();
-                    if ($mesmoFornecedor) {
-                        $avisos[] = "Confira: {$at->fornecedor} já tinha acordo cadastrado (talvez o mesmo, vindo do Hiper Compras).";
+                    // Fornecedor que já veio do Hiper: vale o de lá, e a cópia já nasce
+                    // escondida (decisão de 09/12/2026, ver RepetidosDaVirada).
+                    $doHiper = RepetidosDaVirada::acordoDoHiper($at->chave);
+                    $mesmoFornecedor = ! $doHiper && CampanhaAcordo::visiveis()->where('chave', $at->chave)->whereNull('atendimento_id')->exists();
+                    if ($doHiper) {
+                        $conta('Fornecedores nas duas listas da campanha: vale o do Hiper (a cópia dos atendidos ficou escondida)');
+                    } elseif ($mesmoFornecedor) {
+                        $avisos[] = "Confira: {$at->fornecedor} já tinha acordo cadastrado aqui.";
                         $conta('Atendidos com fornecedor que já tinha acordo (confira)');
                     }
 
@@ -66,7 +72,10 @@ class TrazerAtendidosDaCampanha extends Command
                         'comprador_id' => $at->user_id, 'comprador_nome' => (string) $at->user?->name,
                         'lancado_por_id' => $at->user_id, 'lancado_por_nome' => (string) $at->user?->name,
                         'valor' => round($valor, 2), 'faturamento' => $at->faturamento,
-                        'observacoes' => 'Copiado da lista de atendidos da campanha.',
+                        'observacoes' => $doHiper
+                            ? RepetidosDaVirada::comMotivo('Copiado da lista de atendidos da campanha.', $doHiper->id)
+                            : 'Copiado da lista de atendidos da campanha.',
+                        'excluido_em' => $doHiper ? now() : null,
                         'atendimento_id' => $at->id,
                         'created_at' => $at->created_at, 'updated_at' => $at->updated_at,
                     ]);
