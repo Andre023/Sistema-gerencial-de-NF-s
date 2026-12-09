@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import Icone from '@/Components/painel/Icone';
 import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { useTheme } from '@/Contexts/ThemeContext';
@@ -10,6 +10,30 @@ import { INBOX } from './AvisosDoSetor';
 
 const SOL = 'M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z';
 const LUA = 'M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z';
+export const CASA = 'M2.25 12l8.954-8.955a1.126 1.126 0 011.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25';
+export const MAIS = 'M12 4.5v15m7.5-7.5h-15';
+
+/**
+ * Quem está neste navegador: a conta do sistema (se entrou nela) e o setor
+ * (se entrou com a senha do setor). Vem das props que todo pedido recebe.
+ */
+export function useQuemEsta(): { temConta: boolean; setor: { nome: string } | null } {
+    const props = usePage().props as { auth?: { user?: unknown | null }; setorSolicitacoes?: { nome: string } | null };
+    return { temConta: !!props.auth?.user, setor: props.setorSolicitacoes ?? null };
+}
+
+/** "Tela inicial" do sistema: o /dashboard leva cada conta à tela que ela usa. */
+export function LinkTelaInicial({ compacto = false }: { compacto?: boolean }) {
+    const { p } = usePaletas();
+    return (
+        <Link href={route('dashboard')} title="Voltar à tela inicial do sistema"
+            className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm font-medium hover:opacity-80 focus-visible:outline focus-visible:outline-2"
+            style={{ color: p.MUTED, outlineColor: p.ACCENT }}>
+            <Icone path={CASA} className="h-[18px] w-[18px] shrink-0" />
+            <span className={compacto ? 'hidden sm:inline' : ''}>Tela inicial</span>
+        </Link>
+    );
+}
 
 export function BotaoTema() {
     const { isDark, toggleTheme } = useTheme();
@@ -38,10 +62,25 @@ export function MarcaSolicitacoes({ tamanho = 'h-8 w-8' }: { tamanho?: string })
 /** As páginas sem login: pedir, acompanhar e entrar como setor. */
 export function LayoutPublico({ titulo, children, largura = 'max-w-2xl' }: { titulo: string; children: ReactNode; largura?: string }) {
     const { p } = usePaletas();
+    const { temConta, setor } = useQuemEsta();
     return (
         <main className="min-h-screen px-4 pb-12 pt-4 sm:pt-6" style={{ background: p.BG }}>
             <Head title={titulo} />
             <div className={`mx-auto ${largura} space-y-5`}>
+                {/* Quem chegou aqui de dentro do sistema ou da fila do setor tem o caminho de volta. */}
+                {(temConta || setor) && (
+                    <nav aria-label="Voltar" className="-mb-2 -ml-2.5 flex flex-wrap items-center gap-x-1">
+                        {temConta && <LinkTelaInicial />}
+                        {setor && (
+                            <Link href={route('solicitacoes.setor.painel')}
+                                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm font-medium hover:opacity-80 focus-visible:outline focus-visible:outline-2"
+                                style={{ color: p.MUTED, outlineColor: p.ACCENT }}>
+                                <Icone path={INBOX} className="h-[18px] w-[18px] shrink-0" />
+                                <span className="truncate">Fila do setor {setor.nome}</span>
+                            </Link>
+                        )}
+                    </nav>
+                )}
                 <header className="flex items-center justify-between gap-3">
                     <Link href={route('solicitacoes.publico.setores')} className="flex min-w-0 items-center gap-2 rounded-md">
                         <MarcaSolicitacoes />

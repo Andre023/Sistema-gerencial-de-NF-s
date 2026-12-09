@@ -367,4 +367,49 @@ class SolicitacoesTest extends TestCase
         $this->comoSetor($this->eficiencia)->get(route('solicitacoes.index'))
             ->assertInertia(fn (Assert $p) => $p->where('setorSolicitacoes.nome', 'Eficiência Operacional')->where('setorSolicitacoes.abertas', 1));
     }
+
+    /**
+     * O caminho de volta (09/12/2026): as páginas de pedido e a fila do setor
+     * ficam fora da barra do sistema. As telas mostram "Tela inicial" quando o
+     * navegador tem conta no sistema e "Fila do setor" quando entrou como setor;
+     * para isso as duas informações precisam chegar a essas páginas.
+     */
+    public function test_paginas_fora_da_barra_sabem_o_caminho_de_volta(): void
+    {
+        // Ninguém conectado: nem conta nem setor (as telas não mostram os links)
+        $this->get(route('solicitacoes.publico.setores'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Publico/Setores')
+                ->where('auth.user', null)->where('setorSolicitacoes', null));
+
+        // Conta do sistema + setor no mesmo navegador
+        $solicitante = User::factory()->create(['role' => User::ROLE_SOLICITANTE]);
+        $this->actingAs($solicitante)->comoSetor($this->eficiencia);
+
+        foreach ([
+            route('solicitacoes.publico.setores'),
+            route('solicitacoes.publico.formulario', 'comercial'),
+            route('solicitacoes.publico.buscar'),
+            route('solicitacoes.setor.painel'),
+        ] as $url) {
+            $this->get($url)->assertOk()->assertInertia(fn (Assert $p) => $p
+                ->where('auth.user.id', $solicitante->id)
+                ->where('setorSolicitacoes.nome', 'Eficiência Operacional'));
+        }
+
+        // "Tela inicial" leva cada conta à tela dela: quem só pede vai para Solicitações
+        $this->get(route('dashboard'))->assertRedirect(route('solicitacoes.index'));
+        $this->get(route('solicitacoes.index'))->assertOk();
+    }
+
+    /** "Nova solicitação" na fila do setor abre a escolha do setor, e o pedido feito de lá entra normal. */
+    public function test_nova_solicitacao_a_partir_da_fila_do_setor(): void
+    {
+        $this->comoSetor($this->eficiencia)->get(route('solicitacoes.setor.painel'))->assertOk();
+        $this->get(route('solicitacoes.publico.setores'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->has('setores', 2));
+
+        $s = $this->pedir($this->eficiencia, ['nome' => 'Maria']);
+        $this->assertSame($this->eficiencia->id, $s->setor_id);
+        $this->get(route('solicitacoes.setor.painel'))->assertOk();
+    }
 }

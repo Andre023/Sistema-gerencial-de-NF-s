@@ -14,11 +14,13 @@ import {
  *   • até 10 produtos de uma vez ("+ Adicionar outro produto");
  *   • os dados da empresa (Razão Social, CNPJ, comprador…) continuam
  *     preenchidos de um produto para o outro, e depois do envio;
- *   • até 2 fotos, reduzidas no próprio aparelho;
+ *   • 1 ou 2 fotos por produto, OBRIGATÓRIAS desde 09/12/2026 (o servidor
+ *     também recusa sem foto), reduzidas no próprio aparelho;
  *   • campo-isca contra robôs; a resposta nunca devolve dados.
  */
 
 const MAX_FOTOS = 2;
+const FOTO_OBRIGATORIA = 'Envie pelo menos uma foto do produto.';
 const MAX_LOTE = 10;
 
 interface Foto { blob: Blob; url: string }
@@ -63,6 +65,7 @@ export default function FichaPublica({ config }: { config: ConfigFicha }) {
     const [enviadas, setEnviadas] = useState(0);
     const [empresaMantida, setEmpresaMantida] = useState(false);
     const seletor = useRef<HTMLInputElement>(null);
+    const botaoFoto = useRef<HTMLButtonElement>(null);
     const focarAoVoltar = useRef(false);
 
     const total = lote.length + (lote.length === 0 || temProduto(valores, fotos, empresa) ? 1 : 0);
@@ -87,6 +90,10 @@ export default function FichaPublica({ config }: { config: ConfigFicha }) {
 
     /** Normaliza e confere o produto da tela. Devolve null quando há erro (já destacado). */
     function prepararProduto(): Produto | null {
+        if (lendoFoto) {
+            setMensagem('Espere a foto terminar de carregar e envie de novo.');
+            return null;
+        }
         const v: Valores = { ...valores, extras: { ...valores.extras } };
         for (const id of ['ean', 'dun', 'ncm']) if (id in v) v[id] = somenteDigitos(v[id]);
         if ('cnpj' in v) v.cnpj = normalizarCnpj(v.cnpj);
@@ -94,9 +101,16 @@ export default function FichaPublica({ config }: { config: ConfigFicha }) {
         setValores(v);
         setErros(novos);
         const primeiro = campos.find(c => novos[c.id]);
+        const semFoto = fotos.length === 0;
+        setErroFoto(semFoto ? FOTO_OBRIGATORIA : '');
         if (primeiro) {
-            setMensagem('Corrija os campos destacados.');
+            setMensagem(semFoto ? 'Corrija os campos destacados e adicione pelo menos uma foto.' : 'Corrija os campos destacados.');
             document.getElementById(`ficha-${primeiro.id}`)?.focus();
+            return null;
+        }
+        if (semFoto) {
+            setMensagem(FOTO_OBRIGATORIA);
+            botaoFoto.current?.focus();
             return null;
         }
         return { valores: v, fotos };
@@ -196,6 +210,7 @@ export default function FichaPublica({ config }: { config: ConfigFicha }) {
             const restantes = fila.slice(feitas);
             if (fila.length === 1) {
                 if (falha?.response?.data?.errors) setErros(falha.response.data.errors);
+                if (falha?.response?.data?.errors?.fotos) setErroFoto(falha.response.data.errors.fotos);
                 setMensagem(motivo);
             } else {
                 setLote(restantes);
@@ -330,7 +345,8 @@ export default function FichaPublica({ config }: { config: ConfigFicha }) {
                     {config.fotosAtivas !== false && (
                         <section className="rounded-xl p-5 sm:p-6" style={cartao}>
                             <h2 className="text-sm font-semibold" style={{ color: p.TEXT }}>
-                                Fotos do produto <span className="ml-1 font-normal" style={{ color: p.MUTED }}>opcional · até {MAX_FOTOS}</span>
+                                Fotos do produto<span aria-hidden="true" style={{ color: p.RED }}> *</span>
+                                <span className="ml-1 font-normal" style={{ color: p.MUTED }}>obrigatório · 1 ou {MAX_FOTOS}</span>
                             </h2>
                             {config.fotoHint && <p className="mt-1 text-sm" style={{ color: p.MUTED }}>{config.fotoHint}</p>}
                             <ul className="mt-4 flex flex-wrap gap-3" aria-label="Fotos escolhidas">
@@ -345,16 +361,17 @@ export default function FichaPublica({ config }: { config: ConfigFicha }) {
                                 ))}
                                 {fotos.length < MAX_FOTOS && (
                                     <li>
-                                        <button type="button" disabled={lendoFoto} onClick={() => seletor.current?.click()}
+                                        <button ref={botaoFoto} type="button" disabled={lendoFoto} onClick={() => seletor.current?.click()}
+                                            aria-describedby={erroFoto ? 'ficha-fotos-erro' : undefined}
                                             className="flex h-28 w-28 items-center justify-center rounded-lg text-sm font-medium transition disabled:opacity-60"
-                                            style={{ border: `1px dashed ${p.INPUT_BORDER}`, color: p.ACCENT }}>
+                                            style={{ border: `1px dashed ${erroFoto && fotos.length === 0 ? p.RED : p.INPUT_BORDER}`, color: p.ACCENT }}>
                                             {lendoFoto ? 'Preparando…' : '+ Adicionar foto'}
                                         </button>
                                     </li>
                                 )}
                             </ul>
                             <input ref={seletor} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label="Escolher foto do produto" onChange={adicionarFoto} />
-                            {erroFoto && <p className="mt-2 text-sm" role="alert" style={{ color: p.RED }}>{erroFoto}</p>}
+                            {erroFoto && <p id="ficha-fotos-erro" className="mt-2 text-sm" role="alert" style={{ color: p.RED }}>{erroFoto}</p>}
                         </section>
                     )}
 

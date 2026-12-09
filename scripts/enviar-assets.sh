@@ -75,11 +75,71 @@ if [[ -n "${SSH_KEY}" ]]; then
     OPCOES_SSH=(-i "${SSH_KEY}")
 fi
 
-echo "→ Enviando para ${SSH_HOST}:${DESTINO}build ..."
-# -r porque é a pasta inteira. Os nomes têm hash, então arquivo novo nunca
-# sobrescreve o antigo: quem estiver com a página velha aberta continua achando
-# os pedaços dela até recarregar.
-scp "${OPCOES_SSH[@]}" -r public/build "${SSH_HOST}:${DESTINO}"
+# Os programas podem ser trocados por variável: no Windows, o ssh/scp que lê o
+# agente de chaves do Windows é o de C:\Windows\System32\OpenSSH, não o do Git Bash.
+SSH_BIN="${NFS_SSH:-ssh}"
+SCP_BIN="${NFS_SCP:-scp}"
+
+# Envio em duas etapas, e não direto em public/build:
+#
+# Em 09/12/2026 o scp do Windows recriou public/build com permissão 700 (só o
+# dono lê). O PHP roda como www-data, não achou o manifest.json e TODA página
+# deu erro 500 até alguém corrigir a permissão na mão.
+#
+# Por isso: (a) o scp entrega numa pasta temporária do servidor, longe do site;
+# (b) lá as permissões são abertas para leitura; (c) só então os arquivos entram
+# em public/build — primeiro os assets, por último o manifest.json, trocado de
+# uma vez (mv), para nenhuma página ler um manifest pela metade ou apontando
+# para um arquivo que ainda não chegou.
+#
+# Os nomes têm hash, então arquivo novo nunca sobrescreve o antigo: quem estiver
+# com a página velha aberta continua achando os pedaços dela até recarregar.
+echo "→ Enviando para ${SSH_HOST} (pasta temporária, fora do site)..."
+TEMP_REMOTO="$("${SSH_BIN}" "${OPCOES_SSH[@]}" "${SSH_HOST}" 'mktemp -d /tmp/nfs-build-XXXXXX' | tr -d '\r')"
+if [[ "${TEMP_REMOTO}" != /tmp/nfs-build-* ]]; then
+    echo "✗ Não consegui criar a pasta temporária no servidor (veio: '${TEMP_REMOTO}')." >&2
+    echo "  Nada foi trocado no site." >&2
+    exit 1
+fi
+
+"${SCP_BIN}" "${OPCOES_SSH[@]}" -r public/build "${SSH_HOST}:${TEMP_REMOTO}/"
+
+echo "→ Colocando no site (permissão de leitura antes, manifest por último)..."
+"${SSH_BIN}" "${OPCOES_SSH[@]}" "${SSH_HOST}" bash -s -- "${TEMP_REMOTO}" "${DESTINO}build" <<'NO_SERVIDOR'
+set -euo pipefail
+NOVO="$1/build"
+SITE="$2"
+
+if [[ ! -f "${NOVO}/manifest.json" ]]; then
+    echo "✗ O envio não chegou inteiro (falta manifest.json). Nada foi trocado no site." >&2
+    rm -rf "$1"
+    exit 1
+fi
+
+# Leitura para todos (o www-data precisa ler); pastas com o x para poder entrar.
+chmod -R a+rX "${NOVO}"
+
+mkdir -p "${SITE}/assets"
+cp -R "${NOVO}/assets/." "${SITE}/assets/"
+cp "${NOVO}/manifest.json" "${SITE}/manifest.json.novo"
+mv -f "${SITE}/manifest.json.novo" "${SITE}/manifest.json"
+
+rm -rf "$1"
+
+# A pasta do site também (o incidente de 09/12 foi justamente nela). Se algum
+# arquivo antigo não deixar, quem decide é a prova logo abaixo.
+chmod -R a+rX "${SITE}" || true
+
+# Prova: as pastas e o manifest estão abertos para leitura de qualquer usuário.
+if [[ "$(stat -c '%A' "${SITE}" | cut -c8-10)" != r-x ]] \
+    || [[ "$(stat -c '%A' "${SITE}/assets" | cut -c8-10)" != r-x ]] \
+    || [[ "$(stat -c '%A' "${SITE}/manifest.json" | cut -c8)" != r ]]; then
+    echo "✗ public/build ou o manifest.json não ficaram legíveis para o www-data." >&2
+    echo "  Corrija já: chmod -R a+rX ${SITE}" >&2
+    exit 1
+fi
+echo "  public/build legível para o site (manifest e assets)."
+NO_SERVIDOR
 
 echo
 echo "✓ Assets enviados."
