@@ -199,16 +199,3 @@ html {
 @media (prefers-reduced-motion: reduce) {
     .cabecalho-entra, .cabecalho-sai { animation: none; }
 }
-
-/* ── Aviso de solicitação (pedido novo para o setor) ────────────────────────
-   Entra pela ESQUERDA, ao contrário dos avisos de nota (que entram pela
-   direita): é um dos sinais de que o cartão é do balcão de solicitações. */
-@keyframes aviso-solicitacao {
-    from { transform: translateX(-1.5rem); opacity: 0; }
-    to   { transform: none; opacity: 1; }
-}
-.aviso-solicitacao { animation: aviso-solicitacao 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
-
-@media (prefers-reduced-motion: reduce) {
-    .aviso-solicitacao { animation: none; }
-}

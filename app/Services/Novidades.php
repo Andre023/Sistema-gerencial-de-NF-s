@@ -29,12 +29,6 @@ class Novidades
     private const HISTORICO = 10;
 
     /**
-     * Começo dos avisos do painel de desempenho (só para os admins). Não são
-     * novidades: ficam fora do histórico de publicações.
-     */
-    public const PREFIXO_DESEMPENHO = '⚠️ Desempenho:';
-
-    /**
      * Manda a novidade para todo mundo. Devolve para quantas pessoas foi.
      *
      * As mensagens são gravadas numa transação só: ou todo mundo recebe, ou
@@ -44,19 +38,10 @@ class Novidades
      */
     public static function publicar(string $texto): int
     {
-        return self::enviar(User::where('role', '!=', User::ROLE_SISTEMA)->get(), $texto);
-    }
-
-    /** O mesmo recado do Hipermon, só para os administradores (avisos do painel de desempenho). */
-    public static function avisarAdmins(string $texto): int
-    {
-        return self::enviar(User::where('role', User::ROLE_ADMIN)->get(), $texto);
-    }
-
-    private static function enviar(\Illuminate\Support\Collection $pessoas, string $texto): int
-    {
         $hipermon = User::hipermon()
             ?? throw new RuntimeException('A conta do Hipermon não existe — rode as migrations.');
+
+        $pessoas = User::where('role', '!=', User::ROLE_SISTEMA)->get();
 
         $enviadas = DB::transaction(function () use ($hipermon, $pessoas, $texto) {
             return $pessoas->map(function (User $pessoa) use ($hipermon, $texto) {
@@ -106,7 +91,6 @@ class Novidades
 
         return Mensagem::where('user_id', $hipermon->id)
             ->whereNotNull('texto')
-            ->where('texto', 'not like', self::PREFIXO_DESEMPENHO . '%')
             ->groupBy('texto')
             ->selectRaw('texto, MAX(created_at) as em, COUNT(*) as pessoas')
             ->orderByDesc('em')

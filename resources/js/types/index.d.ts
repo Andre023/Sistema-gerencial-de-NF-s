@@ -1,6 +1,6 @@
 // Tipos globais do sistema
 
-export type Papel = 'recebimento' | 'pre_lote' | 'compras' | 'visitante' | 'solicitante' | 'admin';
+export type Papel = 'recebimento' | 'pre_lote' | 'compras' | 'visitante' | 'admin';
 
 export type TipoAvatar = 'emoji' | 'monograma';
 
@@ -76,30 +76,6 @@ export interface Permissoes {
     vincularFornecedores: boolean;
     /** Marcar as marcas de fornecedor — consignado, feira, uso e consumo (Configurações) — todos menos o visitante */
     marcarFornecedores: boolean;
-    // Áreas vindas do Hiper Compras
-    usarCadastro: boolean;
-    compradorDoCadastro: boolean;
-    darParecerNaFicha: boolean;
-    tratarFicha: boolean;
-    gerenciarCadastro: boolean;
-    usarPadaria: boolean;
-    gerenciarPadaria: boolean;
-    gerenciarCampanha: boolean;
-    verHistoricoHiper: boolean;
-    gerenciarSolicitacoes: boolean;
-    /** Perfil de acesso: a fila de notas (e Configurações, que são as listas dela). */
-    verFila: boolean;
-    /** Perfil de acesso: pedir a outro setor (conta sem perfil só vê isto). */
-    usarSolicitacoes: boolean;
-}
-
-/** Uma tela que o perfil de acesso libera (App\Support\Telas). */
-export interface TelaDoPerfil {
-    chave: string;
-    rotulo: string;
-    descricao: string;
-    /** Tela que mora dentro de outra (Devoluções, dentro da fila) */
-    dependeDe: string | null;
 }
 
 /**
@@ -398,6 +374,4 @@ export type PageProps<T extends Record<string, unknown> = Record<string, unknown
     notificacoes?: EstadoSino | null;
     /** Quem está com mensagem por ler, do mais recente para o mais antigo */
     conversasPendentes?: PendenteChat[];
-    /** Solicitações: o setor logado neste navegador (login à parte da conta), se houver */
-    setorSolicitacoes?: { id: number; nome: string; abertas: number } | null;
 };

@@ -20,9 +20,7 @@ use App\Http\Controllers\OcorrenciaController;
 use App\Http\Controllers\NotificacaoController;
 use App\Http\Controllers\PrioridadeController;
 use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\PerfilAcessoController;
 use App\Http\Controllers\UserController;
-use App\Http\Middleware\TelaLiberada;
 use App\Models\Fornecedor;
 use Illuminate\Support\Facades\Route;
 
@@ -33,31 +31,14 @@ use Illuminate\Support\Facades\Route;
 // splash padrão do Laravel, que anunciava a versão do framework e do PHP para
 // quem varre a internet atrás de versão vulnerável.
 
-//
-// A tela inicial é a primeira que o perfil de acesso da conta libera (a fila,
-// quase sempre); sem perfil, as Solicitações (User::rotaInicial).
-Route::get('/', fn() => redirect()->route(auth()->check() ? auth()->user()->rotaInicial() : 'login'));
-
-// ─── FICHA DE CADASTRO PÚBLICA (sem login) ────────────────────────────────────
-//
-// A única página aberta: o fornecedor recebe o link, preenche o produto e
-// envia. Não vê nada do sistema. O limite de envios por IP vale aqui (throttle)
-// e de novo no controller, pelo hash do IP (veio do Hiper Compras).
-Route::prefix('ficha-cadastro')->name('ficha-publica.')->group(function () {
-    Route::get('/',      [\App\Http\Controllers\Cadastro\FichaPublicaController::class, 'mostrar'])->name('mostrar');
-    Route::get('/ajuda', [\App\Http\Controllers\Cadastro\FichaPublicaController::class, 'guia'])->name('guia');
-    Route::post('/',     [\App\Http\Controllers\Cadastro\FichaPublicaController::class, 'receber'])
-        ->middleware('throttle:20,60')
-        ->name('receber');
-});
+Route::get('/', fn() => redirect()->route(auth()->check() ? 'notas.index' : 'login'));
 
 // ─── AUTENTICADO ──────────────────────────────────────────────────────────────
 
 Route::middleware(['auth', 'verified'])->group(function () {
 
-    // Dashboard (é para onde o login manda): a tela inicial da conta — a fila
-    // de notas, ou a primeira tela do perfil de acesso dela.
-    Route::get('/dashboard', fn() => redirect()->route(auth()->user()->rotaInicial()))->name('dashboard');
+    // Dashboard (redireciona para a fila de notas)
+    Route::get('/dashboard', fn() => redirect()->route('notas.index'))->name('dashboard');
 
     // Perfil
     Route::get('/profile',    [ProfileController::class, 'edit'])->name('profile.edit');
@@ -118,8 +99,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // ── Notas (a fila do dia) ──────────────────────────────────────────────────
-    // De quem tem a fila no perfil de acesso (e do admin).
-    Route::middleware(TelaLiberada::class . ':ver-fila')->prefix('notas')->name('notas.')->group(function () {
+    Route::prefix('notas')->name('notas.')->group(function () {
         Route::get('/',              [NotaController::class, 'index'])->name('index');
         // Os cards Padaria / Sushi / Restaurante sozinhos: a tela busca aqui
         // quando eles mudam, em vez de recarregar a tela de Notas inteira.
@@ -236,48 +216,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Cada envio troca a base inteira — é uma foto dos últimos 12 meses.
         Route::post('/planilha',   [CampanhaController::class, 'importarPlanilha'])->name('planilha.importar');
         Route::delete('/planilha', [CampanhaController::class, 'removerPlanilha'])->name('planilha.remover');
-
-        // Acordos, notas da campanha e relatórios — vieram do Hiper Compras.
-        // O controle dos acordos substitui a lista de atendidos (que foi
-        // copiada para cá pelo comando campanha:trazer-atendidos). Histórico
-        // das notas (editar/excluir) e painel: só admin.
-        $acordos = \App\Http\Controllers\Campanha\AcordoController::class;
-        $notas = \App\Http\Controllers\Campanha\NotaCampanhaController::class;
-
-        Route::get('/acordos',                [$acordos, 'index'])->name('acordos');
-        Route::get('/acordos/lista',          [$acordos, 'lista'])->name('acordos.lista');
-        Route::get('/acordos/opcoes',         [$acordos, 'opcoes'])->name('acordos.opcoes');
-        Route::get('/acordos/compradores',    [$acordos, 'compradoresJson'])->name('acordos.compradores');
-        Route::get('/acordos/alertas',        [$acordos, 'alertas'])->name('acordos.alertas');
-        Route::get('/acordos/fornecedores',   [$acordos, 'fornecedores'])->name('acordos.fornecedores');
-        Route::post('/acordos',               [$acordos, 'store'])->name('acordos.store');
-        Route::post('/acordos/pagamentos-lote', [$acordos, 'lote'])->name('acordos.lote');
-        Route::put('/acordos/{acordo}',       [$acordos, 'update'])->name('acordos.update');
-        Route::delete('/acordos/{acordo}',    [$acordos, 'destroy'])->name('acordos.destroy');
-        Route::patch('/acordos/{acordo}/parcelas/{parcela}', [$acordos, 'receberParcela'])->name('acordos.parcela');
-        Route::post('/acordos/{acordo}/pagamentos', [$acordos, 'pagamento'])->name('acordos.pagamento');
-        Route::patch('/acordos/{acordo}/pagamentos/{pagamento}/estornar', [$acordos, 'estornar'])->name('acordos.estornar');
-
-        Route::get('/notas/nova',             [$notas, 'nova'])->name('notas.nova');
-        Route::get('/notas/existe',           [$notas, 'existe'])->name('notas.existe');
-        Route::post('/notas',                 [$notas, 'store'])->name('notas.store');
-        Route::get('/notas',                  [$notas, 'historico'])->middleware('can:gerenciar-campanha')->name('notas.historico');
-        Route::get('/notas/lista',            [$notas, 'lista'])->name('notas.lista');
-        Route::get('/notas/{nota}',           [$notas, 'show'])->name('notas.show');
-        Route::get('/notas/{nota}/editar',    [$notas, 'editar'])->name('notas.editar');
-        Route::put('/notas/{nota}',           [$notas, 'update'])->name('notas.update');
-        Route::delete('/notas/{nota}',        [$notas, 'destroy'])->name('notas.destroy');
-        Route::get('/notas/{nota}/vincular',  [$notas, 'telaVincular'])->name('notas.vincular.tela');
-        Route::patch('/notas/{nota}/acordo',  [$notas, 'vincular'])->name('notas.vincular');
-
-        Route::inertia('/relatorios', 'Campanha/Relatorios')->name('relatorios');
-        Route::inertia('/painel', 'Campanha/Painel')->middleware('can:gerenciar-campanha')->name('painel');
-    });
-
-    // ── Histórico de ações do Hiper Compras (admin, só consulta) ───────────────
-    Route::middleware('can:ver-historico-hiper')->prefix('hiper/historico')->name('hiper.historico')->group(function () {
-        Route::get('/',      [\App\Http\Controllers\Hiper\HistoricoHiperController::class, 'index'])->name('');
-        Route::get('/lista', [\App\Http\Controllers\Hiper\HistoricoHiperController::class, 'lista'])->name('.lista');
     });
 
     // ── Cotação CEASA (compras + admin) ────────────────────────────────────────
@@ -342,17 +280,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/{user}',     [UserController::class, 'destroy'])->name('destroy');
     });
 
-    // ── Perfis de acesso: quais telas cada setor vê (só admin) ────────────────
-    Route::middleware('can:gerenciar-usuarios')->prefix('configuracoes/perfis')->name('perfis.')->group(function () {
-        Route::get('/',            [PerfilAcessoController::class, 'index'])->name('index');
-        Route::post('/',           [PerfilAcessoController::class, 'store'])->name('store');
-        Route::patch('/{perfil}',  [PerfilAcessoController::class, 'update'])->name('update');
-        Route::delete('/{perfil}', [PerfilAcessoController::class, 'destroy'])->name('destroy');
-    });
-
-    // As seções abertas de Configurações são as listas de fornecedores da fila:
-    // com perfil de acesso sem a fila, Configurações some junto.
-    Route::middleware(TelaLiberada::class . ':ver-fila')->prefix('configuracoes')->name('configuracoes.')->group(function () {
+    Route::prefix('configuracoes')->name('configuracoes.')->group(function () {
         // A porta da tela: entra pela primeira seção que a conta enxerga.
         Route::get('/', [ConfiguracaoController::class, 'index'])->name('index');
 
@@ -370,10 +298,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('can:gerenciar-configuracoes')->prefix('configuracoes')->name('configuracoes.')->group(function () {
-        // Painel de desempenho: o sistema está rápido? (ver App\Support\Desempenho)
-        Route::get('/desempenho',       [\App\Http\Controllers\DesempenhoController::class, 'index'])->name('desempenho');
-        Route::get('/desempenho/dados', [\App\Http\Controllers\DesempenhoController::class, 'dados'])->name('desempenho.dados');
-
         Route::get('/campanha',   [ConfiguracaoController::class, 'campanha'])->name('campanha');
         Route::patch('/campanha', [ConfiguracaoController::class, 'atualizarCampanha'])->name('campanha.atualizar');
 
@@ -398,87 +322,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/novidades',  [NovidadeController::class, 'index'])->name('novidades');
         Route::post('/novidades', [NovidadeController::class, 'publicar'])->name('novidades.publicar');
     });
-
-    // ── Cadastro de produtos (vindo do Hiper Compras) ──────────────────────────
-    //
-    // Quem tem a área Cadastro (Configurações › Usuários) vê as fichas que os
-    // fornecedores mandaram. Comprador dá o parecer; quem cadastra no ERP
-    // edita e muda a situação; o admin tem o painel e o editor do formulário.
-    Route::middleware('can:usar-cadastro')->prefix('cadastro')->name('cadastro.')->group(function () {
-        $c = \App\Http\Controllers\Cadastro\FichaCadastroController::class;
-
-        Route::get('/fichas',                [$c, 'index'])->name('fichas');
-        Route::get('/fichas/lista',          [$c, 'lista'])->name('fichas.lista');
-        Route::get('/fichas/pendentes',      [$c, 'pendentes'])->name('fichas.pendentes');
-        Route::get('/fichas/compradores',    [$c, 'compradores'])->name('fichas.compradores');
-        Route::get('/fotos/{foto}',          [$c, 'foto'])->name('fotos');
-        Route::patch('/fichas/{ficha}',          [$c, 'editar'])->name('fichas.editar');
-        Route::patch('/fichas/{ficha}/status',   [$c, 'status'])->name('fichas.status');
-        Route::patch('/fichas/{ficha}/parecer',  [$c, 'parecer'])->name('fichas.parecer');
-        Route::delete('/fichas/{ficha}',         [$c, 'excluir'])->name('fichas.excluir');
-        Route::post('/fichas/{ficha}/comentarios',                  [$c, 'comentar'])->name('fichas.comentar');
-        Route::delete('/fichas/{ficha}/comentarios/{comentario}',   [$c, 'excluirComentario'])->name('fichas.comentarios.excluir');
-
-        Route::middleware('can:gerenciar-cadastro')->group(function () {
-            Route::get('/painel',       [\App\Http\Controllers\Cadastro\FichaPainelController::class, 'index'])->name('painel');
-            Route::get('/painel/dados', [\App\Http\Controllers\Cadastro\FichaPainelController::class, 'dados'])->name('painel.dados');
-            Route::get('/formulario',   [\App\Http\Controllers\Cadastro\FichaFormularioController::class, 'edit'])->name('formulario');
-            Route::put('/formulario',   [\App\Http\Controllers\Cadastro\FichaFormularioController::class, 'update'])->name('formulario.salvar');
-        });
-    });
-
-    // ── Padaria (vinda do Hiper Compras) ───────────────────────────────────────
-    //
-    // Quem tem a área Padaria (Configurações › Usuários) lança as notas (à mão
-    // ou pela DANFE em PDF, lida no navegador), consulta relatórios, uso e
-    // consumo, comparador, curva ABC, lojas e transferências. O histórico com
-    // editar/excluir é do admin, como era no Hiper Compras.
-    Route::middleware('can:usar-padaria')->prefix('padaria')->name('padaria.')->group(function () {
-        $p = \App\Http\Controllers\Padaria\PadariaController::class;
-        $c = \App\Http\Controllers\Padaria\CompraPadariaController::class;
-        $l = \App\Http\Controllers\Padaria\LojaController::class;
-        $t = \App\Http\Controllers\Padaria\TransferenciaPadariaController::class;
-
-        Route::get('/',                  [$p, 'inicio'])->name('inicio');
-        Route::get('/resumo',            [$c, 'resumo'])->name('resumo');
-        Route::get('/relatorios',        [$p, 'relatorios'])->name('relatorios');
-        Route::get('/fornecedores',      [$p, 'relatorios'])->name('fornecedores');
-        Route::get('/relatorio',         [$c, 'relatorio'])->name('relatorio');
-        Route::post('/exportar/excel',   [$p, 'excel'])->name('exportar.excel');
-        Route::get('/uso-e-consumo',     [$p, 'usoConsumo'])->name('uso-consumo');
-        Route::get('/uso-e-consumo/dados', [$p, 'usoConsumoDados'])->name('uso-consumo.dados');
-        Route::get('/comparador',        [$p, 'comparador'])->name('comparador');
-        Route::get('/comparador/dados',  [$p, 'comparadorDados'])->name('comparador.dados');
-        Route::get('/curva-abc',         [$p, 'curvaAbc'])->name('curva-abc');
-        Route::get('/curva-abc/dados',   [$p, 'curvaAbcDados'])->name('curva-abc.dados');
-
-        Route::get('/compras/nova',      [$c, 'nova'])->name('compras.nova');
-        Route::get('/compras/sugestoes', [$c, 'sugestoes'])->name('compras.sugestoes');
-        Route::get('/compras/gtin',      [$c, 'gtin'])->name('compras.gtin');
-        Route::get('/compras/existe',    [$c, 'existeNfe'])->name('compras.existe');
-        Route::post('/compras',          [$c, 'store'])->name('compras.store');
-        Route::get('/compras',           [$c, 'historico'])->middleware('can:gerenciar-padaria')->name('compras.historico');
-        Route::get('/compras/lista',     [$c, 'lista'])->name('compras.lista');
-        Route::get('/compras/{compra}',  [$c, 'show'])->name('compras.show');
-        Route::get('/compras/{compra}/editar', [$c, 'editar'])->name('compras.editar');
-        Route::put('/compras/{compra}',  [$c, 'update'])->name('compras.update');
-        Route::delete('/compras/{compra}', [$c, 'destroy'])->name('compras.destroy');
-
-        Route::get('/lojas',               [$l, 'index'])->name('lojas');
-        Route::post('/lojas',              [$l, 'store'])->name('lojas.store');
-        Route::put('/lojas/{loja}',        [$l, 'update'])->name('lojas.update');
-        Route::patch('/lojas/{loja}/ativa', [$l, 'alternar'])->name('lojas.alternar');
-        Route::delete('/lojas/{loja}',     [$l, 'destroy'])->name('lojas.destroy');
-
-        Route::get('/transferencias',          [$t, 'index'])->name('transferencias');
-        Route::get('/transferencias/lista',    [$t, 'lista'])->name('transferencias.lista');
-        Route::post('/transferencias',         [$t, 'store'])->name('transferencias.store');
-        Route::put('/transferencias/{transferencia}',    [$t, 'update'])->name('transferencias.update');
-        Route::delete('/transferencias/{transferencia}', [$t, 'destroy'])->name('transferencias.destroy');
-    });
 });
-
-// Solicitações: o balcão de pedidos entre setores (com partes sem login)
-require __DIR__ . '/solicitacoes.php';
 
 require __DIR__ . '/auth.php';

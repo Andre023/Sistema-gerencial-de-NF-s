@@ -23,8 +23,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // O terminate() do medidor precisa da mesma instância do handle()
-        $this->app->singleton(\App\Http\Middleware\MedirDesempenho::class);
+        //
     }
 
     /**
@@ -102,26 +101,5 @@ class AppServiceProvider extends ServiceProvider
         // Marcas de fornecedor (consignado, feira, uso e consumo): a lista é de
         // todos, marcar é de quem opera a fila.
         Gate::define('marcar-fornecedores', fn(User $u) => $u->podeMarcarFornecedores());
-
-        // Áreas vindas do Hiper Compras. As regras moram no User (acesso por
-        // área em `usuario_acessos`); ver App\Support\Cadastro.
-        Gate::define('usar-cadastro',       fn(User $u) => $u->podeUsarCadastro());
-        Gate::define('parecer-ficha',       fn(User $u) => $u->podeDarParecerNaFicha());
-        Gate::define('tratar-ficha',        fn(User $u) => $u->podeTratarFicha());
-        Gate::define('gerenciar-cadastro',  fn(User $u) => $u->podeGerenciarCadastro());
-        Gate::define('usar-padaria',        fn(User $u) => $u->podeUsarPadaria());
-        // Histórico com editar/excluir notas e os gráficos: só admin (como no Hiper Compras)
-        Gate::define('gerenciar-padaria',   fn(User $u) => $u->isAdmin());
-        // Campanha: histórico das notas (editar/excluir) e painel dos acordos são do admin (como no Hiper Compras)
-        Gate::define('gerenciar-campanha',  fn(User $u) => $u->isAdmin());
-        // O histórico de ações que veio do Hiper Compras: consulta do admin
-        Gate::define('ver-historico-hiper', fn(User $u) => $u->isAdmin());
-        // Solicitações: criar setores e trocar as senhas deles.
-        Gate::define('gerenciar-solicitacoes', fn(User $u) => $u->isAdmin());
-
-        // Perfis de acesso (quais telas cada setor vê). Conta sem perfil só vê
-        // as Solicitações (ver User::pelaTela).
-        Gate::define('ver-fila',            fn(User $u) => $u->podeVerFila());
-        Gate::define('usar-solicitacoes',   fn(User $u) => $u->podeUsarSolicitacoes());
     }
 }

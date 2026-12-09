@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import Secoes from '@/Components/configuracoes/Secoes';
 import { Head, router, usePage } from '@inertiajs/react';
-import { Papel, TelaDoPerfil } from '@/types';
+import { Papel } from '@/types';
 import { useTheme } from '@/Contexts/ThemeContext';
 import { DARK, LIGHT, Palette } from '@/lib/tema';
 import Icone from '@/Components/painel/Icone';
@@ -17,27 +17,11 @@ interface Usuario {
     /** Faz recebimento e pré-lote: o que lança avisa o pré-lote (loja 12) */
     acumula_recebimento: boolean;
     created_at: string;
-    /** Função no Cadastro de produtos (quando o perfil abre o Cadastro) */
-    perfil_cadastro: PerfilCadastro | null;
-    /** Perfil de acesso (quais telas vê); null = só vê as Solicitações */
-    perfil_acesso_id: number | null;
 }
-
-/** Um perfil de acesso, como a tela de Usuários precisa (Configurações › Perfis de acesso). */
-interface PerfilAcesso { id: number; nome: string; telas: string[] }
-
-type PerfilCadastro = 'comprador' | 'auxiliar';
-
-const PERFIL_CADASTRO_LABEL: Record<PerfilCadastro, string> = {
-    comprador: 'Comprador — dá o parecer',
-    auxiliar: 'Auxiliar — cadastra no ERP',
-};
 
 interface Props {
     usuarios: Usuario[];
     papeis: Papel[];
-    perfis: PerfilAcesso[];
-    telas: TelaDoPerfil[];
 }
 
 const PAPEL_LABEL: Record<Papel, string> = {
@@ -45,18 +29,7 @@ const PAPEL_LABEL: Record<Papel, string> = {
     pre_lote: 'Pré-lote',
     compras: 'Compras',
     visitante: 'Visitante',
-    solicitante: 'Solicitante',
     admin: 'Admin',
-};
-
-/** O que cada papel faz, embaixo do campo Papel. */
-const PAPEL_AJUDA: Record<Papel, string> = {
-    recebimento: 'Lança a nota quando o caminhão chega.',
-    pre_lote: 'Analisa a nota, abre e fecha os cards e libera.',
-    compras: 'Corrige no ERP e marca o card como corrigido.',
-    visitante: 'Só olha: não age em nada.',
-    solicitante: 'Só faz pedidos aos setores: vê apenas a tela de Solicitações.',
-    admin: 'Vê todas as telas e cuida de usuários e configurações.',
 };
 
 function papelCor(papel: Papel, p: Palette): string {
@@ -64,7 +37,6 @@ function papelCor(papel: Papel, p: Palette): string {
     if (papel === 'pre_lote') return p.PURPLE;
     if (papel === 'compras') return p.AMBER;
     if (papel === 'visitante') return p.MUTED;
-    if (papel === 'solicitante') return p.TEAL;
     return p.ACCENT;
 }
 
@@ -73,35 +45,17 @@ function papelCor(papel: Papel, p: Palette): string {
 interface DadosForm {
     name: string; email: string; password: string; password_confirmation: string; role: Papel;
     acumula_recebimento: boolean;
-    perfil_cadastro: PerfilCadastro;
-    perfil_acesso_id: number | null;
 }
 
-/** Admin vê tudo e o Solicitante só vê as Solicitações: os dois não usam perfil. */
-const usaPerfil = (papel: Papel) => papel !== 'admin' && papel !== 'solicitante';
-
-/** O perfil escolhido (ou null: a conta só vê as Solicitações). */
-const perfilDe = (dados: { role: Papel; perfil_acesso_id: number | null }, perfis: PerfilAcesso[]) =>
-    usaPerfil(dados.role) ? perfis.find(pf => pf.id === dados.perfil_acesso_id) ?? null : null;
-
-/** O perfil abre o Cadastro? (O visitante é só leitura e não entra nele.) */
-const abreCadastro = (dados: DadosForm, perfis: PerfilAcesso[]) =>
-    dados.role !== 'visitante' && !!perfilDe(dados, perfis)?.telas.includes('cadastro');
-
-function FormUsuario({ papeis, perfis, telas, inicial, onSubmit, onCancelar, carregando, erros, labelSubmit, edicao, p }: {
-    papeis: Papel[]; perfis: PerfilAcesso[]; telas: TelaDoPerfil[]; inicial?: Usuario; onSubmit: (d: DadosForm) => void; onCancelar: () => void;
+function FormUsuario({ papeis, inicial, onSubmit, onCancelar, carregando, erros, labelSubmit, edicao, p }: {
+    papeis: Papel[]; inicial?: Usuario; onSubmit: (d: DadosForm) => void; onCancelar: () => void;
     carregando: boolean; erros: Record<string, string>; labelSubmit: string; edicao: boolean; p: Palette;
 }) {
     const [form, setForm] = useState<DadosForm>({
         name: inicial?.name ?? '', email: inicial?.email ?? '',
         password: '', password_confirmation: '', role: inicial?.role ?? 'recebimento',
         acumula_recebimento: inicial?.acumula_recebimento ?? false,
-        perfil_cadastro: inicial?.perfil_cadastro ?? 'auxiliar',
-        perfil_acesso_id: inicial?.perfil_acesso_id ?? null,
     });
-
-    const perfil = perfilDe(form, perfis);
-    const rotuloTela = (chave: string) => telas.find(t => t.chave === chave)?.rotulo ?? chave;
 
     const set = <K extends keyof DadosForm>(k: K, v: DadosForm[K]) => setForm(prev => ({ ...prev, [k]: v }));
 
@@ -153,7 +107,6 @@ function FormUsuario({ papeis, perfis, telas, inicial, onSubmit, onCancelar, car
                     {papeis.map(r => <option key={r} value={r}>{PAPEL_LABEL[r]}</option>)}
                 </select>, erros.role
             )}
-            <p className="text-xs -mt-2" style={{ color: p.MUTED }}>{PAPEL_AJUDA[form.role]}</p>
 
             {/* Só aparece para o pré-lote: em qualquer outro papel a marca não
                 faz nada (o aviso já sai por padrão), e uma caixa que não muda
@@ -176,37 +129,6 @@ function FormUsuario({ papeis, perfis, telas, inicial, onSubmit, onCancelar, car
                     </span>
                 </label>
             )}
-            {/* Perfil de acesso: quais telas a pessoa vê (Configurações › Perfis de
-                acesso). O papel acima continua mandando no que ela faz na fila.
-                Sem perfil, a conta só vê as Solicitações. Admin e Solicitante não
-                usam perfil. */}
-            {usaPerfil(form.role) && campo('Perfil de acesso', false,
-                <>
-                    <select value={form.perfil_acesso_id ?? ''}
-                        onChange={e => set('perfil_acesso_id', e.target.value === '' ? null : Number(e.target.value))}
-                        className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
-                        style={inputStyle(!!erros.perfil_acesso_id)}>
-                        <option value="">Sem perfil: só vê as Solicitações</option>
-                        {perfis.map(pf => <option key={pf.id} value={pf.id}>{pf.nome}</option>)}
-                    </select>
-                    <p className="text-xs mt-1" style={{ color: p.MUTED }}>
-                        {perfil
-                            ? `Vê: ${perfil.telas.map(rotuloTela).join(', ')}.`
-                            : perfis.length === 0
-                                ? 'Nenhum perfil criado ainda. Crie em Configurações › Perfis de acesso.'
-                                : 'O papel diz o que a pessoa faz na fila; o perfil, quais telas ela vê.'}
-                    </p>
-                </>, erros.perfil_acesso_id
-            )}
-            {abreCadastro(form, perfis) && campo('Função no Cadastro', true,
-                <select value={form.perfil_cadastro} onChange={e => set('perfil_cadastro', e.target.value as PerfilCadastro)}
-                    className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
-                    style={inputStyle(!!erros.perfil_cadastro)}>
-                    {(Object.keys(PERFIL_CADASTRO_LABEL) as PerfilCadastro[]).map(k => (
-                        <option key={k} value={k}>{PERFIL_CADASTRO_LABEL[k]}</option>
-                    ))}
-                </select>, erros.perfil_cadastro
-            )}
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 pt-3 mt-1" style={{ borderTop: `1px solid ${p.BORDER}` }}>
                 <button type="button" onClick={onCancelar} className="px-4 py-2.5 text-sm rounded-lg" style={{ color: p.MUTED }}>
                     Cancelar
@@ -223,7 +145,7 @@ function FormUsuario({ papeis, perfis, telas, inicial, onSubmit, onCancelar, car
 
 // ─── Página ─────────────────────────────────────────────────────────────────────
 
-export default function Index({ usuarios, papeis, perfis, telas }: Props) {
+export default function Index({ usuarios, papeis }: Props) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const meuId = usePage().props.auth.user.id;
@@ -250,18 +172,11 @@ export default function Index({ usuarios, papeis, perfis, telas }: Props) {
         papel: u => PAPEL_LABEL[u.role],
     });
 
-    /** O perfil de acesso e a função no Cadastro (se o perfil abre o Cadastro), como o servidor espera. */
-    const areas = (dados: DadosForm) => ({
-        perfil_cadastro: abreCadastro(dados, perfis) ? dados.perfil_cadastro : null,
-        perfil_acesso_id: perfilDe(dados, perfis)?.id ?? null,
-    });
-
     const criar = (dados: DadosForm) => {
         setSubmetendo(true);
         const payload = {
             ...dados,
             acumula_recebimento: dados.role === 'pre_lote' && dados.acumula_recebimento,
-            ...areas(dados),
         };
         router.post(route('usuarios.store'), payload as any, {
             onSuccess: () => { setModalNovo(false); setErros({}); },
@@ -278,7 +193,6 @@ export default function Index({ usuarios, papeis, perfis, telas }: Props) {
             // Só vale para o pré-lote; em outro papel a marca fica falsa, senão
             // ela sobreviveria escondida a uma troca de papel e voltaria sozinha.
             acumula_recebimento: dados.role === 'pre_lote' && dados.acumula_recebimento,
-            ...areas(dados),
         };
         if (dados.password) { payload.password = dados.password; payload.password_confirmation = dados.password_confirmation; }
         router.patch(route('usuarios.update', modalEditar.id), payload as any, {
@@ -307,13 +221,13 @@ export default function Index({ usuarios, papeis, perfis, telas }: Props) {
             <Head title="Configurações — Usuários" />
 
             <Modal aberto={modalNovo} onFechar={() => { setModalNovo(false); setErros({}); }} titulo="Novo usuário" p={p}>
-                <FormUsuario papeis={papeis} perfis={perfis} telas={telas} onSubmit={criar} onCancelar={() => { setModalNovo(false); setErros({}); }}
+                <FormUsuario papeis={papeis} onSubmit={criar} onCancelar={() => { setModalNovo(false); setErros({}); }}
                     carregando={submetendo} erros={erros} labelSubmit="Criar usuário" edicao={false} p={p} />
             </Modal>
 
             <Modal aberto={!!modalEditar} onFechar={() => { setModalEditar(null); setErros({}); }} titulo="Editar usuário" p={p}>
                 {modalEditar && (
-                    <FormUsuario papeis={papeis} perfis={perfis} telas={telas} inicial={modalEditar} onSubmit={salvarEdicao}
+                    <FormUsuario papeis={papeis} inicial={modalEditar} onSubmit={salvarEdicao}
                         onCancelar={() => { setModalEditar(null); setErros({}); }}
                         carregando={submetendo} erros={erros} labelSubmit="Salvar alterações" edicao p={p} />
                 )}
@@ -383,20 +297,6 @@ export default function Index({ usuarios, papeis, perfis, telas }: Props) {
                                                 style={{ background: papelCor(u.role, p) + '1a', color: papelCor(u.role, p), border: `1px solid ${papelCor(u.role, p)}40` }}>
                                                 {PAPEL_LABEL[u.role]}
                                             </span>
-                                            {/* Perfil de acesso, ao lado do papel */}
-                                            {perfilDe(u, perfis) && (
-                                                <span className="ml-1.5 inline-flex items-center rounded px-2 py-0.5 text-xs font-medium"
-                                                    title="Perfil de acesso: as telas que a pessoa vê"
-                                                    style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
-                                                    {perfilDe(u, perfis)!.nome}
-                                                </span>
-                                            )}
-                                            {/* Sem perfil: a conta só vê as Solicitações */}
-                                            {usaPerfil(u.role) && !perfilDe(u, perfis) && (
-                                                <span className="ml-1.5 text-xs" style={{ color: p.MUTED }}>
-                                                    sem perfil: só Solicitações
-                                                </span>
-                                            )}
                                         </td>
                                         <td className="px-3 sm:px-4 py-3 text-right">
                                             <div className="flex items-center justify-end gap-0.5 acoes-hover">

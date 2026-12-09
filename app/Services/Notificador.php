@@ -415,13 +415,6 @@ class Notificador
         Collection $tipos,
         User $autor,
     ): void {
-        // Sem a fila de notas no perfil de acesso (ou sem perfil): o aviso
-        // levaria a uma nota que a pessoa não abre.
-        if ($destinatarios instanceof \Illuminate\Database\Eloquent\Collection) {
-            $destinatarios->loadMissing('perfisDeAcesso');
-        }
-        $destinatarios = $destinatarios->filter(fn (User $u) => $u->podeVerFila())->values();
-
         $dados = [
             'tipos' => $tipos->unique()->sort()->values()->all(),
             'autor' => $autor->name,

@@ -40,22 +40,8 @@ REENTRADA="${NFS_DEPLOY_REENTRADA:-0}"
 # Vem DEPOIS do backup de propósito: backup que falha derruba o script, e não
 # se pode deixar o site parado por causa disso.
 
-# A conferência dos dados (passo 4) liga isto quando acha diferença em tabela
-# que já existia: aí o site NÃO volta sozinho, para ninguém gravar nada em cima
-# antes de uma pessoa olhar.
-MANTER_MANUTENCAO=0
-
 restaurar_site() {
     local saida=$?
-
-    if [[ "${MANTER_MANUTENCAO}" == "1" ]]; then
-        echo
-        echo "✗ O site FICOU EM MANUTENÇÃO de propósito: a conferência acusou mudança" >&2
-        echo "  em dados que já existiam (veja a lista acima). Backup desta rodada:" >&2
-        echo "  ${ARQUIVO:-o mais recente em /var/backups/nfs}" >&2
-        echo "  Depois de entender o motivo: 'php artisan up' religa o site." >&2
-        return
-    fi
 
     # `artisan up` precisa que a aplicação suba. Se o pull trouxe código que nem
     # inicializa, ele falha junto e o site ficaria preso na manutenção — daí o
@@ -181,25 +167,10 @@ fi
 
 # ─── 4. Banco ─────────────────────────────────────────────────────────────────
 
-# Antes e depois das migrations, uma fotografia de todas as tabelas (estrutura
-# e conteúdo, linha a linha). Com o site em manutenção ninguém mexe nos dados
-# nesse meio-tempo: se a fotografia de depois não bater com a de antes em
-# alguma tabela que já existia, foi a migration — e o deploy para aqui, com o
-# site em manutenção e o backup de pé. Tabelas novas podem (são as do PR).
-FOTOGRAFIA="storage/app/conferencia/antes-do-deploy-$(date '+%Y%m%d-%H%M%S').json"
-echo "→ Fotografia das tabelas antes das migrations..."
-php artisan dados:conferir --salvar="${FOTOGRAFIA}"
-
 # --force quer dizer "não me pergunte se é produção" — e não "force bruta".
 # Aplica só o que ainda não rodou; nunca desfaz nem apaga.
 echo "→ Migrations..."
 php artisan migrate --force
-
-echo "→ Conferindo que nada do que já existia mudou..."
-if ! php artisan dados:conferir --comparar="${FOTOGRAFIA}"; then
-    MANTER_MANUTENCAO=1
-    exit 1
-fi
 
 # ─── 5. Caches e processos ────────────────────────────────────────────────────
 

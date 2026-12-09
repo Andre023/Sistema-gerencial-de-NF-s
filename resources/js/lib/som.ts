@@ -62,13 +62,3 @@ export function biparAviso(): void {
 export function biparMensagem(): void {
     tocar(MENSAGEM, 0.09);
 }
-
-/**
- * Pedido novo no balcão de solicitações: TRÊS notas subindo, para quem ouve
- * saber de longe que não é nota nem chat, e sim um pedido de outro setor.
- */
-const SOLICITACAO = [523, 659, 784];
-
-export function biparSolicitacao(): void {
-    tocar(SOLICITACAO, 0.12);
-}

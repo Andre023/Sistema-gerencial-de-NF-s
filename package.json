@@ -30,9 +30,6 @@
         "vite": "^7.0.7"
     },
     "dependencies": {
-        "date-fns": "^4.1.0",
-        "jspdf": "^4.2.1",
-        "jspdf-autotable": "^5.0.9",
-        "pdfjs-dist": "^6.5.438"
+        "date-fns": "^4.1.0"
     }
 }

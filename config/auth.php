@@ -42,13 +42,6 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
-
-        // O perfil de um setor no balcão de solicitações: outro login, que não
-        // é conta de `users` e só abre o painel do setor (ver SolicitacaoSetor).
-        'setor' => [
-            'driver' => 'session',
-            'provider' => 'setores',
-        ],
     ],
 
     /*
@@ -72,11 +65,6 @@ return [
         'users' => [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', User::class),
-        ],
-
-        'setores' => [
-            'driver' => 'eloquent',
-            'model' => App\Models\SolicitacaoSetor::class,
         ],
 
         // 'users' => [
