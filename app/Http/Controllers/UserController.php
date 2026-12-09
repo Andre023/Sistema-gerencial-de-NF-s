@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PerfilAcesso;
 use App\Models\User;
 use App\Models\UsuarioAcesso;
+use App\Support\Telas;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -14,34 +16,54 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
-    /** Áreas vindas do Hiper Compras: Padaria e Cadastro de produtos (e a função nele). */
+    /** Perfil de acesso (quais telas vê) e a função no Cadastro. */
     private const REGRAS_ACESSO = [
-        'acesso_padaria'  => ['sometimes', 'boolean'],
-        'acesso_cadastro' => ['sometimes', 'boolean'],
-        'perfil_cadastro' => ['sometimes', 'nullable', 'in:comprador,auxiliar'],
+        // Vazio: a conta só vê as Solicitações.
+        'perfil_acesso_id' => ['sometimes', 'nullable', 'integer', 'exists:perfis_acesso,id'],
+        'perfil_cadastro'  => ['sometimes', 'nullable', 'in:comprador,auxiliar'],
     ];
 
     /**
-     * Grava as áreas em `usuario_acessos` (tabela nova; `users` não muda).
-     * Só mexe quando o formulário mandou as chaves; sem Cadastro, a função
-     * nele some junto — senão voltaria sozinha ao religar a área.
+     * Grava o perfil de acesso em `usuario_perfil_acesso` (tabela nova).
+     * Admin (vê tudo) e Solicitante (só Solicitações) não usam perfil: virar
+     * um deles apaga o que houver.
      */
-    private function salvarAcesso(User $user, array $dados): void
+    private function salvarPerfil(User $user, array $dados): void
     {
-        if (! array_key_exists('acesso_padaria', $dados) && ! array_key_exists('acesso_cadastro', $dados)) {
+        if (! array_key_exists('perfil_acesso_id', $dados) && $user->usaPerfilDeAcesso()) {
+            return;
+        }
+
+        $id = $user->usaPerfilDeAcesso() ? ($dados['perfil_acesso_id'] ?? null) : null;
+
+        $user->perfisDeAcesso()->sync($id ? [$id] : []);
+        $user->unsetRelation('perfisDeAcesso');
+    }
+
+    /**
+     * Guarda a função no Cadastro (comprador ou auxiliar) em `usuario_acessos`.
+     * Quem abre o Cadastro é o perfil de acesso; a função é de cada pessoa. Sem
+     * o Cadastro, a função some junto (senão voltaria sozinha ao religar).
+     *
+     * As colunas padaria/cadastro dessa tabela são de antes dos perfis e não
+     * abrem mais nada: ficam como estão.
+     */
+    private function salvarFuncaoNoCadastro(User $user, array $dados): void
+    {
+        if (! array_intersect(['perfil_cadastro', 'perfil_acesso_id', 'role'], array_keys($dados))) {
             return;
         }
 
         $atual = $user->acesso;
-        $cadastro = (bool) ($dados['acesso_cadastro'] ?? $atual?->cadastro ?? false);
+        $funcao = ! $user->isAdmin() && $user->podeUsarCadastro()
+            ? ($dados['perfil_cadastro'] ?? $atual?->perfil_cadastro ?? UsuarioAcesso::PERFIL_AUXILIAR)
+            : null;
 
-        UsuarioAcesso::updateOrCreate(['user_id' => $user->id], [
-            'padaria'         => (bool) ($dados['acesso_padaria'] ?? $atual?->padaria ?? false),
-            'cadastro'        => $cadastro,
-            'perfil_cadastro' => $cadastro
-                ? ($dados['perfil_cadastro'] ?? $atual?->perfil_cadastro ?? UsuarioAcesso::PERFIL_AUXILIAR)
-                : null,
-        ]);
+        if (! $atual && $funcao === null) {
+            return;
+        }
+
+        UsuarioAcesso::updateOrCreate(['user_id' => $user->id], ['perfil_cadastro' => $funcao]);
     }
 
     // ─── INDEX ────────────────────────────────────────────────────────────────
@@ -50,7 +72,7 @@ class UserController extends Controller
     {
         // O Hipermon (perfil de novidades) não é conta de gente: fica fora
         $usuarios = User::select('id', 'name', 'email', 'role', 'acumula_recebimento', 'created_at')
-            ->with('acesso')
+            ->with(['acesso', 'perfisDeAcesso'])
             ->where('role', '!=', User::ROLE_SISTEMA)
             ->orderBy('name')
             ->get()
@@ -61,15 +83,18 @@ class UserController extends Controller
                 'role'       => $u->role,
                 'acumula_recebimento' => (bool) $u->acumula_recebimento,
                 'created_at' => $u->created_at,
-                // Áreas vindas do Hiper Compras (tabela usuario_acessos)
-                'acesso_padaria'  => (bool) $u->acesso?->padaria,
-                'acesso_cadastro' => (bool) $u->acesso?->cadastro,
+                // Função no Cadastro (tabela usuario_acessos) e perfil de acesso
                 'perfil_cadastro' => $u->acesso?->perfil_cadastro,
+                'perfil_acesso_id' => $u->perfilDeAcesso()?->id,
             ]);
 
         return Inertia::render('Usuarios/Index', [
             'usuarios' => $usuarios,
             'papeis'   => User::ROLES,
+            // Os perfis para escolher, com as telas (a tela mostra o que cada um abre)
+            'perfis'   => PerfilAcesso::orderBy('nome')->get(['id', 'nome', 'telas'])
+                ->map(fn (PerfilAcesso $p) => ['id' => $p->id, 'nome' => $p->nome, 'telas' => Telas::normalizar($p->telas ?? [])]),
+            'telas'    => Telas::paraTela(),
         ]);
     }
 
@@ -95,7 +120,9 @@ class UserController extends Controller
             'email_verified_at' => now(), // criado por um admin — já confiável
         ]);
 
-        $this->salvarAcesso($user, $dados);
+        // O perfil antes da função: é ele que diz se o Cadastro abre
+        $this->salvarPerfil($user, $dados);
+        $this->salvarFuncaoNoCadastro($user, $dados);
 
         return back()->with('sucesso', 'Usuário criado com sucesso.');
     }
@@ -141,7 +168,8 @@ class UserController extends Controller
         }
 
         $user->save();
-        $this->salvarAcesso($user, $dados);
+        $this->salvarPerfil($user, $dados);
+        $this->salvarFuncaoNoCadastro($user, $dados);
 
         return back()->with('sucesso', 'Usuário atualizado.');
     }

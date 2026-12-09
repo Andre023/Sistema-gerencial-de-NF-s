@@ -14,6 +14,7 @@ use App\Models\Loja;
 use App\Models\TransferenciaPadaria;
 use App\Models\User;
 use App\Models\UsuarioAcesso;
+use App\Support\Telas;
 use App\Support\Cadastro\FotosDaFicha;
 use App\Support\Padaria\FornecedorDaPadaria;
 use App\Support\Padaria\ProdutoPadaria;
@@ -45,7 +46,7 @@ class ImportarHiperCompras extends Command
     protected $signature = 'hiper:importar
         {pasta : A pasta gerada pelo scripts/hiper-compras/exportar.cjs}
         {--simular : Confere tudo e mostra o relatório, sem gravar nada}
-        {--com-acessos : Libera Padaria e Cadastro para as contas daqui com o mesmo e-mail que tinham essas áreas no Hiper Compras}
+        {--com-acessos : Guarda a função no Cadastro de quem tinha as áreas no Hiper Compras e lista quem precisa de perfil de acesso com Padaria, Cadastro ou Campanha}
         {--criar-fornecedores : Cria no cadastro de fornecedores os que as notas trazem e não existem aqui}';
 
     protected $description = 'Importa lojas, notas da Padaria, transferências e fichas do Cadastro exportadas do Hiper Compras';
@@ -619,30 +620,50 @@ class ImportarHiperCompras extends Command
         $this->contar('Formulário da ficha: importado');
     }
 
-    /** Padaria e Cadastro para quem tinha a área no Hiper (só liga; nunca tira nada). */
+    /**
+     * Quem usava Padaria, Cadastro ou Aniversário no Hiper.
+     *
+     * Desde os perfis de acesso, quem abre as telas é o perfil da conta
+     * (Configurações › Usuários), e não mais as áreas marcadas por pessoa. Aqui
+     * fica anotado o que a pessoa tinha no Hiper (com a função no Cadastro:
+     * comprador ou auxiliar) e o relatório lista quem ainda precisa de um perfil
+     * com essas telas. Nunca tira nada de ninguém.
+     */
     private function acessos(): void
     {
+        $telas = ['padaria' => [Telas::PADARIA, 'Padaria'], 'cadastro' => [Telas::CADASTRO, 'Cadastro'], 'aniversario' => [Telas::CAMPANHA, 'Campanha']];
+
         foreach ($this->linhas('usuarios.ndjson') as $u) {
             $userId = $this->usuarios[$u['_id']] ?? null;
             $areas = (array) ($u['areas'] ?? []);
-            // A Campanha daqui é do papel "compras" (e do admin), não de uma área marcável: só avisa.
-            if ($userId && in_array('aniversario', $areas, true) && ! User::whereKey($userId)->whereIn('role', [User::ROLE_COMPRAS, User::ROLE_ADMIN])->exists()) {
-                $this->contar('Contas com Aniversário no Hiper que aqui não são de compras (a Campanha não aparece para elas)');
-                $this->avisos[] = "{$u['nome']} usava a Campanha no Hiper; aqui a Campanha é de quem tem o papel Compras (mude em Usuários, se for o caso).";
-            }
-            if (! $userId || ! array_intersect($areas, ['padaria', 'cadastro'])) {
+            if (! $userId || ! array_intersect($areas, array_keys($telas))) {
                 continue;
             }
 
-            $acesso = UsuarioAcesso::firstOrNew(['user_id' => $userId]);
-            $acesso->padaria = $acesso->padaria || in_array('padaria', $areas, true);
-            if (in_array('cadastro', $areas, true)) {
-                $acesso->cadastro = true;
-                $acesso->perfil_cadastro ??= in_array($u['perfil'] ?? '', ['comprador', 'auxiliar'], true) ? $u['perfil'] : 'auxiliar';
+            if (array_intersect($areas, ['padaria', 'cadastro'])) {
+                $acesso = UsuarioAcesso::firstOrNew(['user_id' => $userId]);
+                $acesso->padaria = $acesso->padaria || in_array('padaria', $areas, true);
+                if (in_array('cadastro', $areas, true)) {
+                    $acesso->cadastro = true;
+                    $acesso->perfil_cadastro ??= in_array($u['perfil'] ?? '', ['comprador', 'auxiliar'], true) ? $u['perfil'] : 'auxiliar';
+                }
+                if ($acesso->isDirty()) {
+                    $acesso->save();
+                    $this->contar('Contas com as áreas do Hiper anotadas (mesmo e-mail)');
+                }
             }
-            if ($acesso->isDirty()) {
-                $acesso->save();
-                $this->contar('Contas com área liberada (mesmo e-mail do Hiper)');
+
+            // O que o perfil de acesso da conta ainda não abre
+            $conta = User::find($userId);
+            $perfil = $conta?->isAdmin() ? null : $conta?->perfilDeAcesso();
+            $faltam = $conta?->isAdmin() ? [] : array_values(array_map(
+                fn ($a) => $telas[$a][1],
+                array_filter(array_intersect($areas, array_keys($telas)), fn ($a) => ! $perfil?->libera($telas[$a][0])),
+            ));
+
+            if ($faltam) {
+                $this->contar('Contas que precisam de perfil com as telas que usavam no Hiper');
+                $this->avisos[] = "{$u['nome']} usava " . implode(', ', $faltam) . ' no Hiper: em Configurações › Usuários, dê a essa conta um perfil de acesso com essas telas.';
             }
         }
     }

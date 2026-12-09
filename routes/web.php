@@ -20,7 +20,9 @@ use App\Http\Controllers\OcorrenciaController;
 use App\Http\Controllers\NotificacaoController;
 use App\Http\Controllers\PrioridadeController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PerfilAcessoController;
 use App\Http\Controllers\UserController;
+use App\Http\Middleware\TelaLiberada;
 use App\Models\Fornecedor;
 use Illuminate\Support\Facades\Route;
 
@@ -31,7 +33,10 @@ use Illuminate\Support\Facades\Route;
 // splash padrão do Laravel, que anunciava a versão do framework e do PHP para
 // quem varre a internet atrás de versão vulnerável.
 
-Route::get('/', fn() => redirect()->route(auth()->check() ? 'notas.index' : 'login'));
+//
+// A tela inicial é a primeira que o perfil de acesso da conta libera (a fila,
+// quase sempre); sem perfil, as Solicitações (User::rotaInicial).
+Route::get('/', fn() => redirect()->route(auth()->check() ? auth()->user()->rotaInicial() : 'login'));
 
 // ─── FICHA DE CADASTRO PÚBLICA (sem login) ────────────────────────────────────
 //
@@ -50,8 +55,9 @@ Route::prefix('ficha-cadastro')->name('ficha-publica.')->group(function () {
 
 Route::middleware(['auth', 'verified'])->group(function () {
 
-    // Dashboard (redireciona para a fila de notas)
-    Route::get('/dashboard', fn() => redirect()->route('notas.index'))->name('dashboard');
+    // Dashboard (é para onde o login manda): a tela inicial da conta — a fila
+    // de notas, ou a primeira tela do perfil de acesso dela.
+    Route::get('/dashboard', fn() => redirect()->route(auth()->user()->rotaInicial()))->name('dashboard');
 
     // Perfil
     Route::get('/profile',    [ProfileController::class, 'edit'])->name('profile.edit');
@@ -112,7 +118,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // ── Notas (a fila do dia) ──────────────────────────────────────────────────
-    Route::prefix('notas')->name('notas.')->group(function () {
+    // De quem tem a fila no perfil de acesso (e do admin).
+    Route::middleware(TelaLiberada::class . ':ver-fila')->prefix('notas')->name('notas.')->group(function () {
         Route::get('/',              [NotaController::class, 'index'])->name('index');
         // Os cards Padaria / Sushi / Restaurante sozinhos: a tela busca aqui
         // quando eles mudam, em vez de recarregar a tela de Notas inteira.
@@ -335,7 +342,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/{user}',     [UserController::class, 'destroy'])->name('destroy');
     });
 
-    Route::prefix('configuracoes')->name('configuracoes.')->group(function () {
+    // ── Perfis de acesso: quais telas cada setor vê (só admin) ────────────────
+    Route::middleware('can:gerenciar-usuarios')->prefix('configuracoes/perfis')->name('perfis.')->group(function () {
+        Route::get('/',            [PerfilAcessoController::class, 'index'])->name('index');
+        Route::post('/',           [PerfilAcessoController::class, 'store'])->name('store');
+        Route::patch('/{perfil}',  [PerfilAcessoController::class, 'update'])->name('update');
+        Route::delete('/{perfil}', [PerfilAcessoController::class, 'destroy'])->name('destroy');
+    });
+
+    // As seções abertas de Configurações são as listas de fornecedores da fila:
+    // com perfil de acesso sem a fila, Configurações some junto.
+    Route::middleware(TelaLiberada::class . ':ver-fila')->prefix('configuracoes')->name('configuracoes.')->group(function () {
         // A porta da tela: entra pela primeira seção que a conta enxerga.
         Route::get('/', [ConfiguracaoController::class, 'index'])->name('index');
 

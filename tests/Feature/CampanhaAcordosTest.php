@@ -283,8 +283,8 @@ class CampanhaAcordosTest extends TestCase
         $this->nota(['numeroNFe' => '777', 'lojaDestino' => $loja->id])->assertCreated();
         $this->nota(['numeroNFe' => '0777', 'lojaDestino' => $loja->id])->assertStatus(409);
 
-        UsuarioAcesso::create(['user_id' => $this->ana->id, 'padaria' => true]);
-        $padaria = fn(string $n) => $this->actingAs($this->ana->fresh())->postJson(route('padaria.compras.store'), [
+        $ana = $this->comTelas($this->ana, ['padaria']);
+        $padaria = fn(string $n) => $this->actingAs($ana)->postJson(route('padaria.compras.store'), [
             'numeroNFe' => $n, 'dataCompra' => '2026-11-10', 'fornecedor' => 'Moinho', 'lojaDestino' => $loja->id, 'tipoCompra' => 'Para venda',
             'itens' => [['descricao' => 'Farinha', 'quantidade' => 1, 'custoUnitario' => 10]],
         ]);

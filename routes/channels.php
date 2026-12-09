@@ -15,8 +15,9 @@ Broadcast::channel('presenca.sistema', function (User $user) {
     ];
 });
 
-Broadcast::channel('notas', function ($user) {
-    return true;
+// A fila ao vivo: de quem tem a fila no perfil de acesso (e do admin).
+Broadcast::channel('notas', function (User $user) {
+    return $user->podeVerFila();
 });
 
 // Quadro de devoluções: quem enxerga o quadro acompanha o que muda nele.
