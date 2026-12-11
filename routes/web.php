@@ -271,6 +271,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/notas/{nota}/acordo',  [$notas, 'vincular'])->name('notas.vincular');
 
         Route::inertia('/relatorios', 'Campanha/Relatorios')->name('relatorios');
+        // O Excel do relatório dos acordos. Rota da própria Campanha: com a da
+        // Padaria, quem tinha só a Campanha levava 403 ao baixar.
+        Route::post('/exportar/excel',        \App\Http\Controllers\RelatorioExcelController::class)->name('exportar.excel');
         Route::inertia('/painel', 'Campanha/Painel')->middleware('can:gerenciar-campanha')->name('painel');
     });
 
@@ -444,7 +447,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/relatorios',        [$p, 'relatorios'])->name('relatorios');
         Route::get('/fornecedores',      [$p, 'relatorios'])->name('fornecedores');
         Route::get('/relatorio',         [$c, 'relatorio'])->name('relatorio');
-        Route::post('/exportar/excel',   [$p, 'excel'])->name('exportar.excel');
+        Route::post('/exportar/excel',   \App\Http\Controllers\RelatorioExcelController::class)->name('exportar.excel');
         Route::get('/uso-e-consumo',     [$p, 'usoConsumo'])->name('uso-consumo');
         Route::get('/uso-e-consumo/dados', [$p, 'usoConsumoDados'])->name('uso-consumo.dados');
         Route::get('/comparador',        [$p, 'comparador'])->name('comparador');

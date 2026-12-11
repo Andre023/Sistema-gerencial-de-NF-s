@@ -365,4 +365,33 @@ class CampanhaAcordosTest extends TestCase
         $this->assertSame('17467515000107', $r[0]['cnpj']);
         $this->assertEquals(250000, $r[0]['faturamento']);
     }
+
+    /**
+     * Defeito de 11/12/2026: o "Baixar Excel" do Relatório dos acordos usava a
+     * rota da Padaria, e quem tinha só a Campanha levava 403.
+     */
+    public function test_quem_tem_so_a_campanha_baixa_o_excel_do_relatorio(): void
+    {
+        $this->assertTrue($this->ana->podeUsarCampanha());
+        $this->assertFalse($this->ana->podeUsarPadaria(), 'O caso do defeito: Campanha sem Padaria.');
+
+        $pedido = [
+            'titulo'  => 'Acordos da campanha',
+            'colunas' => [['key' => 'fornecedor', 'label' => 'Fornecedor'], ['key' => 'valorAcordado', 'label' => 'Valor do acordo']],
+            'linhas'  => [['Café Três Corações', 1000.5]],
+        ];
+
+        $resposta = $this->actingAs($this->ana)->post(route('campanha.exportar.excel'), $pedido);
+        $resposta->assertOk()->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->assertStringContainsString('Acordos-da-campanha.xlsx', $resposta->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('PK', $resposta->getContent());
+
+        // A Padaria continua fechada para ela, e a Campanha para quem não a tem.
+        $this->actingAs($this->ana)->postJson(route('padaria.exportar.excel'), $pedido)->assertForbidden();
+        $this->actingAs($this->recebimento)->postJson(route('campanha.exportar.excel'), $pedido)->assertForbidden();
+
+        // Campanha desligada pelo admin: ninguém de compras baixa.
+        Configuracao::definirCampanhaAtiva(false);
+        $this->actingAs($this->ana)->postJson(route('campanha.exportar.excel'), $pedido)->assertForbidden();
+    }
 }

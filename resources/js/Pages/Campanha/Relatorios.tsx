@@ -78,7 +78,7 @@ export default function Relatorios() {
                                 )}
                             </div>
                         )}
-                        <PainelRelatorio title="Acordos da campanha" subtitle="Posição atual de cada acordo" rows={relatorio.rows} columns={agreementColumns} defaultColumns={defaultAgreementColumns} />
+                        <PainelRelatorio title="Acordos da campanha" subtitle="Posição atual de cada acordo" rows={relatorio.rows} columns={agreementColumns} defaultColumns={defaultAgreementColumns} rotaExcel="campanha.exportar.excel" />
                     </>
                 )}
             </Pagina>
