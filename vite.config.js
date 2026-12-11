@@ -23,4 +23,21 @@ export default defineConfig({
         }),
         react(),
     ],
+    build: {
+        rollupOptions: {
+            output: {
+                // Nenhum arquivo do build sai como .mjs. O nginx da produção não
+                // conhece essa extensão e entrega o arquivo como
+                // application/octet-stream; o navegador só roda módulo servido
+                // como JavaScript. Em 11/12/2026 foi assim que o leitor de PDF
+                // (pdf.worker.min.mjs, da importação da DANFE em Padaria e
+                // Campanha) parou no ar com "Setting up fake worker failed",
+                // embora funcionasse aqui. Como .js, o nginx manda o tipo certo.
+                assetFileNames: (arquivo) =>
+                    (arquivo.names ?? []).some((nome) => nome.endsWith('.mjs'))
+                        ? 'assets/[name]-[hash].js'
+                        : 'assets/[name]-[hash][extname]',
+            },
+        },
+    },
 });

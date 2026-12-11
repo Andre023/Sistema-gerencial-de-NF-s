@@ -63,6 +63,24 @@ fi
 
 echo "✓ Bundle aponta para ${HOST_PRODUCAO}"
 
+# ─── 1c. Nenhum arquivo .mjs no build ─────────────────────────────────────────
+#
+# O nginx da VM entrega .mjs como application/octet-stream, e o navegador se
+# recusa a rodar módulo que não venha como JavaScript. Em 11/12/2026 o leitor
+# de PDF da importação da DANFE (pdf.worker.min.mjs) quebrou no ar assim, sem
+# nenhum erro aqui. O vite.config.js renomeia esses arquivos para .js; se um
+# .mjs aparecer de novo, o envio para antes de chegar ao site.
+
+ARQUIVOS_MJS=$(find public/build -name '*.mjs' 2>/dev/null)
+if [[ -n "${ARQUIVOS_MJS}" ]]; then
+    echo "✗ O build gerou arquivo .mjs, que o nginx da produção entrega com o tipo errado:" >&2
+    echo "${ARQUIVOS_MJS}" | sed 's/^/    /' >&2
+    echo "  Ajuste o assetFileNames do vite.config.js para sair como .js. Nada foi enviado." >&2
+    exit 1
+fi
+
+echo "✓ Nenhum arquivo .mjs no build"
+
 # ─── 2. Envio ─────────────────────────────────────────────────────────────────
 
 OPCOES_SSH=()
