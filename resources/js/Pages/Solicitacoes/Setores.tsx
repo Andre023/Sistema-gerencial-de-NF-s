@@ -1,6 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Head, router, useForm } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { CaminhoDaPagina } from '@/Components/solicitacoes/Caminho';
 import { Botao, Campo, Cartao, classeEntrada, estiloEntrada, Pagina, usePaletas, Vazio } from '@/Components/padaria/ui';
 import { BotaoCopiar, Dialogo } from '@/Components/solicitacoes/ui';
 
@@ -34,7 +35,9 @@ export default function Setores({ setores, linkGeral, linkLogin }: { setores: Se
     };
 
     return (
-        <AuthenticatedLayout>
+        <AuthenticatedLayout header={
+            <CaminhoDaPagina passos={[{ rotulo: 'Solicitações', href: route('solicitacoes.index') }, { rotulo: 'Setores e senhas' }]} />
+        }>
             <Head title="Setores das solicitações" />
             <Pagina>
                 <header>

@@ -1,7 +1,9 @@
 import { FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import { Campo, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
-import { LayoutPublico } from '@/Components/solicitacoes/ui';
+import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
+import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+import { useQuemEsta } from '@/Components/solicitacoes/ui';
 
 /**
  * Entrar com o perfil do setor. A senha é do SETOR, não de uma pessoa: todo
@@ -9,6 +11,7 @@ import { LayoutPublico } from '@/Components/solicitacoes/ui';
  */
 export default function Entrar({ setores, escolhido }: { setores: { id: number; nome: string; slug: string }[]; escolhido: string | null }) {
     const { p } = usePaletas();
+    const { temConta } = useQuemEsta();
     const inicial = setores.find(s => s.slug === escolhido)?.id ?? (setores.length === 1 ? setores[0].id : '');
     const form = useForm<{ setor: number | ''; senha: string; lembrar: boolean }>({ setor: inicial, senha: '', lembrar: true });
 
@@ -18,7 +21,7 @@ export default function Entrar({ setores, escolhido }: { setores: { id: number; 
     };
 
     return (
-        <LayoutPublico titulo="Entrar como setor" largura="max-w-md">
+        <LayoutPublico titulo="Entrar como setor" largura="max-w-md" caminho={[...inicioDoCaminho(temConta), { rotulo: 'Entrar como setor' }]}>
             <Cartao>
                 <h1 className="text-lg font-semibold" style={{ color: p.TEXT }}>Entrar como setor</h1>
                 <p className="mt-1 text-sm" style={{ color: p.MUTED }}>

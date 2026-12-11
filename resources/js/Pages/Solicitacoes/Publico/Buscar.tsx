@@ -2,7 +2,10 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import { Aviso, Botao, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
-import { ChipPrioridade, ChipStatus, LayoutPublico } from '@/Components/solicitacoes/ui';
+import { ChipPrioridade, ChipStatus, useQuemEsta } from '@/Components/solicitacoes/ui';
+import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
+import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+
 import { codigosGuardados, esquecerCodigo, haQuanto, Prioridade, StatusSolicitacao } from '@/lib/solicitacoes';
 
 /**
@@ -14,6 +17,7 @@ interface Guardado { codigo: string; codigoLegivel: string; setor: string | null
 
 export default function Buscar({ naoEncontrado }: { naoEncontrado: string | null }) {
     const { p } = usePaletas();
+    const { temConta } = useQuemEsta();
     const [codigo, setCodigo] = useState(naoEncontrado ?? '');
     const [lista, setLista] = useState<Guardado[] | null>(null);
 
@@ -31,7 +35,7 @@ export default function Buscar({ naoEncontrado }: { naoEncontrado: string | null
     };
 
     return (
-        <LayoutPublico titulo="Acompanhar um pedido">
+        <LayoutPublico titulo="Acompanhar um pedido" caminho={[...inicioDoCaminho(temConta), { rotulo: 'Acompanhar um pedido' }]}>
             <header>
                 <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Acompanhar um pedido</h1>
                 <p className="mt-1 text-sm" style={{ color: p.MUTED }}>Digite o código que apareceu quando você fez o pedido, ou abra o link que você guardou.</p>

@@ -7,6 +7,7 @@ use App\Models\Solicitacao;
 use App\Models\SolicitacaoSetor;
 use App\Support\Solicitacoes\AvisoDoSetor;
 use App\Support\Solicitacoes\AvisosDaConta;
+use App\Support\Solicitacoes\EscolhasDoPedido;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -81,10 +82,9 @@ class PublicoController extends Controller
             throw ValidationException::withMessages(['descricao' => 'Conte o que você precisa.']);
         }
 
-        $tipo = $request->input('tipo');
-        [$tipoId, $tipoNome] = $this->tipoEscolhido($setor, is_scalar($tipo) ? (string) $tipo : null);
+        [$tipoId, $tipoNome] = EscolhasDoPedido::tipo($setor, $request->input('tipo'));
         $prioridade = $dados['prioridade'] ?? Solicitacao::PRIORIDADE_PADRAO;
-        $pessoaId = $this->pessoaEscolhida($setor, $request->input('pessoa_id'));
+        $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'));
         $conta = $request->user();
 
         $solicitacao = DB::transaction(function () use ($setor, $tipoId, $tipoNome, $descricao, $nome, $conta, $prioridade, $pessoaId) {
@@ -165,34 +165,5 @@ class PublicoController extends Controller
     private function setorAtivo(string $slug): SolicitacaoSetor
     {
         return SolicitacaoSetor::where('slug', $slug)->where('ativo', true)->firstOrFail();
-    }
-
-    /** A pessoa que precisa atender, se quem pede escolheu: alguém da lista do setor, ou ninguém. */
-    private function pessoaEscolhida(SolicitacaoSetor $setor, mixed $valor): ?int
-    {
-        if ($valor === null || $valor === '' || $valor === 'qualquer') {
-            return null;
-        }
-
-        $pessoa = is_scalar($valor) ? $setor->pessoas()->where('ativo', true)->find((int) $valor) : null;
-        if (! $pessoa) {
-            throw ValidationException::withMessages(['pessoa_id' => 'Essa pessoa não está mais na lista do setor. Escolha de novo.']);
-        }
-
-        return $pessoa->id;
-    }
-
-    /** O tipo escolhido no formulário: um dos tipos do setor, ou "outro" (sem tipo). */
-    private function tipoEscolhido(SolicitacaoSetor $setor, ?string $valor): array
-    {
-        $tipos = $setor->tipos()->where('ativo', true)->pluck('nome', 'id');
-        if ($tipos->isEmpty() || $valor === 'outro') {
-            return [null, null];
-        }
-        if ($valor === null || $valor === '' || ! $tipos->has((int) $valor)) {
-            throw ValidationException::withMessages(['tipo' => 'Escolha o tipo do pedido.']);
-        }
-
-        return [(int) $valor, $tipos[(int) $valor]];
     }
 }

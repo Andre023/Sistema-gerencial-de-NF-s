@@ -33,7 +33,12 @@ export default function Index({ setores, meus, paraVoce, setorLogado }: {
                             Peça algo a outro setor e acompanhe até ficar pronto. Quem atende vê o pedido na hora, com aviso.
                         </p>
                     </div>
-                    {can.gerenciarSolicitacoes && <LinkBotao href={route('solicitacoes.setores.index')}>Setores e senhas</LinkBotao>}
+                    {can.gerenciarSolicitacoes && (
+                        <div className="flex flex-wrap gap-2">
+                            <LinkBotao href={route('solicitacoes.todas.index')}>Todas as solicitações</LinkBotao>
+                            <LinkBotao href={route('solicitacoes.setores.index')}>Setores e senhas</LinkBotao>
+                        </div>
+                    )}
                 </header>
 
                 <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">

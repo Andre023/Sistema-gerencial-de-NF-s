@@ -7,6 +7,7 @@ use App\Http\Controllers\Solicitacoes\PainelDoSetorController;
 use App\Http\Controllers\Solicitacoes\PessoasDosSetoresController;
 use App\Http\Controllers\Solicitacoes\PublicoController;
 use App\Http\Controllers\Solicitacoes\SetoresController;
+use App\Http\Controllers\Solicitacoes\TodasAsSolicitacoesController;
 use App\Http\Middleware\SetorLogado;
 use Illuminate\Support\Facades\Route;
 
@@ -76,6 +77,13 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
         Route::post('/', [SetoresController::class, 'store'])->name('store');
         Route::patch('/{setor}', [SetoresController::class, 'update'])->name('update');
         Route::put('/{setor}/senha', [SetoresController::class, 'senha'])->name('senha');
+    });
+
+    // Todas as solicitações: o administrador corrige ou exclui pedidos de qualquer setor.
+    Route::middleware('can:gerenciar-solicitacoes')->prefix('todas')->name('todas.')->group(function () {
+        Route::get('/', [TodasAsSolicitacoesController::class, 'index'])->name('index');
+        Route::put('/{solicitacao}', [TodasAsSolicitacoesController::class, 'update'])->name('update');
+        Route::delete('/{solicitacao}', [TodasAsSolicitacoesController::class, 'destroy'])->name('destroy');
     });
 });
 

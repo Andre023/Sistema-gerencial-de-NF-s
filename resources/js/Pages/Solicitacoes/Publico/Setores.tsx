@@ -1,13 +1,16 @@
 import { Link } from '@inertiajs/react';
 import { usePaletas } from '@/Components/padaria/ui';
-import { LayoutPublico } from '@/Components/solicitacoes/ui';
+import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
+import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+import { useQuemEsta } from '@/Components/solicitacoes/ui';
 
 /** Fazer um pedido: primeiro, a qual setor. */
 export default function Setores({ setores }: { setores: { nome: string; slug: string }[] }) {
     const { p } = usePaletas();
+    const { temConta } = useQuemEsta();
 
     return (
-        <LayoutPublico titulo="Fazer um pedido">
+        <LayoutPublico titulo="Fazer um pedido" caminho={temConta ? [...inicioDoCaminho(true), { rotulo: 'Fazer um pedido' }] : [{ rotulo: 'Solicitações' }]}>
             <header>
                 <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Fazer um pedido</h1>
                 <p className="mt-1 text-sm" style={{ color: p.MUTED }}>Escolha o setor que vai atender. Você só precisa dizer o seu nome e o que precisa.</p>

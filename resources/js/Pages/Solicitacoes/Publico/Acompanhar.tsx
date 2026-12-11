@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
 import { Link, router } from '@inertiajs/react';
 import { Cartao, usePaletas } from '@/Components/padaria/ui';
-import { BotaoCopiar, ChipPrioridade, ChipStatus, LayoutPublico } from '@/Components/solicitacoes/ui';
+import { BotaoCopiar, ChipPrioridade, ChipStatus, useQuemEsta } from '@/Components/solicitacoes/ui';
+import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
+import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+
 import { dataHora, guardarCodigo, SolicitacaoPublica } from '@/lib/solicitacoes';
 
 /**
@@ -14,6 +17,7 @@ const ATUALIZAR = 30_000;
 
 export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: SolicitacaoPublica; nova: boolean }) {
     const { p } = usePaletas();
+    const { temConta } = useQuemEsta();
     const link = route('solicitacoes.publico.acompanhar', s.codigo);
     const terminou = s.status === 'resolvida' || s.status === 'recusada';
 
@@ -37,7 +41,8 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
     ];
 
     return (
-        <LayoutPublico titulo={`Pedido ${s.codigoLegivel}`}>
+        <LayoutPublico titulo={`Pedido ${s.codigoLegivel}`}
+            caminho={[...inicioDoCaminho(temConta), { rotulo: 'Acompanhar um pedido', href: route('solicitacoes.publico.buscar') }, { rotulo: `Pedido ${s.codigoLegivel}` }]}>
             {nova && (
                 <section className="rounded-xl p-4 sm:p-5" style={{ background: p.GREEN + '14', border: `1px solid ${p.GREEN}55` }} role="status">
                     <h1 className="text-base font-semibold" style={{ color: p.TEXT }}>Pedido enviado para {s.setor}</h1>

@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import Icone from '@/Components/painel/Icone';
 import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { useTheme } from '@/Contexts/ThemeContext';
@@ -55,46 +55,6 @@ export function MarcaSolicitacoes({ tamanho = 'h-8 w-8' }: { tamanho?: string })
         <span className={`flex shrink-0 items-center justify-center rounded-lg ${tamanho}`} style={{ background: cor + '1f', color: cor }}>
             <Icone path={INBOX} className="h-[18px] w-[18px]" />
         </span>
-    );
-}
-
-/** As páginas sem login: pedir, acompanhar e entrar como setor. */
-export function LayoutPublico({ titulo, children, largura = 'max-w-2xl' }: { titulo: string; children: ReactNode; largura?: string }) {
-    const { p } = usePaletas();
-    const { temConta, setor } = useQuemEsta();
-    return (
-        <main className="min-h-screen px-4 pb-12 pt-4 sm:pt-6" style={{ background: p.BG }}>
-            <Head title={titulo} />
-            <div className={`mx-auto ${largura} space-y-5`}>
-                {/* Quem chegou aqui de dentro do sistema ou da fila do setor tem o caminho de volta. */}
-                {(temConta || setor) && (
-                    <nav aria-label="Voltar" className="-mb-2 -ml-2.5 flex flex-wrap items-center gap-x-1">
-                        {temConta && <LinkTelaInicial />}
-                        {setor && (
-                            <Link href={route('solicitacoes.setor.painel')}
-                                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm font-medium hover:opacity-80 focus-visible:outline focus-visible:outline-2"
-                                style={{ color: p.MUTED, outlineColor: p.ACCENT }}>
-                                <Icone path={INBOX} className="h-[18px] w-[18px] shrink-0" />
-                                <span className="truncate">Fila do setor {setor.nome}</span>
-                            </Link>
-                        )}
-                    </nav>
-                )}
-                <header className="flex items-center justify-between gap-3">
-                    <Link href={route('solicitacoes.publico.setores')} className="flex min-w-0 items-center gap-2 rounded-md">
-                        <MarcaSolicitacoes />
-                        <span className="truncate text-sm font-semibold" style={{ color: p.TEXT }}>Solicitações</span>
-                    </Link>
-                    <nav className="flex shrink-0 items-center gap-1">
-                        <Link href={route('solicitacoes.publico.buscar')} className="rounded-md px-2.5 py-2 text-sm font-medium hover:opacity-80" style={{ color: p.ACCENT }}>
-                            Acompanhar um pedido
-                        </Link>
-                        <BotaoTema />
-                    </nav>
-                </header>
-                {children}
-            </div>
-        </main>
     );
 }
 

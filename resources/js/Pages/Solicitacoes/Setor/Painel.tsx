@@ -273,7 +273,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
 
 const EVENTO: Record<string, string> = {
     criada: 'Pedido feito', assumida: 'Começou a fazer', trocou: 'Passou a fazer', devolvida: 'Voltou para a fila',
-    resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto',
+    resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto', editada: 'Corrigido pelo administrador',
 };
 
 function Historico({ s }: { s: SolicitacaoDoSetor }) {

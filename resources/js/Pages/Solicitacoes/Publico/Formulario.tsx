@@ -1,7 +1,10 @@
 import { FormEvent, ReactNode, useEffect } from 'react';
-import { Link, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { Campo, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
-import { Contador, EscolhaDePrioridade, LayoutPublico } from '@/Components/solicitacoes/ui';
+import { Contador, EscolhaDePrioridade, useQuemEsta } from '@/Components/solicitacoes/ui';
+import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
+import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+
 import { lembrarNome, nomeLembrado, Pessoa, Prioridade } from '@/lib/solicitacoes';
 
 /**
@@ -16,6 +19,7 @@ export default function Formulario({ setor, tipos, pessoas, conta }: {
     conta: { nome: string } | null;
 }) {
     const { p } = usePaletas();
+    const { temConta } = useQuemEsta();
     const form = useForm<{ nome: string; tipo: string; pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
         nome: conta?.nome ?? '', tipo: '', pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
     });
@@ -32,8 +36,7 @@ export default function Formulario({ setor, tipos, pessoas, conta }: {
     };
 
     return (
-        <LayoutPublico titulo={`Pedido para ${setor.nome}`}>
-            <Link href={route('solicitacoes.publico.setores')} className="inline-block text-sm" style={{ color: p.MUTED }}>‹ Outros setores</Link>
+        <LayoutPublico titulo={`Pedido para ${setor.nome}`} caminho={[...inicioDoCaminho(temConta, true), { rotulo: setor.nome }]}>
             <Cartao>
                 <p className="text-xs font-medium uppercase tracking-wide" style={{ color: p.MUTED }}>Pedido para</p>
                 <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>{setor.nome}</h1>

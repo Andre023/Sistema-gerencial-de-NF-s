@@ -32,6 +32,14 @@ const MENU = 'M4 6h16M4 12h16M4 18h16';
 const FECHAR = 'M6 18L18 6M6 6l12 12';
 
 /**
+ * Está em alguma tela de Solicitações? (a do sistema, as de pedir e
+ * acompanhar, que com conta abrem nesta barra, e as do administrador)
+ */
+const emSolicitacoes = () =>
+    route().current('solicitacoes.index') || route().current('solicitacoes.setores.*') || route().current('solicitacoes.todas.*')
+    || route().current('solicitacoes.publico.*') || route().current('solicitacoes.setor.entrar');
+
+/**
  * Está em alguma seção de Configurações?
  *
  * Três famílias de rota, porque duas seções guardaram o nome antigo quando
@@ -200,7 +208,7 @@ export default function AuthenticatedLayout({
                                 <MenuCompras areas={compras} />
                                 {/* Solicitações: pedir algo a outro setor */}
                                 {can.usarSolicitacoes && (
-                                    <NavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                                    <NavLink href={route('solicitacoes.index')} active={emSolicitacoes()}>
                                         Solicitações
                                     </NavLink>
                                 )}
@@ -339,7 +347,7 @@ export default function AuthenticatedLayout({
                             </>
                         )}
                         {can.usarSolicitacoes && (
-                            <ResponsiveNavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                            <ResponsiveNavLink href={route('solicitacoes.index')} active={emSolicitacoes()}>
                                 Solicitações
                             </ResponsiveNavLink>
                         )}
