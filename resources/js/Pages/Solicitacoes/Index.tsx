@@ -2,7 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Cartao, LinkBotao, Pagina, usePaletas, usePermissoes } from '@/Components/padaria/ui';
 import { ChipPrioridade, ChipStatus } from '@/Components/solicitacoes/ui';
-import { corDaPrioridade, haQuanto, SolicitacaoPublica } from '@/lib/solicitacoes';
+import { haQuanto, SolicitacaoPublica } from '@/lib/solicitacoes';
 
 interface PedidoParaVoce extends SolicitacaoPublica { paraVoce: boolean; fazendo: string | null }
 
@@ -135,7 +135,7 @@ function PedidosParaVoce({ setor, pedidos, setorLogado }: { setor: string; pedid
                     <ul>
                         {pedidos.map((s, i) => (
                             <li key={s.codigo} className="px-4 py-3 sm:px-5"
-                                style={{ borderTop: i ? `1px solid ${p.BORDER}` : undefined, borderLeft: `4px solid ${corDaPrioridade(s.prioridade, p)}` }}>
+                                style={{ borderTop: i ? `1px solid ${p.BORDER}` : undefined }}>
                                 <span className="flex flex-wrap items-center gap-2">
                                     <ChipPrioridade prioridade={s.prioridade} compacto />
                                     <ChipStatus status={s.status} visao="setor">{s.status === 'em_andamento' && s.fazendo ? `Fazendo: ${s.fazendo}` : undefined}</ChipStatus>

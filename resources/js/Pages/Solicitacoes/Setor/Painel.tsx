@@ -169,7 +169,6 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
     const destaque = s.paraPessoaId ?? ultimaPessoa;
     const ordem = [...pessoas].sort((a, b) => (b.id === destaque ? 1 : 0) - (a.id === destaque ? 1 : 0));
     const corPrioridade = corDaPrioridade(s.prioridade, p);
-    const concluida = s.status === 'resolvida' || s.status === 'recusada';
     const borda = s.status === 'aberta' ? (prioridadeQueFica(s.prioridade) ? corPrioridade : p.AMBER + '66') : p.BORDER;
     const longo = s.descricao.length > 320 || s.descricao.split('\n').length > 5;
 
@@ -179,7 +178,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
     };
 
     return (
-        <li className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${borda}`, borderLeft: `4px solid ${concluida ? p.BORDER : corPrioridade}` }}>
+        <li className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${borda}` }}>
             <div className="space-y-3 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
