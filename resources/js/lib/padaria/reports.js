@@ -1,5 +1,5 @@
 // Veio do Hiper Compras (client/src/utils/reports.js). Muda só o Excel: é gerado
-// no servidor (rota padaria.exportar.excel), sem a biblioteca xlsx.
+// no servidor (rota padaria.exportar.excel, ou a da área que chamou), sem a biblioteca xlsx.
 import { moedaBR, numeroBR } from './formatos';
 
 export const money = moedaBR;
@@ -78,10 +78,15 @@ export function selectReportRows(rows, columns, search, filters = {}, sort = {},
   return result;
 }
 
-/** O mesmo teto do servidor (PadariaController::LIMITE_LINHAS_EXCEL). */
+/** O mesmo teto do servidor (RelatorioExcelController::LIMITE_LINHAS). */
 export const LIMITE_LINHAS_EXCEL = 30000;
 
-export async function exportReport({ format, title, subtitle, columns, rows }) {
+/**
+ * rotaExcel: a rota do Excel na área de quem chama (a Campanha usa
+ * campanha.exportar.excel). Com a rota de outra área, quem não tem acesso a ela
+ * leva 403 ao baixar.
+ */
+export async function exportReport({ format, title, subtitle, columns, rows, rotaExcel = 'padaria.exportar.excel' }) {
   if (!columns.length || !rows.length) throw new Error('Selecione pelo menos uma coluna e um registro.');
   const filename = `${title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '_')}_${new Date().toISOString().slice(0, 10)}`;
   if (format === 'xlsx') {
@@ -94,7 +99,7 @@ export async function exportReport({ format, title, subtitle, columns, rows }) {
     }
     const linhas = rows.map(row => columns.map(c =>
       ['money', 'number', 'percent'].includes(c.type) ? Number(row[c.key] || 0) : (row[c.key] === null || row[c.key] === undefined || row[c.key] === '' ? '' : formatCell(row[c.key], c))));
-    const resposta = await window.axios.post(route('padaria.exportar.excel'), {
+    const resposta = await window.axios.post(route(rotaExcel), {
       titulo: title, colunas: columns.map(c => ({ key: c.key, label: c.label })), linhas,
     }, { responseType: 'blob' });
     const url = URL.createObjectURL(resposta.data);

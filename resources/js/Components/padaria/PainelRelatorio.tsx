@@ -15,8 +15,10 @@ type Linha = Record<string, any>;
 const VAZIO = { search: '', filters: {} as Record<string, string>, dateRange: {} as { from?: string; to?: string } };
 const POR_PAGINA = 25;
 
-export default function PainelRelatorio({ title, subtitle = '', rows, columns, defaultColumns }: {
+export default function PainelRelatorio({ title, subtitle = '', rows, columns, defaultColumns, rotaExcel = 'padaria.exportar.excel' }: {
     title: string; subtitle?: string; rows: Linha[]; columns: Coluna[]; defaultColumns?: string[];
+    /** Rota do Excel na área da tela (a Campanha tem a dela); sem ela, a da Padaria. */
+    rotaExcel?: string;
 }) {
     const { p } = usePaletas();
     const [selecionadas, setSelecionadas] = useState<string[]>(() => defaultColumns ?? columns.map(c => c.key));
@@ -57,7 +59,7 @@ export default function PainelRelatorio({ title, subtitle = '', rows, columns, d
             await exportReport({
                 format: formato, title,
                 subtitle: [subtitle, aplicado.search && `Busca: ${aplicado.search}`, ...filtros].filter(Boolean).join(' · '),
-                columns: visiveis, rows: escolhidas.map(e => e.row),
+                columns: visiveis, rows: escolhidas.map(e => e.row), rotaExcel,
             });
         } catch (falha: any) {
             setErro(falha?.message || 'Não foi possível gerar o arquivo.');
