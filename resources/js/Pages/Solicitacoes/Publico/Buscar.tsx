@@ -2,18 +2,22 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import { Aviso, Botao, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
-import { ChipStatus, LayoutPublico } from '@/Components/solicitacoes/ui';
-import { codigosGuardados, esquecerCodigo, haQuanto, StatusSolicitacao } from '@/lib/solicitacoes';
+import { ChipPrioridade, ChipStatus, useQuemEsta } from '@/Components/solicitacoes/ui';
+import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
+import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+
+import { codigosGuardados, esquecerCodigo, haQuanto, Prioridade, StatusSolicitacao } from '@/lib/solicitacoes';
 
 /**
  * Acompanhar um pedido: pelo código, ou pela lista dos pedidos feitos neste
  * aparelho (o navegador lembra os códigos; o servidor não sabe quem é quem).
  */
 
-interface Guardado { codigo: string; codigoLegivel: string; setor: string | null; tipo: string | null; status: StatusSolicitacao; criadaEm: string | null; resumo: string }
+interface Guardado { codigo: string; codigoLegivel: string; setor: string | null; tipo: string | null; status: StatusSolicitacao; prioridade: Prioridade; criadaEm: string | null; resumo: string }
 
 export default function Buscar({ naoEncontrado }: { naoEncontrado: string | null }) {
     const { p } = usePaletas();
+    const { temConta } = useQuemEsta();
     const [codigo, setCodigo] = useState(naoEncontrado ?? '');
     const [lista, setLista] = useState<Guardado[] | null>(null);
 
@@ -31,7 +35,7 @@ export default function Buscar({ naoEncontrado }: { naoEncontrado: string | null
     };
 
     return (
-        <LayoutPublico titulo="Acompanhar um pedido">
+        <LayoutPublico titulo="Acompanhar um pedido" caminho={[...inicioDoCaminho(temConta), { rotulo: 'Acompanhar um pedido' }]}>
             <header>
                 <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Acompanhar um pedido</h1>
                 <p className="mt-1 text-sm" style={{ color: p.MUTED }}>Digite o código que apareceu quando você fez o pedido, ou abra o link que você guardou.</p>
@@ -59,6 +63,7 @@ export default function Buscar({ naoEncontrado }: { naoEncontrado: string | null
                                 <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="min-w-0 flex-1">
                                     <span className="flex flex-wrap items-center gap-2">
                                         <ChipStatus status={s.status} visao="publica" />
+                                        <ChipPrioridade prioridade={s.prioridade} compacto />
                                         <span className="text-sm font-medium" style={{ color: p.TEXT }}>{s.setor}{s.tipo ? ` · ${s.tipo}` : ''}</span>
                                     </span>
                                     <span className="mt-1 block truncate text-sm" style={{ color: p.MUTED }}>{s.resumo}</span>

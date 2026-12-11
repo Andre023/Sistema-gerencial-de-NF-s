@@ -3,8 +3,8 @@ import { Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import { Aviso, Botao, Campo, classeEntrada, estiloEntrada, LinkBotao, Paginacao, usePaletas, Vazio } from '@/Components/padaria/ui';
 import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDoSetor';
-import { BotaoCopiar, ChipStatus, Contador, Dialogo, MAIS } from '@/Components/solicitacoes/ui';
-import { dataHora, haQuanto, Pessoa, SolicitacaoDoSetor, StatusSolicitacao } from '@/lib/solicitacoes';
+import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, MAIS } from '@/Components/solicitacoes/ui';
+import { corDaPrioridade, dataHora, haQuanto, Pessoa, prioridadeQueFica, SolicitacaoDoSetor, StatusSolicitacao } from '@/lib/solicitacoes';
 
 /**
  * A fila do setor: o que pediram, quem está fazendo, o que já foi resolvido.
@@ -12,6 +12,8 @@ import { dataHora, haQuanto, Pessoa, SolicitacaoDoSetor, StatusSolicitacao } fro
  *   Na fila  ──"Estou fazendo" + quem──▶  Fazendo  ──"Resolvido"──▶  Resolvida
  *
  * Quem está fazendo só aparece aqui (quem pediu vê só "em andamento").
+ * Cada pedido mostra a prioridade (na cor dela) e, se quem pediu escolheu,
+ * para quem é; na fila, urgente vem primeiro.
  */
 
 type Aba = 'abertas' | 'resolvidas' | 'recusadas' | 'todas';
@@ -161,8 +163,13 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
         }
     };
 
+    // Quem pediu escolheu alguém? Essa pessoa vem primeiro e marcada; senão,
+    // quem fez o último "Estou fazendo" neste computador.
     const ultimaPessoa = (() => { try { return Number(localStorage.getItem(chavePessoa(setorId))); } catch { return 0; } })();
-    const ordem = [...pessoas].sort((a, b) => (b.id === ultimaPessoa ? 1 : 0) - (a.id === ultimaPessoa ? 1 : 0));
+    const destaque = s.paraPessoaId ?? ultimaPessoa;
+    const ordem = [...pessoas].sort((a, b) => (b.id === destaque ? 1 : 0) - (a.id === destaque ? 1 : 0));
+    const corPrioridade = corDaPrioridade(s.prioridade, p);
+    const borda = s.status === 'aberta' ? (prioridadeQueFica(s.prioridade) ? corPrioridade : p.AMBER + '66') : p.BORDER;
     const longo = s.descricao.length > 320 || s.descricao.split('\n').length > 5;
 
     const comecar = (acao: 'assumir' | 'pessoa') => {
@@ -171,10 +178,11 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
     };
 
     return (
-        <li className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${s.status === 'aberta' ? p.AMBER + '66' : p.BORDER}` }}>
+        <li className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${borda}` }}>
             <div className="space-y-3 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <ChipPrioridade prioridade={s.prioridade} />
                         <ChipStatus status={s.status} visao="setor">
                             {s.status === 'em_andamento' && s.pessoa ? `Fazendo: ${s.pessoa.nome}` : undefined}
                         </ChipStatus>
@@ -195,7 +203,9 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
 
                 <p className="text-xs" style={{ color: p.MUTED }}>
                     Pedido por <strong className="font-medium" style={{ color: p.TEXT }}>{s.solicitante}</strong>
-                    {s.daConta && ' (conta do sistema)'} · {dataHora(s.criadaEm)}
+                    {s.daConta && ' (conta do sistema)'}
+                    {s.paraQuem && <> para <strong className="font-medium" style={{ color: p.TEXT }}>{s.paraQuem}</strong></>}
+                    {' '}· {dataHora(s.criadaEm)}
                 </p>
 
                 {s.resposta && (s.status === 'resolvida' || s.status === 'recusada') && (
@@ -241,8 +251,8 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
                                 <button key={x.id} type="button" disabled={enviando}
                                     onClick={() => fazer(escolhendo, { pessoa_id: x.id })}
                                     className="rounded-full px-3 py-1.5 text-sm font-medium transition hover:opacity-85 disabled:opacity-50"
-                                    style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${x.id === ultimaPessoa ? p.ACCENT : p.BORDER}` }}>
-                                    {x.nome}
+                                    style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${x.id === destaque ? p.ACCENT : p.BORDER}` }}>
+                                    {x.nome}{x.id === s.paraPessoaId && <span className="ml-1 text-xs" style={{ color: p.MUTED }}>(escolhida por quem pediu)</span>}
                                 </button>
                             ))}
                             <button type="button" onClick={() => setEscolhendo(null)} className="px-2 text-sm" style={{ color: p.MUTED }}>Cancelar</button>
@@ -263,7 +273,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
 
 const EVENTO: Record<string, string> = {
     criada: 'Pedido feito', assumida: 'Começou a fazer', trocou: 'Passou a fazer', devolvida: 'Voltou para a fila',
-    resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto',
+    resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto', editada: 'Corrigido pelo administrador',
 };
 
 function Historico({ s }: { s: SolicitacaoDoSetor }) {

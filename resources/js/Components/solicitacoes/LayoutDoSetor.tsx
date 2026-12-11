@@ -5,10 +5,13 @@ import { usePaletas } from '@/Components/padaria/ui';
 import { biparSolicitacao } from '@/lib/som';
 import { AvisosDoSetorProvider, ligarSom, somLigado, useSetorConectado } from './AvisosDoSetor';
 import { BotaoTema, LinkTelaInicial, MarcaSolicitacoes, useQuemEsta } from './ui';
+import Caminho, { inicioDoCaminho } from './Caminho';
 
 /**
  * A moldura do painel do setor. Não é a barra do sistema: quem entra com a
  * senha do setor não tem conta e só vê a fila e os ajustes do próprio setor.
+ * No cabeçalho, o caminho ("Solicitações › Setor X › Fila") com o Voltar; com
+ * a conta também conectada, "Tela inicial" leva ao resto do sistema.
  */
 
 export interface SetorDoPainel { id: number; nome: string; slug: string; link: string }
@@ -48,10 +51,11 @@ function Moldura({ setor, titulo, children }: { setor: SetorDoPainel; titulo: st
                 <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
                     <div className="flex min-w-0 items-center gap-3">
                         <MarcaSolicitacoes />
-                        <div className="min-w-0 leading-tight">
-                            <p className="text-[11px] font-medium uppercase tracking-wide" style={{ color: p.MUTED }}>Solicitações · setor</p>
-                            <p className="truncate text-sm font-semibold" style={{ color: p.TEXT }}>{setor.nome}</p>
-                        </div>
+                        <Caminho passos={[
+                            ...inicioDoCaminho(temConta),
+                            { rotulo: `Setor ${setor.nome}`, href: naFila ? undefined : route('solicitacoes.setor.painel') },
+                            { rotulo: titulo },
+                        ]} />
                         <nav className="ml-2 hidden items-center gap-1 sm:flex" aria-label="Painel do setor">
                             <Link href={route('solicitacoes.setor.painel')} {...aba(naFila)} aria-current={naFila ? 'page' : undefined}>Fila</Link>
                             <Link href={route('solicitacoes.setor.ajustes')} {...aba(!naFila)} aria-current={!naFila ? 'page' : undefined}>Ajustes</Link>

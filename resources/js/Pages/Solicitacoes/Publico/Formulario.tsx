@@ -1,20 +1,28 @@
-import { FormEvent, useEffect } from 'react';
-import { Link, useForm } from '@inertiajs/react';
+import { FormEvent, ReactNode, useEffect } from 'react';
+import { useForm } from '@inertiajs/react';
 import { Campo, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
-import { Contador, LayoutPublico } from '@/Components/solicitacoes/ui';
-import { lembrarNome, nomeLembrado } from '@/lib/solicitacoes';
+import { Contador, EscolhaDePrioridade, useQuemEsta } from '@/Components/solicitacoes/ui';
+import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
+import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+
+import { lembrarNome, nomeLembrado, Pessoa, Prioridade } from '@/lib/solicitacoes';
 
 /**
- * O pedido a um setor. Sem login: o nome e o que precisa. Depois de enviar, a
- * pessoa vai para a página do pedido, com o link para acompanhar.
+ * O pedido a um setor. Sem login: o nome, o que precisa e a prioridade; se o
+ * setor tem a lista de pessoas, dá para escolher quem precisa atender. Depois
+ * de enviar, a pessoa vai para a página do pedido, com o link para acompanhar.
  */
-export default function Formulario({ setor, tipos, conta }: {
+export default function Formulario({ setor, tipos, pessoas, conta }: {
     setor: { nome: string; slug: string };
     tipos: { id: number; nome: string }[];
+    pessoas: Pessoa[];
     conta: { nome: string } | null;
 }) {
     const { p } = usePaletas();
-    const form = useForm({ nome: conta?.nome ?? '', tipo: '', descricao: '', website: '' });
+    const { temConta } = useQuemEsta();
+    const form = useForm<{ nome: string; tipo: string; pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
+        nome: conta?.nome ?? '', tipo: '', pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
+    });
 
     useEffect(() => {
         if (!conta && !form.data.nome) form.setData('nome', nomeLembrado());
@@ -28,8 +36,7 @@ export default function Formulario({ setor, tipos, conta }: {
     };
 
     return (
-        <LayoutPublico titulo={`Pedido para ${setor.nome}`}>
-            <Link href={route('solicitacoes.publico.setores')} className="inline-block text-sm" style={{ color: p.MUTED }}>‹ Outros setores</Link>
+        <LayoutPublico titulo={`Pedido para ${setor.nome}`} caminho={[...inicioDoCaminho(temConta, true), { rotulo: setor.nome }]}>
             <Cartao>
                 <p className="text-xs font-medium uppercase tracking-wide" style={{ color: p.MUTED }}>Pedido para</p>
                 <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>{setor.nome}</h1>
@@ -52,12 +59,37 @@ export default function Formulario({ setor, tipos, conta }: {
                         </Campo>
                     )}
 
+                    {pessoas.length > 0 && (
+                        <Grupo rotulo="Quem precisa atender?" erro={form.errors.pessoa_id}
+                            dica="Escolha alguém se o pedido é para uma pessoa específica. Ela recebe o aviso na tela.">
+                            <div role="radiogroup" aria-label="Quem precisa atender" className="flex flex-wrap gap-2">
+                                {[{ id: '', nome: 'Qualquer pessoa do setor' }, ...pessoas.map(x => ({ id: String(x.id), nome: x.nome }))].map(x => {
+                                    const marcada = form.data.pessoa_id === x.id;
+                                    return (
+                                        <button key={x.id || 'qualquer'} type="button" role="radio" aria-checked={marcada}
+                                            onClick={() => form.setData('pessoa_id', x.id)}
+                                            className="rounded-full px-3 py-1.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2"
+                                            style={marcada
+                                                ? { background: p.ACCENT, color: '#fff', border: `1px solid ${p.ACCENT}`, outlineColor: p.ACCENT }
+                                                : { background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}`, outlineColor: p.ACCENT }}>
+                                            {x.nome}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </Grupo>
+                    )}
+
                     <Campo rotulo="O que você precisa?" erro={form.errors.descricao}>
                         <textarea value={form.data.descricao} onChange={e => form.setData('descricao', e.target.value)} rows={6} maxLength={2000}
                             placeholder="Conte com detalhes: produto, código, loja, quantidade… o que ajudar o setor a resolver sem precisar te procurar."
                             className={classeEntrada} style={estiloEntrada(p, !!form.errors.descricao)} />
                         <Contador atual={form.data.descricao.length} maximo={2000} />
                     </Campo>
+
+                    <Grupo rotulo="Prioridade" erro={form.errors.prioridade}>
+                        <EscolhaDePrioridade valor={form.data.prioridade} onChange={v => form.setData('prioridade', v)} />
+                    </Grupo>
 
                     {/* Campo-isca: escondido de pessoas; robô costuma preencher. */}
                     <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
@@ -73,5 +105,21 @@ export default function Formulario({ setor, tipos, conta }: {
                 </form>
             </Cartao>
         </LayoutPublico>
+    );
+}
+
+/**
+ * Como o Campo, mas para um grupo de botões: o Campo é um <label>, e um clique
+ * no espaço entre os botões marcaria o primeiro deles.
+ */
+function Grupo({ rotulo, erro, dica, children }: { rotulo: string; erro?: string; dica?: string; children: ReactNode }) {
+    const { p } = usePaletas();
+    return (
+        <fieldset className="block text-sm">
+            <legend className="mb-1 block text-xs font-medium" style={{ color: p.MUTED }}>{rotulo}</legend>
+            {children}
+            {dica && !erro && <span className="mt-1 block text-xs" style={{ color: p.MUTED }}>{dica}</span>}
+            {erro && <span className="mt-1 block text-xs" style={{ color: p.RED }}>{erro}</span>}
+        </fieldset>
     );
 }

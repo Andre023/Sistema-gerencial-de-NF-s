@@ -1,10 +1,9 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import Icone from '@/Components/painel/Icone';
 import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { useTheme } from '@/Contexts/ThemeContext';
-import { copiar, corDaSolicitacao, corDoStatus, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR } from '@/lib/solicitacoes';
-import { INBOX } from './AvisosDoSetor';
+import { copiar, corDaPrioridade, corDaSolicitacao, corDoStatus, INBOX, Prioridade, PRIORIDADES, ROTULO_PRIORIDADE, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR, textoSobre } from '@/lib/solicitacoes';
 
 /** Peças comuns às telas de Solicitações. */
 
@@ -59,46 +58,6 @@ export function MarcaSolicitacoes({ tamanho = 'h-8 w-8' }: { tamanho?: string })
     );
 }
 
-/** As páginas sem login: pedir, acompanhar e entrar como setor. */
-export function LayoutPublico({ titulo, children, largura = 'max-w-2xl' }: { titulo: string; children: ReactNode; largura?: string }) {
-    const { p } = usePaletas();
-    const { temConta, setor } = useQuemEsta();
-    return (
-        <main className="min-h-screen px-4 pb-12 pt-4 sm:pt-6" style={{ background: p.BG }}>
-            <Head title={titulo} />
-            <div className={`mx-auto ${largura} space-y-5`}>
-                {/* Quem chegou aqui de dentro do sistema ou da fila do setor tem o caminho de volta. */}
-                {(temConta || setor) && (
-                    <nav aria-label="Voltar" className="-mb-2 -ml-2.5 flex flex-wrap items-center gap-x-1">
-                        {temConta && <LinkTelaInicial />}
-                        {setor && (
-                            <Link href={route('solicitacoes.setor.painel')}
-                                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm font-medium hover:opacity-80 focus-visible:outline focus-visible:outline-2"
-                                style={{ color: p.MUTED, outlineColor: p.ACCENT }}>
-                                <Icone path={INBOX} className="h-[18px] w-[18px] shrink-0" />
-                                <span className="truncate">Fila do setor {setor.nome}</span>
-                            </Link>
-                        )}
-                    </nav>
-                )}
-                <header className="flex items-center justify-between gap-3">
-                    <Link href={route('solicitacoes.publico.setores')} className="flex min-w-0 items-center gap-2 rounded-md">
-                        <MarcaSolicitacoes />
-                        <span className="truncate text-sm font-semibold" style={{ color: p.TEXT }}>Solicitações</span>
-                    </Link>
-                    <nav className="flex shrink-0 items-center gap-1">
-                        <Link href={route('solicitacoes.publico.buscar')} className="rounded-md px-2.5 py-2 text-sm font-medium hover:opacity-80" style={{ color: p.ACCENT }}>
-                            Acompanhar um pedido
-                        </Link>
-                        <BotaoTema />
-                    </nav>
-                </header>
-                {children}
-            </div>
-        </main>
-    );
-}
-
 export function ChipStatus({ status, visao, children }: { status: StatusSolicitacao; visao: 'publica' | 'setor'; children?: ReactNode }) {
     const { p } = usePaletas();
     const cor = corDoStatus(status, p);
@@ -108,6 +67,49 @@ export function ChipStatus({ status, visao, children }: { status: StatusSolicita
             <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cor }} aria-hidden />
             <span className="truncate">{children ?? (visao === 'publica' ? STATUS_PUBLICO[status] : STATUS_SETOR[status])}</span>
         </span>
+    );
+}
+
+/**
+ * A prioridade do pedido, na cor dela (verde, azul, laranja, vermelho). Urgente
+ * vem cheio, para saltar aos olhos na fila e no aviso.
+ */
+export function ChipPrioridade({ prioridade, compacto }: { prioridade: Prioridade; compacto?: boolean }) {
+    const { p } = usePaletas();
+    const cor = corDaPrioridade(prioridade, p);
+    const cheio = prioridade === 'urgente';
+    return (
+        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full font-semibold ${compacto ? 'px-2 text-[11px] leading-5' : 'px-2.5 py-0.5 text-xs'}`}
+            title={`Prioridade ${ROTULO_PRIORIDADE[prioridade].toLowerCase()}`}
+            style={cheio ? { background: cor, color: textoSobre(cor), border: `1px solid ${cor}` } : { background: cor + '1c', color: cor, border: `1px solid ${cor}55` }}>
+            {!compacto && <span className="sr-only">Prioridade </span>}
+            {ROTULO_PRIORIDADE[prioridade] ?? 'Normal'}
+        </span>
+    );
+}
+
+/** Os botões de escolher a prioridade, cada um na sua cor; o escolhido fica cheio. */
+export function EscolhaDePrioridade({ valor, onChange }: { valor: Prioridade; onChange: (prioridade: Prioridade) => void }) {
+    const { p } = usePaletas();
+    return (
+        <div role="radiogroup" aria-label="Prioridade" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {PRIORIDADES.map(x => {
+                const cor = corDaPrioridade(x.id, p);
+                const marcado = x.id === valor;
+                const texto = marcado ? textoSobre(cor) : cor;
+                return (
+                    <button key={x.id} type="button" role="radio" aria-checked={marcado} onClick={() => onChange(x.id)}
+                        className="rounded-lg px-3 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                        style={{ background: marcado ? cor : cor + '14', border: `1.5px solid ${marcado ? cor : cor + '66'}`, outlineColor: cor }}>
+                        <span className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: texto }}>
+                            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: texto }} aria-hidden />
+                            {x.rotulo}
+                        </span>
+                        <span className="mt-0.5 block text-xs" style={{ color: marcado ? texto : p.MUTED, opacity: marcado ? 0.85 : 1 }}>{x.dica}</span>
+                    </button>
+                );
+            })}
+        </div>
     );
 }
 

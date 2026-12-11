@@ -12,9 +12,10 @@ export interface ContaSugerida { id: number; nome: string; email: string }
 
 /**
  * Procura enquanto se digita (com uma pausa curta); texto vazio não procura.
- * `pronto` diz se a lista já é a do texto atual.
+ * `pronto` diz se a lista já é a do texto atual. `endereco`: onde procurar (a
+ * tela do setor e a do administrador têm cada uma o seu).
  */
-export function useContasParecidas(nome: string): { contas: ContaSugerida[]; pronto: boolean } {
+export function useContasParecidas(nome: string, endereco: string): { contas: ContaSugerida[]; pronto: boolean } {
     const busca = nome.trim();
     const [achado, setAchado] = useState<{ busca: string; contas: ContaSugerida[] }>({ busca: '', contas: [] });
 
@@ -22,13 +23,13 @@ export function useContasParecidas(nome: string): { contas: ContaSugerida[]; pro
         if (busca.length < 2) return;
         let valido = true;
         const espera = window.setTimeout(() => {
-            axios.get(route('solicitacoes.setor.contas'), { params: { nome: busca } })
+            axios.get(endereco, { params: { nome: busca } })
                 .then(({ data }) => { if (valido) setAchado({ busca, contas: data.contas ?? [] }); })
                 .catch(() => { if (valido) setAchado({ busca, contas: [] }); });
         }, 250);
 
         return () => { valido = false; window.clearTimeout(espera); };
-    }, [busca]);
+    }, [busca, endereco]);
 
     const pronto = busca.length >= 2 && achado.busca === busca;
 

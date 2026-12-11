@@ -4,8 +4,10 @@ use App\Http\Controllers\Solicitacoes\AcessoDoSetorController;
 use App\Http\Controllers\Solicitacoes\AjustesDoSetorController;
 use App\Http\Controllers\Solicitacoes\MinhasSolicitacoesController;
 use App\Http\Controllers\Solicitacoes\PainelDoSetorController;
+use App\Http\Controllers\Solicitacoes\PessoasDosSetoresController;
 use App\Http\Controllers\Solicitacoes\PublicoController;
 use App\Http\Controllers\Solicitacoes\SetoresController;
+use App\Http\Controllers\Solicitacoes\TodasAsSolicitacoesController;
 use App\Http\Middleware\SetorLogado;
 use Illuminate\Support\Facades\Route;
 
@@ -66,10 +68,33 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
         ->middleware(\App\Http\Middleware\TelaLiberada::class . ':usar-solicitacoes')
         ->name('index');
 
+    // Os avisos de pedido novo na tela de quem está na lista de um setor. Sem a
+    // trava da tela: o aviso chega em qualquer tela do sistema.
+    Route::get('/avisos', [MinhasSolicitacoesController::class, 'avisos'])->middleware('throttle:120,1')->name('avisos');
+
     Route::middleware('can:gerenciar-solicitacoes')->prefix('setores')->name('setores.')->group(function () {
         Route::get('/', [SetoresController::class, 'index'])->name('index');
         Route::post('/', [SetoresController::class, 'store'])->name('store');
         Route::patch('/{setor}', [SetoresController::class, 'update'])->name('update');
         Route::put('/{setor}/senha', [SetoresController::class, 'senha'])->name('senha');
     });
+
+    // Todas as solicitações: o administrador corrige ou exclui pedidos de qualquer setor.
+    Route::middleware('can:gerenciar-solicitacoes')->prefix('todas')->name('todas.')->group(function () {
+        Route::get('/', [TodasAsSolicitacoesController::class, 'index'])->name('index');
+        Route::put('/{solicitacao}', [TodasAsSolicitacoesController::class, 'update'])->name('update');
+        Route::delete('/{solicitacao}', [TodasAsSolicitacoesController::class, 'destroy'])->name('destroy');
+    });
 });
+
+// Configurações › Pessoas dos setores: o administrador liga as pessoas de cada
+// setor às contas do sistema (a mesma lista dos Ajustes do setor).
+Route::middleware(['auth', 'verified', 'can:gerenciar-solicitacoes'])
+    ->prefix('configuracoes/pessoas-dos-setores')->name('configuracoes.pessoas-setores.')->group(function () {
+        Route::get('/', [PessoasDosSetoresController::class, 'index'])->name('index');
+        Route::get('/contas', [PessoasDosSetoresController::class, 'contas'])->middleware('throttle:60,1')->name('contas');
+        Route::post('/{setor}/pessoas', [PessoasDosSetoresController::class, 'criarPessoa'])->name('pessoas.store');
+        Route::patch('/pessoas/{pessoa}', [PessoasDosSetoresController::class, 'atualizarPessoa'])->name('pessoas.update');
+        Route::put('/pessoas/{pessoa}/conta', [PessoasDosSetoresController::class, 'vincularConta'])->name('pessoas.conta');
+        Route::delete('/pessoas/{pessoa}/conta', [PessoasDosSetoresController::class, 'desvincularConta'])->name('pessoas.conta.destroy');
+    });

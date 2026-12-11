@@ -8,6 +8,7 @@ import ChatProvider from '@/Components/chat/ChatProvider';
 import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/AtalhosDaFila';
 import MenuCompras, { areasDeCompras } from '@/Components/painel/MenuCompras';
 import { AvisosDoSetorProvider, PilulaDoSetor } from '@/Components/solicitacoes/AvisosDoSetor';
+import AvisosDaConta from '@/Components/solicitacoes/AvisosDaConta';
 import Avatar from '@/Components/painel/Avatar';
 import Icone from '@/Components/painel/Icone';
 import usePendentesCadastro from '@/Components/cadastro/usePendentesCadastro';
@@ -29,6 +30,14 @@ const SOL = 'M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.
 const LUA = 'M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z';
 const MENU = 'M4 6h16M4 12h16M4 18h16';
 const FECHAR = 'M6 18L18 6M6 6l12 12';
+
+/**
+ * Está em alguma tela de Solicitações? (a do sistema, as de pedir e
+ * acompanhar, que com conta abrem nesta barra, e as do administrador)
+ */
+const emSolicitacoes = () =>
+    route().current('solicitacoes.index') || route().current('solicitacoes.setores.*') || route().current('solicitacoes.todas.*')
+    || route().current('solicitacoes.publico.*') || route().current('solicitacoes.setor.entrar');
 
 /**
  * Está em alguma seção de Configurações?
@@ -153,8 +162,11 @@ export default function AuthenticatedLayout({
             privado (`usuario.{id}`) — ver ChatProvider. */}
         <ChatProvider userId={user.id}>
         {/* Solicitações: com o navegador também logado como setor, os avisos de
-            pedido novo chegam em qualquer tela (cartão à esquerda, som próprio). */}
+            pedido novo chegam em qualquer tela (cartão à esquerda, som próprio).
+            Quem está na lista de um setor com a conta ligada recebe os pedidos
+            para ela (AvisosDaConta), mesmo sem a senha do setor. */}
         <AvisosDoSetorProvider>
+        <AvisosDaConta />
         <div className={`min-h-screen flex flex-col transition-colors duration-200 ${pageBg}`}>
 
             {/* ── NAVBAR ──
@@ -196,7 +208,7 @@ export default function AuthenticatedLayout({
                                 <MenuCompras areas={compras} />
                                 {/* Solicitações: pedir algo a outro setor */}
                                 {can.usarSolicitacoes && (
-                                    <NavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                                    <NavLink href={route('solicitacoes.index')} active={emSolicitacoes()}>
                                         Solicitações
                                     </NavLink>
                                 )}
@@ -335,7 +347,7 @@ export default function AuthenticatedLayout({
                             </>
                         )}
                         {can.usarSolicitacoes && (
-                            <ResponsiveNavLink href={route('solicitacoes.index')} active={route().current('solicitacoes.index') || route().current('solicitacoes.setores.*')}>
+                            <ResponsiveNavLink href={route('solicitacoes.index')} active={emSolicitacoes()}>
                                 Solicitações
                             </ResponsiveNavLink>
                         )}

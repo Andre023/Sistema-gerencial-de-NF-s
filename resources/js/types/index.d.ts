@@ -400,4 +400,6 @@ export type PageProps<T extends Record<string, unknown> = Record<string, unknown
     conversasPendentes?: PendenteChat[];
     /** Solicitações: o setor logado neste navegador (login à parte da conta), se houver */
     setorSolicitacoes?: { id: number; nome: string; abertas: number } | null;
+    /** Solicitações: o setor em que a conta está (a pessoa da lista ligada a ela), se houver */
+    contaNoSetor?: { pessoaId: number; setorId: number; setorNome: string } | null;
 };
