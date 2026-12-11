@@ -2,15 +2,15 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import { Aviso, Botao, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
-import { ChipStatus, LayoutPublico } from '@/Components/solicitacoes/ui';
-import { codigosGuardados, esquecerCodigo, haQuanto, StatusSolicitacao } from '@/lib/solicitacoes';
+import { ChipPrioridade, ChipStatus, LayoutPublico } from '@/Components/solicitacoes/ui';
+import { codigosGuardados, esquecerCodigo, haQuanto, Prioridade, StatusSolicitacao } from '@/lib/solicitacoes';
 
 /**
  * Acompanhar um pedido: pelo código, ou pela lista dos pedidos feitos neste
  * aparelho (o navegador lembra os códigos; o servidor não sabe quem é quem).
  */
 
-interface Guardado { codigo: string; codigoLegivel: string; setor: string | null; tipo: string | null; status: StatusSolicitacao; criadaEm: string | null; resumo: string }
+interface Guardado { codigo: string; codigoLegivel: string; setor: string | null; tipo: string | null; status: StatusSolicitacao; prioridade: Prioridade; criadaEm: string | null; resumo: string }
 
 export default function Buscar({ naoEncontrado }: { naoEncontrado: string | null }) {
     const { p } = usePaletas();
@@ -59,6 +59,7 @@ export default function Buscar({ naoEncontrado }: { naoEncontrado: string | null
                                 <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="min-w-0 flex-1">
                                     <span className="flex flex-wrap items-center gap-2">
                                         <ChipStatus status={s.status} visao="publica" />
+                                        <ChipPrioridade prioridade={s.prioridade} compacto />
                                         <span className="text-sm font-medium" style={{ color: p.TEXT }}>{s.setor}{s.tipo ? ` · ${s.tipo}` : ''}</span>
                                     </span>
                                     <span className="mt-1 block truncate text-sm" style={{ color: p.MUTED }}>{s.resumo}</span>

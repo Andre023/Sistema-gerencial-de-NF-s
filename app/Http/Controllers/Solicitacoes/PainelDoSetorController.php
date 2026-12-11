@@ -32,11 +32,13 @@ class PainelDoSetorController extends Controller
         $aba = in_array($request->query('aba'), self::ABAS, true) ? $request->query('aba') : 'abertas';
         $busca = Str::limit(trim((string) $request->query('busca', '')), 80, '');
 
-        $consulta = Solicitacao::with(['pessoa:id,nome', 'eventos.pessoa:id,nome'])->where('setor_id', $setor->id);
+        $consulta = Solicitacao::with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome'])->where('setor_id', $setor->id);
         match ($aba) {
-            // Primeiro o que ninguém pegou, do mais antigo ao mais novo; depois o que está sendo feito.
+            // Primeiro o que ninguém pegou, depois o que está sendo feito; em
+            // cada grupo, urgente primeiro e, na mesma prioridade, o mais antigo.
             'abertas'    => $consulta->whereIn('status', [Solicitacao::ABERTA, Solicitacao::EM_ANDAMENTO])
-                ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [Solicitacao::ABERTA])->orderBy('id'),
+                ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [Solicitacao::ABERTA])
+                ->orderByRaw(Solicitacao::ordemDaPrioridade())->orderBy('id'),
             'resolvidas' => $consulta->where('status', Solicitacao::RESOLVIDA)->orderByDesc('concluida_em')->orderByDesc('id'),
             'recusadas'  => $consulta->where('status', Solicitacao::RECUSADA)->orderByDesc('concluida_em')->orderByDesc('id'),
             'todas'      => $consulta->orderByDesc('id'),
@@ -83,16 +85,10 @@ class PainelDoSetorController extends Controller
         // Sem "depois": a tela acabou de abrir e só quer saber de onde partir.
         $depois = $request->filled('depois') ? max(0, (int) $request->query('depois')) : null;
 
-        $novas = $depois === null ? collect() : Solicitacao::where('setor_id', $setor->id)->where('id', '>', $depois)->orderBy('id')->limit(10)
+        $novas = $depois === null ? collect() : Solicitacao::with('detalhe.pessoa:id,nome')
+            ->where('setor_id', $setor->id)->where('id', '>', $depois)->orderBy('id')->limit(10)
             ->get(['id', 'codigo', 'tipo', 'descricao', 'solicitante_nome', 'status'])
-            ->map(fn (Solicitacao $s) => [
-                'id'          => $s->id,
-                'codigo'      => $s->codigo,
-                'tipo'        => $s->tipo,
-                'solicitante' => $s->solicitante_nome,
-                'resumo'      => Str::limit(preg_replace('/\s+/u', ' ', $s->descricao), 120),
-                'status'      => $s->status,
-            ]);
+            ->map->paraAviso();
 
         return response()->json([
             'setor'    => $setor->nome,
@@ -180,7 +176,7 @@ class PainelDoSetorController extends Controller
             return $n > 0;
         });
 
-        $atual = $solicitacao->fresh(['setor', 'pessoa:id,nome', 'eventos.pessoa:id,nome']);
+        $atual = $solicitacao->fresh(['setor', 'pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome']);
 
         if (! $mudou) {
             return response()->json(['message' => $this->oQueAconteceu($atual), 'solicitacao' => $atual->paraSetor()], 409);

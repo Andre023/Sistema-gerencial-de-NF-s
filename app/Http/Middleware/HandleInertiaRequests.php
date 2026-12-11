@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Services\Conversas;
 use App\Services\Notificador;
+use App\Support\Solicitacoes\AvisosDaConta;
 use App\Support\Solicitacoes\SessaoDoSetor;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -116,6 +117,11 @@ class HandleInertiaRequests extends Middleware
             // da conta). Com ele, os avisos de pedido novo chegam em qualquer
             // tela do sistema, e não só no painel do setor.
             'setorSolicitacoes' => fn() => SessaoDoSetor::resumo($request),
+
+            // Solicitações: o setor em que a CONTA está (a pessoa da lista ligada
+            // a ela). Com ele, os pedidos para ela chegam em qualquer tela, sem a
+            // senha do setor. Uma consulta pela chave única de user_id.
+            'contaNoSetor' => $user ? fn() => AvisosDaConta::resumo($user) : null,
 
             /*
              * Mensagens de uma ação (ex.: "Nota movida.") — o layout mostra como

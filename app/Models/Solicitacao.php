@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Um pedido feito a um setor. O caminho é sempre o mesmo:
@@ -14,6 +15,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * Quem pede vê a situação pelo link do código. QUEM está fazendo só o setor vê
  * (paraPublico() nunca leva a pessoa).
+ *
+ * Quem pede também diz a prioridade e pode escolher a pessoa do setor que
+ * precisa atender ("Para: Maria"). Isso mora em solicitacao_detalhes (ver
+ * SolicitacaoDetalhe); pedido sem essa linha é prioridade normal, sem pessoa.
  */
 class Solicitacao extends Model
 {
@@ -23,6 +28,11 @@ class Solicitacao extends Model
     public const RECUSADA = 'recusada';
 
     public const STATUS = [self::ABERTA, self::EM_ANDAMENTO, self::RESOLVIDA, self::RECUSADA];
+
+    /** Da mais leve para a mais urgente. */
+    public const PRIORIDADES = ['baixa', 'normal', 'alta', 'urgente'];
+
+    public const PRIORIDADE_PADRAO = 'normal';
 
     /** Sem 0/O e 1/I: o código é lido e digitado por gente. */
     private const ALFABETO = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -52,6 +62,27 @@ class Solicitacao extends Model
     public function eventos(): HasMany
     {
         return $this->hasMany(SolicitacaoEvento::class, 'solicitacao_id')->orderBy('id');
+    }
+
+    /** Prioridade e pessoa escolhida por quem pediu. */
+    public function detalhe(): HasOne
+    {
+        return $this->hasOne(SolicitacaoDetalhe::class, 'solicitacao_id');
+    }
+
+    public function prioridade(): string
+    {
+        return $this->detalhe?->prioridade ?? self::PRIORIDADE_PADRAO;
+    }
+
+    /**
+     * Para ordenar a fila: urgente 0, alta 1, normal 2, baixa 3. Pedido sem
+     * detalhe (anterior à prioridade) conta como normal.
+     */
+    public static function ordemDaPrioridade(): string
+    {
+        return "COALESCE((SELECT CASE d.prioridade WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'baixa' THEN 3 ELSE 2 END"
+            . ' FROM solicitacao_detalhes d WHERE d.solicitacao_id = solicitacoes.id), 2)';
     }
 
     /** 8 caracteres de 32 possíveis: mais de um trilhão de códigos. */
@@ -100,10 +131,28 @@ class Solicitacao extends Model
             'descricao'   => $this->descricao,
             'solicitante' => $this->solicitante_nome,
             'status'      => $this->status,
+            // O que quem pediu escolheu: pode ver de volta. Quem está FAZENDO não vem.
+            'prioridade'  => $this->prioridade(),
+            'paraQuem'    => $this->detalhe?->pessoa?->nome,
             'resposta'    => $this->concluida() ? $this->resposta : null,
             'criadaEm'    => $this->created_at?->toIso8601String(),
             'assumidaEm'  => $this->assumida_em?->toIso8601String(),
             'concluidaEm' => $this->concluida_em?->toIso8601String(),
+        ];
+    }
+
+    /** O cartão de aviso de pedido novo (para o setor e para a conta de quem está nele). */
+    public function paraAviso(): array
+    {
+        return [
+            'id'          => $this->id,
+            'codigo'      => $this->codigo,
+            'tipo'        => $this->tipo,
+            'solicitante' => $this->solicitante_nome,
+            'resumo'      => \Illuminate\Support\Str::limit(preg_replace('/\s+/u', ' ', $this->descricao), 120),
+            'status'      => $this->status,
+            'prioridade'  => $this->prioridade(),
+            'paraQuem'    => $this->detalhe?->pessoa?->nome,
         ];
     }
 
@@ -116,6 +165,7 @@ class Solicitacao extends Model
             'resposta'  => $this->resposta,
             'daConta'   => $this->solicitante_user_id !== null,
             'pessoa'    => $this->pessoa ? ['id' => $this->pessoa->id, 'nome' => $this->pessoa->nome] : null,
+            'paraPessoaId' => $this->detalhe?->pessoa_id,
             'eventos'   => $this->eventos->map(fn (SolicitacaoEvento $e) => [
                 'tipo'   => $e->tipo,
                 'pessoa' => $e->pessoa?->nome,

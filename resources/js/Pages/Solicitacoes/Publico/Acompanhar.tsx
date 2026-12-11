@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link, router } from '@inertiajs/react';
 import { Cartao, usePaletas } from '@/Components/padaria/ui';
-import { BotaoCopiar, ChipStatus, LayoutPublico } from '@/Components/solicitacoes/ui';
+import { BotaoCopiar, ChipPrioridade, ChipStatus, LayoutPublico } from '@/Components/solicitacoes/ui';
 import { dataHora, guardarCodigo, SolicitacaoPublica } from '@/lib/solicitacoes';
 
 /**
@@ -58,9 +58,13 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
                         <h2 className="text-lg font-semibold" style={{ color: p.TEXT }}>{s.tipo ?? 'Pedido'}</h2>
                         <p className="mt-0.5 text-xs" style={{ color: p.MUTED }}>
                             Código <span className="font-mono font-semibold" style={{ color: p.TEXT }}>{s.codigoLegivel}</span> · feito por {s.solicitante}
+                            {s.paraQuem && <> · para {s.paraQuem}</>}
                         </p>
                     </div>
-                    <ChipStatus status={s.status} visao="publica" />
+                    <span className="flex flex-wrap items-center gap-2">
+                        <ChipPrioridade prioridade={s.prioridade} />
+                        <ChipStatus status={s.status} visao="publica" />
+                    </span>
                 </div>
 
                 <ol className="mt-5 grid gap-3 sm:grid-cols-3" aria-label="Andamento do pedido">

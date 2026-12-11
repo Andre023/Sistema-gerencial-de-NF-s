@@ -3,8 +3,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import Icone from '@/Components/painel/Icone';
 import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { useTheme } from '@/Contexts/ThemeContext';
-import { copiar, corDaSolicitacao, corDoStatus, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR } from '@/lib/solicitacoes';
-import { INBOX } from './AvisosDoSetor';
+import { copiar, corDaPrioridade, corDaSolicitacao, corDoStatus, INBOX, Prioridade, PRIORIDADES, ROTULO_PRIORIDADE, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR, textoSobre } from '@/lib/solicitacoes';
 
 /** Peças comuns às telas de Solicitações. */
 
@@ -108,6 +107,49 @@ export function ChipStatus({ status, visao, children }: { status: StatusSolicita
             <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: cor }} aria-hidden />
             <span className="truncate">{children ?? (visao === 'publica' ? STATUS_PUBLICO[status] : STATUS_SETOR[status])}</span>
         </span>
+    );
+}
+
+/**
+ * A prioridade do pedido, na cor dela (verde, azul, laranja, vermelho). Urgente
+ * vem cheio, para saltar aos olhos na fila e no aviso.
+ */
+export function ChipPrioridade({ prioridade, compacto }: { prioridade: Prioridade; compacto?: boolean }) {
+    const { p } = usePaletas();
+    const cor = corDaPrioridade(prioridade, p);
+    const cheio = prioridade === 'urgente';
+    return (
+        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full font-semibold ${compacto ? 'px-2 text-[11px] leading-5' : 'px-2.5 py-0.5 text-xs'}`}
+            title={`Prioridade ${ROTULO_PRIORIDADE[prioridade].toLowerCase()}`}
+            style={cheio ? { background: cor, color: textoSobre(cor), border: `1px solid ${cor}` } : { background: cor + '1c', color: cor, border: `1px solid ${cor}55` }}>
+            {!compacto && <span className="sr-only">Prioridade </span>}
+            {ROTULO_PRIORIDADE[prioridade] ?? 'Normal'}
+        </span>
+    );
+}
+
+/** Os botões de escolher a prioridade, cada um na sua cor; o escolhido fica cheio. */
+export function EscolhaDePrioridade({ valor, onChange }: { valor: Prioridade; onChange: (prioridade: Prioridade) => void }) {
+    const { p } = usePaletas();
+    return (
+        <div role="radiogroup" aria-label="Prioridade" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {PRIORIDADES.map(x => {
+                const cor = corDaPrioridade(x.id, p);
+                const marcado = x.id === valor;
+                const texto = marcado ? textoSobre(cor) : cor;
+                return (
+                    <button key={x.id} type="button" role="radio" aria-checked={marcado} onClick={() => onChange(x.id)}
+                        className="rounded-lg px-3 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                        style={{ background: marcado ? cor : cor + '14', border: `1.5px solid ${marcado ? cor : cor + '66'}`, outlineColor: cor }}>
+                        <span className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: texto }}>
+                            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: texto }} aria-hidden />
+                            {x.rotulo}
+                        </span>
+                        <span className="mt-0.5 block text-xs" style={{ color: marcado ? texto : p.MUTED, opacity: marcado ? 0.85 : 1 }}>{x.dica}</span>
+                    </button>
+                );
+            })}
+        </div>
     );
 }
 

@@ -8,6 +8,7 @@ import ChatProvider from '@/Components/chat/ChatProvider';
 import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/AtalhosDaFila';
 import MenuCompras, { areasDeCompras } from '@/Components/painel/MenuCompras';
 import { AvisosDoSetorProvider, PilulaDoSetor } from '@/Components/solicitacoes/AvisosDoSetor';
+import AvisosDaConta from '@/Components/solicitacoes/AvisosDaConta';
 import Avatar from '@/Components/painel/Avatar';
 import Icone from '@/Components/painel/Icone';
 import usePendentesCadastro from '@/Components/cadastro/usePendentesCadastro';
@@ -153,8 +154,11 @@ export default function AuthenticatedLayout({
             privado (`usuario.{id}`) — ver ChatProvider. */}
         <ChatProvider userId={user.id}>
         {/* Solicitações: com o navegador também logado como setor, os avisos de
-            pedido novo chegam em qualquer tela (cartão à esquerda, som próprio). */}
+            pedido novo chegam em qualquer tela (cartão à esquerda, som próprio).
+            Quem está na lista de um setor com a conta ligada recebe os pedidos
+            para ela (AvisosDaConta), mesmo sem a senha do setor. */}
         <AvisosDoSetorProvider>
+        <AvisosDaConta />
         <div className={`min-h-screen flex flex-col transition-colors duration-200 ${pageBg}`}>
 
             {/* ── NAVBAR ──

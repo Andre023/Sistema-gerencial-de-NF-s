@@ -15,7 +15,8 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  *
  * A tela abre para TODO MUNDO; o que muda por papel é a lista à esquerda:
  *
- *   • Usuários, Perfis de acesso, Campanha, Fornecedores, Novidades — só admin
+ *   • Usuários, Perfis de acesso, Pessoas dos setores, Campanha,
+ *     Fornecedores, Novidades                                         — só admin
  *   • Matriz/Filial                    — todos menos o visitante
  *   • Consignados, Feira, Uso e consumo — todos (o visitante só olha)
  *
@@ -23,7 +24,7 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  * Gate, e digitar o endereço de uma seção proibida dá 403.
  */
 
-type Secao = 'usuarios' | 'perfis' | 'desempenho' | 'tipos-card' | 'campanha' | 'fornecedores' | 'novidades' | 'matriz-filial' | MarcaSlug;
+type Secao = 'usuarios' | 'perfis' | 'pessoas-setores' | 'desempenho' | 'tipos-card' | 'campanha' | 'fornecedores' | 'novidades' | 'matriz-filial' | MarcaSlug;
 
 interface ItemSecao {
     id: Secao;
@@ -48,6 +49,9 @@ const ICONE_MARCA = 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.8
 // Escudo com visto: quais telas cada setor vê.
 const ICONE_PERFIS = 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z';
 
+// Caixa de entrada com pessoa: quem atende os pedidos de cada setor.
+const ICONE_PESSOAS_SETORES = 'M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z';
+
 // Batimento: o pulso do sistema (está rápido?).
 const ICONE_DESEMPENHO = 'M3 12h4l3-8 4 16 3-8h4';
 
@@ -71,6 +75,14 @@ const secoesDoSistema = (): ItemSecao[] => [
         href: route('perfis.index'),
         icone: ICONE_PERFIS,
         visivel: can => can.gerenciarUsuarios,
+    },
+    {
+        id: 'pessoas-setores',
+        titulo: 'Pessoas dos setores',
+        descricao: 'Quem atende em cada setor das Solicitações e a conta de cada um',
+        href: route('configuracoes.pessoas-setores.index'),
+        icone: ICONE_PESSOAS_SETORES,
+        visivel: can => can.gerenciarSolicitacoes,
     },
     {
         id: 'desempenho',
