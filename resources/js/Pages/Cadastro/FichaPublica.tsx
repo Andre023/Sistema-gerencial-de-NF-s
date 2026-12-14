@@ -4,7 +4,7 @@ import axios from 'axios';
 import { usePaleta } from '@/lib/tema';
 import {
     CampoFicha, ConfigFicha, DICAS_CAMPO, ehDadoDaEmpresa, filtrarDigitacao, normalizarCnpj,
-    reduzirImagem, somenteDigitos, tecladoDoCampo, validarCampo,
+    nomeDaFoto, reduzirImagem, somenteDigitos, tecladoDoCampo, validarCampo,
 } from '@/lib/fichaCadastro';
 
 /**
@@ -172,7 +172,7 @@ export default function FichaPublica({ config }: { config: ConfigFicha }) {
             dados.append(id, String(valor ?? ''));
         }
         for (const [id, valor] of Object.entries(produto.valores.extras)) dados.append(`extras[${id}]`, valor);
-        produto.fotos.forEach((foto, i) => dados.append('fotos[]', foto.blob, `foto-${i + 1}.webp`));
+        produto.fotos.forEach((foto, i) => dados.append('fotos[]', foto.blob, nomeDaFoto(foto.blob, i + 1)));
         dados.append('formRevision', String(config.revision));
         dados.append('formSchemaVersion', String(config.schemaVersion));
         return dados;
