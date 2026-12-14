@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Solicitacoes\AcessoDoSetorController;
 use App\Http\Controllers\Solicitacoes\AjustesDoSetorController;
+use App\Http\Controllers\Solicitacoes\EstatisticasDasSolicitacoesController;
 use App\Http\Controllers\Solicitacoes\MinhasSolicitacoesController;
 use App\Http\Controllers\Solicitacoes\PainelDoSetorController;
 use App\Http\Controllers\Solicitacoes\PessoasDosSetoresController;
@@ -30,6 +31,8 @@ Route::name('solicitacoes.publico.')->group(function () {
     Route::get('/acompanhar', [PublicoController::class, 'buscar'])->middleware('throttle:60,1')->name('buscar');
     Route::post('/acompanhar/situacoes', [PublicoController::class, 'situacoes'])->middleware('throttle:30,1')->name('situacoes');
     Route::get('/acompanhar/{codigo}', [PublicoController::class, 'acompanhar'])->middleware('throttle:60,1')->name('acompanhar');
+    // Quem pediu desfaz o pedido enquanto ninguém do setor começou a fazer.
+    Route::post('/acompanhar/{codigo}/desfazer', [PublicoController::class, 'desfazer'])->middleware('throttle:20,1')->name('desfazer');
 });
 
 Route::prefix('setor')->name('solicitacoes.setor.')->group(function () {
@@ -94,6 +97,12 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
         Route::delete('/{solicitacao}', [TodasAsSolicitacoesController::class, 'destroy'])->name('destroy');
     });
 });
+
+// Estatísticas › Solicitações (só o administrador): quanto demora, a média de
+// atendimento e quem tem feito.
+Route::middleware(['auth', 'verified', 'can:gerenciar-solicitacoes'])
+    ->get('/estatisticas/solicitacoes', [EstatisticasDasSolicitacoesController::class, 'index'])
+    ->name('estatisticas.solicitacoes');
 
 // Configurações › Pessoas dos setores: o administrador liga as pessoas de cada
 // setor às contas do sistema (a mesma lista dos Ajustes de cada setor).

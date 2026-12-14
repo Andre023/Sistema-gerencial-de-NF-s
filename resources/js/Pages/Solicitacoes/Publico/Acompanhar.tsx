@@ -4,6 +4,7 @@ import { Cartao, usePaletas } from '@/Components/padaria/ui';
 import { BotaoCopiar, ChipPrioridade, ChipStatus, useQuemEsta } from '@/Components/solicitacoes/ui';
 import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
 import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+import DesfazerPedido from '@/Components/solicitacoes/DesfazerPedido';
 
 import { dataHora, guardarCodigo, SolicitacaoPublica } from '@/lib/solicitacoes';
 
@@ -95,6 +96,15 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
                     <p className="text-xs font-medium" style={{ color: p.MUTED }}>O que foi pedido</p>
                     <p className="mt-1 whitespace-pre-wrap break-words text-sm" style={{ color: p.TEXT }}>{s.descricao}</p>
                 </div>
+
+                {/* Ninguém do setor pegou ainda: quem pediu pode desfazer (não há editar). */}
+                <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'}
+                    moldura={botao => (
+                        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3" style={{ background: p.BG, border: `1px solid ${p.BORDER}` }}>
+                            <p className="text-sm" style={{ color: p.MUTED }}>Ninguém do setor começou ainda. Precisa mudar algo? Desfaça o pedido e faça outro.</p>
+                            {botao}
+                        </div>
+                    )} />
 
                 {!terminou && <p className="mt-5 text-xs" style={{ color: p.MUTED }}>Esta página se atualiza sozinha enquanto estiver aberta.</p>}
             </Cartao>

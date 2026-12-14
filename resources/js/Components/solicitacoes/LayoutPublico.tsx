@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import Icone from '@/Components/painel/Icone';
 import { usePaletas } from '@/Components/padaria/ui';
@@ -22,6 +22,8 @@ export default function LayoutPublico({ titulo, caminho, children, largura = 'ma
 }) {
     const { p } = usePaletas();
     const { temConta, setor } = useQuemEsta();
+    // Sem conta, a barra do sistema (que mostra os avisos) não aparece: o recado vem aqui em cima.
+    const sucesso = (usePage().props as { flash?: { sucesso?: string | null } }).flash?.sucesso ?? null;
     const acompanhar = (
         <Link href={route('solicitacoes.publico.buscar')} className="shrink-0 rounded-md px-2.5 py-1.5 text-sm font-medium hover:opacity-80" style={{ color: p.ACCENT }}>
             Acompanhar um pedido
@@ -67,6 +69,11 @@ export default function LayoutPublico({ titulo, caminho, children, largura = 'ma
                         <BotaoTema />
                     </nav>
                 </header>
+                {sucesso && (
+                    <div role="status" className="rounded-lg px-4 py-3 text-sm" style={{ background: p.GREEN + '14', color: p.TEXT, border: `1px solid ${p.GREEN}55` }}>
+                        {sucesso}
+                    </div>
+                )}
                 {children}
             </div>
         </main>

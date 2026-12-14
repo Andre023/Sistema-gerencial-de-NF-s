@@ -34,6 +34,21 @@ class Solicitacao extends Model
 
     public const PRIORIDADE_PADRAO = 'normal';
 
+    /**
+     * Pedido de um tipo com o formato do ERP (o "Acerto de estoque") é sempre
+     * da prioridade mais alta: o formulário nem pergunta (pedido de 14/12/2026).
+     */
+    public const PRIORIDADE_DO_ERP = 'urgente';
+
+    /**
+     * A cor da demora de um pedido em aberto (pedido de 14/12/2026): amarelo
+     * no primeiro dia, laranja a partir de 1 dia, vermelho a partir de 3 dias.
+     * As mesmas horas estão em resources/js/lib/solicitacoes.ts (DEMORA).
+     */
+    public const DEMORA_LARANJA_HORAS = 24;
+
+    public const DEMORA_VERMELHO_HORAS = 72;
+
     /** Sem 0/O e 1/I: o código é lido e digitado por gente. */
     private const ALFABETO = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 

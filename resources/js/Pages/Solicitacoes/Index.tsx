@@ -5,8 +5,9 @@ import { Cartao, classeEntrada, estiloEntrada, LinkBotao, Pagina, Paginacao, use
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
-import { ChipPrioridade, ChipStatus } from '@/Components/solicitacoes/ui';
-import { dataHora, EventoSolicitacao, haQuanto, ResumoDoErp, SolicitacaoPublica, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
+import { ChipPrioridade, ChipStatus, estiloDoCartao, SeloDaDemora, useRelogio } from '@/Components/solicitacoes/ui';
+import DesfazerPedido from '@/Components/solicitacoes/DesfazerPedido';
+import { dataHora, EventoSolicitacao, ResumoDoErp, SolicitacaoPublica, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * Solicitações, dentro do sistema: pedir algo a um setor e acompanhar os
@@ -274,10 +275,11 @@ function Pedido({ s, doSetor, doErp }: { s: PedidoDaLista; doSetor: boolean; doE
     const longo = s.descricao.length > 240 || s.descricao.split('\n').length > 3;
     const titulo = doSetor ? (s.tipo ?? 'Pedido') : `${s.setor ?? ''}${s.tipo ? ` · ${s.tipo}` : ''}`;
     const concluida = s.status === 'resolvida' || s.status === 'recusada';
+    // A cor do cartão é a da demora (amarelo → laranja → vermelho); "Para você" fica no texto.
+    const agora = useRelogio();
 
     return (
-        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} onClick={cliqueNoCartao(() => setVendo(true))}
-            style={{ background: p.SURFACE, border: `1px solid ${s.paraVoce && !concluida ? p.ACCENT + '66' : p.BORDER}` }}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} onClick={cliqueNoCartao(() => setVendo(true))} style={estiloDoCartao(s, p, agora)}>
             <div className="space-y-2 px-4 py-3 sm:px-5">
                 <div className="flex flex-wrap items-center gap-2">
                     <ChipPrioridade prioridade={s.prioridade} compacto />
@@ -288,7 +290,7 @@ function Pedido({ s, doSetor, doErp }: { s: PedidoDaLista; doSetor: boolean; doE
                     {doSetor && (s.paraVoce || s.paraQuem) && (
                         <span className="text-xs font-medium" style={{ color: s.paraVoce ? p.ACCENT : p.MUTED }}>{s.paraVoce ? 'Para você' : `Para ${s.paraQuem}`}</span>
                     )}
-                    <span className="ml-auto text-xs" style={{ color: p.MUTED }} title={dataHora(s.criadaEm)}>{haQuanto(s.criadaEm)}</span>
+                    <span className="ml-auto"><SeloDaDemora criadaEm={s.criadaEm} status={s.status} agora={agora} /></span>
                 </div>
 
                 <div>
@@ -313,13 +315,22 @@ function Pedido({ s, doSetor, doErp }: { s: PedidoDaLista; doSetor: boolean; doE
                     <span className="font-mono">{s.codigoLegivel}</span>
                     <span>{dataHora(s.criadaEm)}</span>
                     {!doSetor && (
-                        <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="ml-auto font-medium" style={{ color: p.ACCENT }}>Acompanhar</Link>
+                        <span className="ml-auto flex items-center gap-3">
+                            {/* Ninguém do setor pegou ainda: dá para desfazer (não há editar). */}
+                            <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista compacto />
+                            <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="font-medium" style={{ color: p.ACCENT }}>Acompanhar</Link>
+                        </span>
                     )}
                 </p>
             </div>
             {vendo && (
                 <DetalhesDoPedido s={s} visao={doSetor ? 'setor' : 'publica'} doErp={doErp} aoFechar={() => setVendo(false)}
-                    rodape={!doSetor && <LinkBotao href={route('solicitacoes.publico.acompanhar', s.codigo)}>Abrir a página do pedido</LinkBotao>} />
+                    rodape={!doSetor && (
+                        <>
+                            <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista />
+                            <LinkBotao href={route('solicitacoes.publico.acompanhar', s.codigo)}>Abrir a página do pedido</LinkBotao>
+                        </>
+                    )} />
             )}
         </li>
     );

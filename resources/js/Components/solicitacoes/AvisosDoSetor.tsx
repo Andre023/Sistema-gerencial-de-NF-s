@@ -26,6 +26,11 @@ import { ChipPrioridade } from './ui';
  * escolheu, para quem é. Urgente vem por cima, e alta e urgente ficam na tela
  * até alguém fechar (as outras somem em 15 segundos).
  *
+ * Pedido em que quem pediu escolheu uma pessoa: a fila mostra, mas o AVISO só
+ * aparece no navegador em que a conta dessa pessoa está aberta junto com o
+ * setor (o servidor filtra, ver PainelDoSetorController::avisos). Antes,
+ * todo computador logado no setor recebia (defeito de 14/12/2026).
+ *
  * O cartão e a pilha também servem aos avisos da CONTA de quem está na lista
  * do setor (ver AvisosDaConta).
  */
@@ -152,9 +157,11 @@ export function AvisosDoSetorProvider({ setor: setorDado, ultimaId, aoMudar, aoE
             setAbertas(data.abertas);
             ultimaPorSetor.set(setorId, Math.max(anterior ?? 0, data.ultimaId ?? 0));
 
+            // A lista recarrega com qualquer pedido novo; o AVISO (cartão, som, Windows) só
+            // vem dos que o servidor mandou: pedido para uma pessoa só avisa a conta dela.
+            if (recarregar && anterior !== undefined && (data.ultimaId ?? 0) > anterior) aoMudarRef.current?.();
             const novas: NovaSolicitacao[] = data.novas ?? [];
             if (anterior !== undefined && novas.length) {
-                if (recarregar) aoMudarRef.current?.();
                 const pedidos = novas.filter(n => n.status === 'aberta');
                 if (pedidos.length) {
                     setAvisos(a => juntarAvisos(a, pedidos.map(n => ({ ...n, chave: `${n.id}` }))));

@@ -196,7 +196,7 @@ export function BarrasH({ items, cor, p }: {
                             {item.label}
                         </span>
                         <div className="flex-1 rounded-full h-5 min-w-0" style={{ background: p.BAR_BG }}>
-                            <div className="h-5 rounded-full flex items-center justify-end pr-2 transition-all duration-500"
+                            <div className={`h-5 rounded-full flex items-center justify-end transition-all duration-500 ${dentro ? 'pr-2' : ''}`}
                                 style={{ width: `${Math.max(larg, item.valor > 0 ? 2 : 0)}%`, background: item.cor ?? cor }}>
                                 {dentro && (
                                     <span className="text-xs font-semibold tabular-nums text-white">{item.valor}</span>

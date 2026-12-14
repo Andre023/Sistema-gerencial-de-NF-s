@@ -1,7 +1,7 @@
 import { FormEvent, ReactNode, useEffect, useMemo } from 'react';
 import { useForm } from '@inertiajs/react';
 import { Campo, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
-import { Contador, EscolhaDePrioridade, useQuemEsta } from '@/Components/solicitacoes/ui';
+import { ChipPrioridade, Contador, EscolhaDePrioridade, useQuemEsta } from '@/Components/solicitacoes/ui';
 import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
 import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
 import { PreviaDoErp } from '@/Components/solicitacoes/Erp';
@@ -30,7 +30,8 @@ export default function Formulario({ setor, tipos, pessoas, conta }: {
         nome: conta?.nome ?? '', tipo: '', pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
     });
 
-    const doErp = !!tipos.find(t => String(t.id) === form.data.tipo)?.erp;
+    const tipoEscolhido = tipos.find(t => String(t.id) === form.data.tipo);
+    const doErp = !!tipoEscolhido?.erp;
     const previa = useMemo(() => (doErp ? formatarParaErp(form.data.descricao) : null), [doErp, form.data.descricao]);
     const maximo = doErp ? MAX_TEXTO_ERP : 2000;
 
@@ -109,9 +110,16 @@ export default function Formulario({ setor, tipos, pessoas, conta }: {
 
                     {previa && (previa.linhas.length > 0 || previa.erros.length > 0) && <PreviaDoErp linhas={previa.linhas} erros={previa.erros} />}
 
-                    <Grupo rotulo="Prioridade" erro={form.errors.prioridade}>
-                        <EscolhaDePrioridade valor={form.data.prioridade} onChange={v => form.setData('prioridade', v)} />
-                    </Grupo>
+                    {/* Acerto de estoque (tipo do ERP) é sempre urgente: não pergunta. */}
+                    {doErp ? (
+                        <p className="flex flex-wrap items-center gap-2 text-sm" style={{ color: p.MUTED }}>
+                            <ChipPrioridade prioridade="urgente" /> {tipoEscolhido?.nome ?? 'Este pedido'} vai sempre como urgente.
+                        </p>
+                    ) : (
+                        <Grupo rotulo="Prioridade" erro={form.errors.prioridade}>
+                            <EscolhaDePrioridade valor={form.data.prioridade} onChange={v => form.setData('prioridade', v)} />
+                        </Grupo>
+                    )}
 
                     {/* Campo-isca: escondido de pessoas; robô costuma preencher. */}
                     <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">

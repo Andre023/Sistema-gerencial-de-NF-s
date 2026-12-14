@@ -113,6 +113,26 @@ export function corDoStatus(status: StatusSolicitacao, p: Palette): string {
  */
 export const corDaSolicitacao = (p: Palette) => p.TEAL;
 
+/**
+ * A demora de um pedido em aberto (na fila ou sendo feito), contada desde o
+ * pedido: amarelo no primeiro dia, laranja a partir de 1 dia, vermelho a
+ * partir de 3 dias (pedido de 14/12/2026). As mesmas horas estão no servidor
+ * (Solicitacao::DEMORA_*), para as Estatísticas contarem igual. Pedido
+ * resolvido ou recusado não tem demora.
+ */
+export const DEMORA = { laranja: 24, vermelho: 72 } as const;
+export type NivelDaDemora = 'amarelo' | 'laranja' | 'vermelho';
+
+export function nivelDaDemora(criadaEm: string | null, status: StatusSolicitacao, agora = Date.now()): NivelDaDemora | null {
+    if (!criadaEm || status === 'resolvida' || status === 'recusada') return null;
+    const horas = (agora - new Date(criadaEm).getTime()) / 3_600_000;
+    return horas >= DEMORA.vermelho ? 'vermelho' : horas >= DEMORA.laranja ? 'laranja' : 'amarelo';
+}
+
+export function corDaDemora(nivel: NivelDaDemora, p: Palette): string {
+    return { amarelo: p.AMBER, laranja: p.ORANGE, vermelho: p.RED }[nivel];
+}
+
 /** "há 5 minutos", "há 2 dias". */
 export function haQuanto(iso: string | null): string {
     if (!iso) return '';

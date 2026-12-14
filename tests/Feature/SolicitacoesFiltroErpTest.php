@@ -259,7 +259,8 @@ class SolicitacoesFiltroErpTest extends TestCase
     public function test_fila_filtrada_pelo_tipo_do_erp_baixa_o_txt(): void
     {
         $um = $this->acerto("7891234567890;12,5\n123;4");
-        $urgente = $this->acerto('555;1', ['prioridade' => 'urgente']);
+        // Desde 14/12/2026 todo Acerto de estoque é urgente (a prioridade mandada não vale).
+        $urgente = $this->acerto('555;1', ['prioridade' => 'baixa']);
         $resolvido = $this->acerto('999;9');
         $resolvido->update(['status' => Solicitacao::RESOLVIDA]);
         $this->pedir($this->eficiencia, ['tipo' => $this->etiqueta->id]);
@@ -277,9 +278,10 @@ class SolicitacoesFiltroErpTest extends TestCase
                     'foraDoFormato' => [Solicitacao::codigoLegivel($antigo->codigo)], 'totalForaDoFormato' => 1,
                 ]));
 
-        // Em aberto (a aba padrão), na ordem da fila: urgente primeiro. CRLF no fim de cada linha.
+        // Em aberto (a aba padrão), na ordem da fila: todos urgentes, o mais antigo primeiro. CRLF no fim de cada linha.
+        $this->assertSame('urgente', $urgente->prioridade());
         $resposta = $this->get(route('solicitacoes.setor.erp', ['tipo' => $this->acerto->id]))->assertOk();
-        $this->assertSame("00000000000555;0000001.000\r\n07891234567890;0000012.500\r\n00000000000123;0000004.000\r\n", $resposta->getContent());
+        $this->assertSame("07891234567890;0000012.500\r\n00000000000123;0000004.000\r\n00000000000555;0000001.000\r\n", $resposta->getContent());
         $this->assertStringStartsWith('text/plain', $resposta->headers->get('Content-Type'));
         $this->assertMatchesRegularExpression('/attachment; filename="acerto-de-estoque-\d{4}-\d{2}-\d{2}-\d{6}\.txt"/', $resposta->headers->get('Content-Disposition'));
 

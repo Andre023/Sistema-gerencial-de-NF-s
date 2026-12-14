@@ -40,4 +40,12 @@ return [
 
     // O Hipermon avisa os admins no chat no máximo uma vez a cada X horas por motivo.
     'aviso_a_cada_horas' => 3,
+
+    // Quem recebe esses avisos (pedido de 14/12/2026): só estas contas de
+    // administrador — na produção, 1 = Administrador, 5 = André, 7 = Samuell.
+    // Os outros administradores não recebem o aviso técnico. Para trocar sem
+    // mexer no código: DESEMPENHO_AVISAR=1,5,7 no .env (e config:cache). Se
+    // nenhuma delas for administradora (conta apagada ou rebaixada), o aviso
+    // vai para todos os administradores, para nunca se perder.
+    'avisar_contas' => array_values(array_filter(array_map('intval', explode(',', (string) env('DESEMPENHO_AVISAR', '1,5,7'))))),
 ];

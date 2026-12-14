@@ -4,12 +4,15 @@ import { useTheme } from '@/Contexts/ThemeContext';
 import { animacaoPainel, estiloNav, SetaMenu } from '@/Components/painel/estiloNav';
 
 /**
- * As áreas de compras numa aba só: Padaria, Campanha de aniversário e
- * Cadastro de produtos (as três vieram, no todo ou em parte, do Hiper
- * Compras). Separadas, eram três abas a mais na barra.
+ * As gavetas da barra: uma aba que abre um menu com várias telas.
  *
- * A aba fica marcada quando a tela aberta é de uma delas, e o número de
- * fichas pendentes do Cadastro aparece nela mesmo com o menu fechado.
+ *   • Compras: Padaria, Campanha de aniversário e Cadastro de produtos (as
+ *     três vieram, no todo ou em parte, do Hiper Compras);
+ *   • Estatísticas: Gerais, Fornecedores (o dossiê) e Solicitações (só o
+ *     administrador) — pedido de 14/12/2026.
+ *
+ * A aba fica marcada quando a tela aberta é de uma delas, e um contador (as
+ * fichas pendentes do Cadastro) aparece nela mesmo com o menu fechado.
  */
 
 export interface AreaDeCompras { rota: string; padrao: string; rotulo: string; descricao: string; contador?: number }
@@ -24,6 +27,15 @@ export function areasDeCompras(can: { usarPadaria?: boolean; usarCampanha?: bool
     ];
 }
 
+/** Estatísticas: cada tela pelo que a conta pode ver. */
+export function areasDeEstatisticas(can: { verEstatisticas?: boolean; verDossie?: boolean; gerenciarSolicitacoes?: boolean }): AreaDeCompras[] {
+    return [
+        ...(can.verEstatisticas ? [{ rota: 'estatisticas.index', padrao: 'estatisticas.index', rotulo: 'Gerais', descricao: 'Notas: entrada, atendimento, motivos e lojas' }] : []),
+        ...(can.verDossie ? [{ rota: 'dossie.index', padrao: 'dossie.*', rotulo: 'Fornecedores', descricao: 'O dossiê de cada fornecedor' }] : []),
+        ...(can.gerenciarSolicitacoes ? [{ rota: 'estatisticas.solicitacoes', padrao: 'estatisticas.solicitacoes', rotulo: 'Solicitações', descricao: 'Quanto demora, média de atendimento e quem tem feito' }] : []),
+    ];
+}
+
 const Contador = ({ n, classe }: { n: number; classe: string }) => (
     <span className={`rounded-full px-1.5 text-[11px] font-semibold leading-[18px] tabular-nums ${classe}`} aria-label={`${n} ficha(s) pendente(s)`}>
         {n > 99 ? '99+' : n}
@@ -31,6 +43,10 @@ const Contador = ({ n, classe }: { n: number; classe: string }) => (
 );
 
 export default function MenuCompras({ areas }: { areas: AreaDeCompras[] }) {
+    return <MenuDeAreas titulo="Compras" areas={areas} />;
+}
+
+export function MenuDeAreas({ titulo, areas }: { titulo: string; areas: AreaDeCompras[] }) {
     const { isDark } = useTheme();
     const e = estiloNav(isDark);
     const ativa = areas.some(a => route().current(a.padrao));
@@ -45,7 +61,7 @@ export default function MenuCompras({ areas }: { areas: AreaDeCompras[] }) {
                 aria-current={ativa ? 'page' : undefined}
                 className={`group relative inline-flex h-16 shrink-0 items-center gap-1 rounded-md px-2.5 text-sm font-medium transition-colors duration-150 ${e.focoInterno} ${ativa ? e.linkAtivo : e.linkInativo} ${isDark ? 'data-[open]:text-[#e6edf3]' : 'data-[open]:text-[#1f2328]'}`}
             >
-                Compras
+                {titulo}
                 {pendentes > 0 && <Contador n={pendentes} classe={corContador} />}
                 <SetaMenu />
                 <span aria-hidden="true"

@@ -6,7 +6,7 @@ import SinoNotificacoes from '@/Components/painel/SinoNotificacoes';
 import NotificacoesProvider from '@/Components/painel/NotificacoesProvider';
 import ChatProvider from '@/Components/chat/ChatProvider';
 import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/AtalhosDaFila';
-import MenuCompras, { areasDeCompras } from '@/Components/painel/MenuCompras';
+import MenuCompras, { AreaDeCompras, areasDeCompras, areasDeEstatisticas, MenuDeAreas } from '@/Components/painel/MenuCompras';
 import { AvisosDoSetorProvider, PilulaDoSetor } from '@/Components/solicitacoes/AvisosDoSetor';
 import AvisosDaConta from '@/Components/solicitacoes/AvisosDaConta';
 import Avatar from '@/Components/painel/Avatar';
@@ -30,6 +30,7 @@ const SOL = 'M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.
 const LUA = 'M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z';
 const MENU = 'M4 6h16M4 12h16M4 18h16';
 const FECHAR = 'M6 18L18 6M6 6l12 12';
+const ENGRENAGEM = 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z';
 
 /**
  * Está em alguma tela de Solicitações? (a do sistema, as de pedir e
@@ -137,6 +138,7 @@ export default function AuthenticatedLayout({
     const atalhos = atalhosDaFila(!!can.usarDevolucoes);
     const pendentesCadastro = usePendentesCadastro(!!can.usarCadastro);
     const compras = areasDeCompras(can, pendentesCadastro);
+    const estatisticas = areasDeEstatisticas(can);
 
     /** No celular, o atalho fecha o menu antes de rolar, senão rola por baixo dele. */
     const irPeloCelular = (id: string) => {
@@ -192,8 +194,19 @@ export default function AuthenticatedLayout({
                                 tudo. A barra de rolagem fica oculta
                                 (scrollbar-oculta); os menus abrem fora dela. */}
                             <div className="hidden lg:flex min-w-0 items-center gap-0.5 xl:gap-1 overflow-x-auto scrollbar-oculta">
-                                {/* A fila e as telas abaixo podem sair pelo perfil de
-                                    acesso (Configurações › Perfis de acesso). */}
+                                {/* Em ordem alfabética (pedido de 14/12/2026). A fila e as
+                                    telas podem sair pelo perfil de acesso (Configurações ›
+                                    Perfis de acesso). Compras e Estatísticas são gavetas:
+                                    abrem um menu com as telas delas. Configurações é a
+                                    engrenagem, do lado direito. */}
+                                <MenuCompras areas={compras} />
+                                {can.usarCotacao && (
+                                    <NavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
+                                        Cotação
+                                    </NavLink>
+                                )}
+                                {/* Gerais, Fornecedores (o dossiê) e Solicitações (só o admin) */}
+                                <MenuDeAreas titulo="Estatísticas" areas={estatisticas} />
                                 {can.verFila && (
                                     <div className="flex shrink-0 items-center">
                                         <NavLink href={route('notas.index')} active={route().current('notas.*')}>
@@ -202,44 +215,15 @@ export default function AuthenticatedLayout({
                                         <AtalhosDaFila podeVerDevolucoes={!!can.usarDevolucoes} />
                                     </div>
                                 )}
-                                {/* Os menus suspensos vêm primeiro e juntos (Notas ⌄ e Compras ⌄);
-                                    depois, as telas de um clique só.
-                                    Padaria, Campanha e Cadastro: as áreas de compras, num menu só */}
-                                <MenuCompras areas={compras} />
-                                {/* Solicitações: pedir algo a outro setor */}
-                                {can.usarSolicitacoes && (
-                                    <NavLink href={route('solicitacoes.index')} active={emSolicitacoes()}>
-                                        Solicitações
-                                    </NavLink>
-                                )}
-
-                                {can.verEstatisticas && (
-                                    <NavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
-                                        Estatísticas
-                                    </NavLink>
-                                )}
-                                {can.verDossie && (
-                                    <NavLink href={route('dossie.index')} active={route().current('dossie.*')}>
-                                        Fornecedores
-                                    </NavLink>
-                                )}
                                 {can.gerenciarPrioridades && (
                                     <NavLink href={route('prioridades.index')} active={route().current('prioridades.*')}>
                                         Prioridades
                                     </NavLink>
                                 )}
-                                {can.usarCotacao && (
-                                    <NavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
-                                        Cotação
-                                    </NavLink>
-                                )}
-                                {/* Configurações é de todo mundo: o que muda por
-                                    papel é a lista de seções lá dentro. O link aponta
-                                    para a porta (configuracoes.index), que manda cada
-                                    papel para a primeira seção dele. */}
-                                {can.verFila && (
-                                    <NavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
-                                        Configurações
+                                {/* Solicitações: pedir algo a outro setor */}
+                                {can.usarSolicitacoes && (
+                                    <NavLink href={route('solicitacoes.index')} active={emSolicitacoes()}>
+                                        Solicitações
                                     </NavLink>
                                 )}
                             </div>
@@ -250,6 +234,19 @@ export default function AuthenticatedLayout({
                             ação principal da página, não da barra. */}
                         <div className="hidden lg:flex shrink-0 items-center gap-1">
                             <PilulaDoSetor />
+                            {/* Configurações é de todo mundo: o que muda por papel é a
+                                lista de seções lá dentro. Só o ícone (pedido de
+                                14/12/2026); a porta (configuracoes.index) manda cada
+                                papel para a primeira seção dele. */}
+                            {can.verFila && (
+                                <Link href={route('configuracoes.index')} title="Configurações" aria-label="Configurações"
+                                    aria-current={emConfiguracoes() ? 'page' : undefined}
+                                    className={`relative flex h-9 w-9 items-center justify-center rounded-md transition-colors duration-150 ${e.botao} ${e.foco}`}>
+                                    <Icone path={ENGRENAGEM} className="h-[18px] w-[18px]" />
+                                    <span aria-hidden="true"
+                                        className={`absolute inset-x-1.5 -bottom-[14px] h-0.5 rounded-t-full transition-opacity duration-150 ${e.indicador} ${emConfiguracoes() ? 'opacity-100' : 'opacity-0'}`} />
+                                </Link>
+                            )}
                             <SinoNotificacoes />
                             {botaoTema('w-9 h-9')}
 
@@ -310,7 +307,20 @@ export default function AuthenticatedLayout({
                     baixa (celular deitado) a lista não cabia e o "Sair" ficava
                     fora do alcance. */}
                 <div className={`${showingNavDropdown ? 'block' : 'hidden'} lg:hidden border-t ${e.barra} max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain`}>
+                    {/* A mesma ordem da barra: alfabética, com as gavetas abertas em lista. */}
                     <div className="space-y-0.5 px-2 py-2">
+                        <GavetaNoCelular titulo="Compras" areas={compras} e={e} />
+                        {can.verFila && (
+                            <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
+                                Configurações
+                            </ResponsiveNavLink>
+                        )}
+                        {can.usarCotacao && (
+                            <ResponsiveNavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
+                                Cotação
+                            </ResponsiveNavLink>
+                        )}
+                        <GavetaNoCelular titulo="Estatísticas" areas={estatisticas} e={e} />
                         {can.verFila && (
                             <>
                                 <ResponsiveNavLink href={route('notas.index')} active={route().current('notas.*')}>
@@ -332,48 +342,14 @@ export default function AuthenticatedLayout({
                                 </div>
                             </>
                         )}
-
-                        {/* Compras: Padaria, Campanha e Cadastro, pendurados por uma guia fina */}
-                        {compras.length > 0 && (
-                            <>
-                                <p className={`flex min-h-[48px] items-center px-3 text-base font-medium ${e.texto}`}>Compras</p>
-                                <div className={`ml-5 border-l pl-2 ${e.guia}`}>
-                                    {compras.map(a => (
-                                        <ResponsiveNavLink key={a.rota} href={route(a.rota)} active={route().current(a.padrao)}>
-                                            {a.rotulo}{(a.contador ?? 0) > 0 ? ` (${a.contador})` : ''}
-                                        </ResponsiveNavLink>
-                                    ))}
-                                </div>
-                            </>
-                        )}
-                        {can.usarSolicitacoes && (
-                            <ResponsiveNavLink href={route('solicitacoes.index')} active={emSolicitacoes()}>
-                                Solicitações
-                            </ResponsiveNavLink>
-                        )}
-                        {can.verEstatisticas && (
-                            <ResponsiveNavLink href={route('estatisticas.index')} active={route().current('estatisticas.*')}>
-                                Estatísticas
-                            </ResponsiveNavLink>
-                        )}
-                        {can.verDossie && (
-                            <ResponsiveNavLink href={route('dossie.index')} active={route().current('dossie.*')}>
-                                Fornecedores
-                            </ResponsiveNavLink>
-                        )}
                         {can.gerenciarPrioridades && (
                             <ResponsiveNavLink href={route('prioridades.index')} active={route().current('prioridades.*')}>
                                 Prioridades
                             </ResponsiveNavLink>
                         )}
-                        {can.usarCotacao && (
-                            <ResponsiveNavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
-                                Cotação
-                            </ResponsiveNavLink>
-                        )}
-                        {can.verFila && (
-                            <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>
-                                Configurações
+                        {can.usarSolicitacoes && (
+                            <ResponsiveNavLink href={route('solicitacoes.index')} active={emSolicitacoes()}>
+                                Solicitações
                             </ResponsiveNavLink>
                         )}
                     </div>
@@ -442,5 +418,23 @@ export default function AuthenticatedLayout({
         </AvisosDoSetorProvider>
         </ChatProvider>
         </NotificacoesProvider>
+    );
+}
+
+/** Uma gaveta da barra (Compras, Estatísticas) no menu do celular: o nome e as telas penduradas por uma guia fina. */
+function GavetaNoCelular({ titulo, areas, e }: { titulo: string; areas: AreaDeCompras[]; e: ReturnType<typeof estiloNav> }) {
+    if (!areas.length) return null;
+
+    return (
+        <>
+            <p className={`flex min-h-[48px] items-center px-3 text-base font-medium ${e.texto}`}>{titulo}</p>
+            <div className={`ml-5 border-l pl-2 ${e.guia}`}>
+                {areas.map(a => (
+                    <ResponsiveNavLink key={a.rota} href={route(a.rota)} active={route().current(a.padrao)}>
+                        {a.rotulo}{(a.contador ?? 0) > 0 ? ` (${a.contador})` : ''}
+                    </ResponsiveNavLink>
+                ))}
+            </div>
+        </>
     );
 }

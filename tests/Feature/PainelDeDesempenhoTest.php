@@ -121,6 +121,8 @@ class PainelDeDesempenhoTest extends TestCase
 
     public function test_hipermon_avisa_so_os_admins_e_nao_repete(): void
     {
+        // Sem escolhidos (ver o teste abaixo), vai para todos os administradores.
+        config(['desempenho.avisar_contas' => []]);
         $outro = User::factory()->create(['role' => User::ROLE_COMPRAS]);
         $this->acessos(30, 'acima_5000', 6200);
         $hipermon = User::hipermon();
@@ -135,6 +137,30 @@ class PainelDeDesempenhoTest extends TestCase
 
         // E não aparece como "novidade" em Configurações › Novidades
         $this->assertSame([], Novidades::historico());
+    }
+
+    public function test_so_os_administradores_escolhidos_recebem_o_aviso(): void
+    {
+        $escolhido = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $outroAdmin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $naoAdmin = User::factory()->create(['role' => User::ROLE_COMPRAS]);
+        $hipermon = User::hipermon();
+        $quemRecebeu = fn () => Mensagem::where('user_id', $hipermon->id)->where('texto', 'like', Novidades::PREFIXO_DESEMPENHO . '%')->get()
+            ->map(fn (Mensagem $m) => $m->conversa->participantes->firstWhere('id', '!=', $hipermon->id)->id)->sort()->values()->all();
+
+        // Só o escolhido; quem não é administrador não recebe nem estando na lista.
+        config(['desempenho.avisar_contas' => [$escolhido->id, $naoAdmin->id]]);
+        Novidades::avisarAdmins(Novidades::PREFIXO_DESEMPENHO . ' teste 1');
+        $this->assertSame([$escolhido->id], $quemRecebeu());
+
+        // Nenhum escolhido é administrador (conta rebaixada): todos os administradores recebem.
+        Mensagem::query()->delete();
+        config(['desempenho.avisar_contas' => [$naoAdmin->id, 999999]]);
+        Novidades::avisarAdmins(Novidades::PREFIXO_DESEMPENHO . ' teste 2');
+        $this->assertSame(collect([$this->admin->id, $escolhido->id, $outroAdmin->id])->sort()->values()->all(), $quemRecebeu());
+
+        // O padrão é a lista da produção (Administrador, André e Samuell).
+        $this->assertSame([1, 5, 7], (require config_path('desempenho.php'))['avisar_contas']);
     }
 
     public function test_medir_grava_o_servidor(): void

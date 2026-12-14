@@ -7,6 +7,7 @@ use App\Models\Solicitacao;
 use App\Models\SolicitacaoSetor;
 use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisoDoSetor;
+use App\Support\Solicitacoes\AvisosDaConta;
 use App\Support\Solicitacoes\FiltroDaLista;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -74,16 +75,30 @@ class PainelDoSetorController extends Controller
      * último que esta tela já conhecia. A tela chama ao receber o evento ao
      * vivo e, por garantia, de tempos em tempos.
      */
+    /**
+     * Os avisos de pedido novo deste navegador (o cartão, o som e o aviso do
+     * Windows). A fila mostra tudo, mas o AVISO de um pedido em que quem pediu
+     * escolheu uma pessoa vai só para ela: neste navegador, só se a conta aberta
+     * junto com o setor for a dessa pessoa. Com a senha do setor sem conta
+     * (computador dividido), não se sabe quem está na frente: avisa só os
+     * pedidos para qualquer pessoa do setor. A pessoa escolhida recebe o dela
+     * na própria conta (ver AvisosDaConta).
+     */
     public function avisos(Request $request): JsonResponse
     {
         $setor = $this->setor($request);
         // Sem "depois": a tela acabou de abrir e só quer saber de onde partir.
         $depois = $request->filled('depois') ? max(0, (int) $request->query('depois')) : null;
 
+        $conta = AvisosDaConta::resumo($request->user());
+        $euNesteSetor = $conta && (int) $conta['setorId'] === (int) $setor->id ? (int) $conta['pessoaId'] : null;
+
         $novas = $depois === null ? collect() : Solicitacao::with('detalhe.pessoa:id,nome')
             ->where('setor_id', $setor->id)->where('id', '>', $depois)->orderBy('id')->limit(10)
             ->get(['id', 'codigo', 'tipo', 'descricao', 'solicitante_nome', 'status'])
-            ->map->paraAviso();
+            ->filter(fn (Solicitacao $s) => $s->detalhe?->pessoa_id === null || (int) $s->detalhe->pessoa_id === $euNesteSetor)
+            ->map(fn (Solicitacao $s) => $s->paraAviso() + ['paraVoce' => $euNesteSetor !== null && (int) $s->detalhe?->pessoa_id === $euNesteSetor])
+            ->values();
 
         return response()->json([
             'setor'    => $setor->nome,
@@ -172,6 +187,11 @@ class PainelDoSetorController extends Controller
         });
 
         $atual = $solicitacao->fresh(['setor', 'pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome']);
+
+        // Quem pediu desfez o pedido no mesmo instante (ver PublicoController::desfazer).
+        if (! $atual) {
+            return response()->json(['message' => 'Este pedido não existe mais: quem pediu desfez o pedido.'], 404);
+        }
 
         if (! $mudou) {
             return response()->json(['message' => $this->oQueAconteceu($atual), 'solicitacao' => $atual->paraSetor()], 409);
