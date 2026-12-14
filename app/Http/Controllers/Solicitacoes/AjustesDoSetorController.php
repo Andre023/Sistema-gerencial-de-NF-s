@@ -3,13 +3,9 @@
 namespace App\Http\Controllers\Solicitacoes;
 
 use App\Http\Controllers\Controller;
-use App\Models\SolicitacaoPessoa;
 use App\Models\SolicitacaoSetor;
 use App\Models\SolicitacaoTipo;
-use App\Support\Solicitacoes\ContasDasPessoas;
 use App\Support\Solicitacoes\ListaDoSetor;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,17 +13,17 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * O que o próprio setor arruma: a lista de quem trabalha nele (para escolher
- * quem está fazendo, e para quem pede escolher quem precisa atender) e os tipos
- * de pedido do formulário. A senha não: é o administrador do sistema quem troca
- * (ver SetoresController).
+ * Os ajustes de um setor: a lista de quem trabalha nele (para escolher quem
+ * está fazendo, e para quem pede escolher quem precisa atender) e os tipos de
+ * pedido do formulário.
  *
- * As regras das listas são as mesmas da tela do administrador (ver
- * ListaDoSetor): nada se apaga, e quem sai da lista fica guardado.
- *
- * Cada pessoa da lista pode ser ligada à conta dela no sistema: ao digitar o
- * nome aparecem as contas com nome parecido (ver ContasDasPessoas). Uma conta
- * fica em um setor só, e quem sai da lista solta a conta.
+ * Só o administrador do sistema vê e mexe (pedido de 14/12/2026): quem entra
+ * com a senha do setor fica só com a fila. As rotas ficam em
+ * Solicitações › Setores e senhas, atrás de `can:gerenciar-solicitacoes`; a
+ * lista de pessoas usa as mesmas rotas de Configurações › Pessoas dos setores
+ * (PessoasDosSetoresController), com as mesmas regras (ver ListaDoSetor e
+ * ContasDasPessoas): nada se apaga, quem sai da lista fica guardado e solta a
+ * conta, e uma conta fica em um setor só.
  *
  * Um tipo de pedido pode ter o formato do ERP (ver FormatoDoErp): a descrição
  * vira a lista código;quantidade no tamanho do ERP, e a fila filtrada por ele
@@ -35,11 +31,11 @@ use Inertia\Response;
  */
 class AjustesDoSetorController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(SolicitacaoSetor $setor): Response
     {
-        $setor = $this->setor($request);
+        $this->ativo($setor);
 
-        return Inertia::render('Solicitacoes/Setor/Ajustes', [
+        return Inertia::render('Solicitacoes/AjustesDoSetor', [
             'setor'   => PainelDoSetorController::dadosDoSetor($setor),
             'pessoas' => ListaDoSetor::pessoasComConta($setor),
             'tipos'   => $setor->tipos()->with('formato')->orderByDesc('ativo')->orderBy('nome')->get(['id', 'nome', 'ativo'])
@@ -47,60 +43,24 @@ class AjustesDoSetorController extends Controller
         ]);
     }
 
-    public function criarPessoa(Request $request): RedirectResponse
+    public function criarTipo(Request $request, SolicitacaoSetor $setor): RedirectResponse
     {
-        ListaDoSetor::criarPessoa($request, $this->setor($request));
-
-        return back();
-    }
-
-    public function atualizarPessoa(Request $request, SolicitacaoPessoa $pessoa): RedirectResponse
-    {
-        $this->doSetor($request, $pessoa);
-        ListaDoSetor::atualizarPessoa($request, $pessoa);
-
-        return back();
-    }
-
-    /** As contas com nome parecido com o que está sendo digitado (só as que não estão em setor nenhum). */
-    public function contas(Request $request): JsonResponse
-    {
-        return response()->json(['contas' => ContasDasPessoas::parecidas(mb_substr((string) $request->query('nome', ''), 0, 80))]);
-    }
-
-    /** Ligar alguém que já está na lista à conta dele. */
-    public function vincularConta(Request $request, SolicitacaoPessoa $pessoa): RedirectResponse
-    {
-        $this->doSetor($request, $pessoa);
-        $request->validate(['user_id' => ['required', 'integer']], ['user_id.required' => 'Escolha a conta.']);
-        ContasDasPessoas::vincular($pessoa, (int) $request->input('user_id'));
-
-        return back();
-    }
-
-    public function desvincularConta(Request $request, SolicitacaoPessoa $pessoa): RedirectResponse
-    {
-        $this->doSetor($request, $pessoa);
-        ContasDasPessoas::desvincular($pessoa);
-
-        return back();
-    }
-
-    public function criarTipo(Request $request): RedirectResponse
-    {
-        ListaDoSetor::criar($request, $this->setor($request)->tipos(), 'tipo', 'Esse tipo já existe.');
+        $this->ativo($setor);
+        ListaDoSetor::criar($request, $setor->tipos(), 'tipo', 'Esse tipo já existe.');
 
         return back();
     }
 
     /** Renomear, tirar do formulário, voltar, e ligar ou desligar o formato do ERP (`erp`). */
-    public function atualizarTipo(Request $request, SolicitacaoTipo $tipo): RedirectResponse
+    public function atualizarTipo(Request $request, SolicitacaoSetor $setor, SolicitacaoTipo $tipo): RedirectResponse
     {
-        $this->doSetor($request, $tipo);
+        $this->ativo($setor);
+        // Tipo de outro setor: 404, como se não existisse.
+        abort_unless((int) $tipo->setor_id === $setor->id, 404);
         $request->validate(['erp' => ['sometimes', 'boolean']]);
 
-        DB::transaction(function () use ($request, $tipo) {
-            ListaDoSetor::atualizar($request, $tipo, $this->setor($request)->tipos(), 'Já existe um tipo com esse nome.');
+        DB::transaction(function () use ($request, $setor, $tipo) {
+            ListaDoSetor::atualizar($request, $tipo, $setor->tipos(), 'Já existe um tipo com esse nome.');
             if ($request->has('erp')) {
                 $tipo->usarFormatoDoErp($request->boolean('erp'));
             }
@@ -109,14 +69,24 @@ class AjustesDoSetorController extends Controller
         return back();
     }
 
-    private function setor(Request $request): SolicitacaoSetor
+    /**
+     * O endereço antigo, /setor/ajustes (favorito, tela aberta de antes): o
+     * administrador vai para os ajustes deste setor; quem entrou só com a
+     * senha do setor volta para a fila, sem ver nada dos ajustes.
+     */
+    public function doPainel(Request $request): RedirectResponse
     {
-        return $request->attributes->get('setor');
+        /** @var SolicitacaoSetor $setor */
+        $setor = $request->attributes->get('setor');
+
+        return $request->user()?->can('gerenciar-solicitacoes')
+            ? redirect()->route('solicitacoes.setores.ajustes', $setor)
+            : redirect()->route('solicitacoes.setor.painel');
     }
 
-    /** Pessoa ou tipo de outro setor: 404, como se não existisse. */
-    private function doSetor(Request $request, Model $item): void
+    /** Setor desativado não tem ajustes: não recebe pedidos e ninguém entra nele. */
+    private function ativo(SolicitacaoSetor $setor): void
     {
-        abort_unless((int) $item->setor_id === $this->setor($request)->id, 404);
+        abort_unless($setor->ativo, 404);
     }
 }

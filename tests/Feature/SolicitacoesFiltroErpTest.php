@@ -191,23 +191,31 @@ class SolicitacoesFiltroErpTest extends TestCase
         ])->assertSessionHasErrors(['tipo' => 'Escolha o tipo do pedido.']);
     }
 
-    // ─── Ajustes do setor: ligar e desligar o formato ────────────────────────
+    // ─── Ajustes do setor (só o administrador): ligar e desligar o formato ──
 
-    public function test_setor_liga_e_desliga_o_formato_do_tipo(): void
+    public function test_administrador_liga_e_desliga_o_formato_do_tipo(): void
     {
-        $this->comoSetor($this->eficiencia)->get(route('solicitacoes.setor.ajustes'))->assertOk()
+        // Com a senha do setor, ou conta que não é de administrador: não liga nem desliga.
+        $this->comoSetor($this->eficiencia)->patch(route('solicitacoes.setores.tipos.update', [$this->eficiencia, $this->etiqueta]), ['erp' => true])
+            ->assertRedirect(route('login'));
+        $this->actingAs($this->contaMaria)->patch(route('solicitacoes.setores.tipos.update', [$this->eficiencia, $this->etiqueta]), ['erp' => true])
+            ->assertForbidden();
+        $this->assertFalse($this->etiqueta->fresh()->temFormatoDoErp());
+
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+        $this->get(route('solicitacoes.setores.ajustes', $this->eficiencia))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('tipos.0.nome', 'Acerto de estoque')->where('tipos.0.erp', true)->where('tipos.1.erp', false));
 
-        $this->patch(route('solicitacoes.setor.tipos.update', $this->etiqueta), ['erp' => true])->assertRedirect();
+        $this->patch(route('solicitacoes.setores.tipos.update', [$this->eficiencia, $this->etiqueta]), ['erp' => true])->assertRedirect();
         $this->assertTrue($this->etiqueta->fresh()->temFormatoDoErp());
 
-        $this->patch(route('solicitacoes.setor.tipos.update', $this->acerto), ['erp' => false])->assertRedirect();
+        $this->patch(route('solicitacoes.setores.tipos.update', [$this->eficiencia, $this->acerto]), ['erp' => false])->assertRedirect();
         $this->assertFalse($this->acerto->fresh()->temFormatoDoErp());
         $this->assertSame('Acerto de estoque', $this->acerto->fresh()->nome);
 
-        // Tipo de outro setor: 404, como se não existisse.
+        // Tipo de outro setor pelo endereço deste: 404, como se não existisse.
         $doComercial = $this->comercial->tipos()->create(['nome' => 'Outro']);
-        $this->patch(route('solicitacoes.setor.tipos.update', $doComercial), ['erp' => true])->assertNotFound();
+        $this->patch(route('solicitacoes.setores.tipos.update', [$this->eficiencia, $doComercial]), ['erp' => true])->assertNotFound();
         $this->assertFalse($doComercial->fresh()->temFormatoDoErp());
     }
 

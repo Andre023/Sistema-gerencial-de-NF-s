@@ -15,10 +15,15 @@ export const MAIS = 'M12 4.5v15m7.5-7.5h-15';
 /**
  * Quem está neste navegador: a conta do sistema (se entrou nela) e o setor
  * (se entrou com a senha do setor). Vem das props que todo pedido recebe.
+ * `admin`: a conta é de administrador do sistema, o único que vê os ajustes
+ * dos setores (o servidor confere de novo em cada rota).
  */
-export function useQuemEsta(): { temConta: boolean; setor: { nome: string } | null } {
-    const props = usePage().props as { auth?: { user?: unknown | null }; setorSolicitacoes?: { nome: string } | null };
-    return { temConta: !!props.auth?.user, setor: props.setorSolicitacoes ?? null };
+export function useQuemEsta(): { temConta: boolean; admin: boolean; setor: { nome: string } | null } {
+    const props = usePage().props as {
+        auth?: { user?: unknown | null; can?: { gerenciarSolicitacoes?: boolean } | null };
+        setorSolicitacoes?: { nome: string } | null;
+    };
+    return { temConta: !!props.auth?.user, admin: !!props.auth?.can?.gerenciarSolicitacoes, setor: props.setorSolicitacoes ?? null };
 }
 
 /** "Tela inicial" do sistema: o /dashboard leva cada conta à tela que ela usa. */

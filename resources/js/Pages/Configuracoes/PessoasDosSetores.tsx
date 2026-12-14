@@ -8,8 +8,8 @@ import { ListaDePessoas, PessoaDaLista, RotasDePessoas } from '@/Components/soli
  * cada setor das Solicitações e a conta do sistema de cada pessoa, todos os
  * setores numa tela.
  *
- * É a mesma lista que cada setor arruma em Ajustes do setor, com as mesmas
- * regras: uma conta fica em um setor só, quem sai da lista solta a conta e
+ * É a mesma lista dos Ajustes de cada setor (Solicitações › Setores e senhas,
+ * também só do administrador), com as mesmas regras: uma conta fica em um setor só, quem sai da lista solta a conta e
  * nada se apaga. Com a conta ligada, a pessoa recebe na tela os pedidos para
  * ela, sem precisar da senha do setor.
  */
@@ -34,7 +34,7 @@ export default function PessoasDosSetores({ setores, desativados }: { setores: S
             <Head title="Configurações — Pessoas dos setores" />
             <div className="space-y-5">
                 <Cartao titulo="Pessoas dos setores" p={p}
-                    descricao="Quem trabalha em cada setor das Solicitações e a conta do sistema de cada pessoa. É a mesma lista que o setor vê em Ajustes do setor.">
+                    descricao="Quem trabalha em cada setor das Solicitações e a conta do sistema de cada pessoa. É a mesma lista dos Ajustes de cada setor, em Setores e senhas.">
                     <ul className="space-y-1.5 text-sm" style={{ color: p.TEXT }}>
                         <li>• Quem pede escolhe nesta lista a pessoa que precisa atender.</li>
                         <li>• Com a conta ligada, a pessoa recebe o aviso na tela, em qualquer página do sistema, sem a senha do setor.</li>

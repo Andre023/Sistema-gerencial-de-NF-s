@@ -2,13 +2,16 @@ import { FormEvent, useState } from 'react';
 import { Head, router, useForm } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { CaminhoDaPagina } from '@/Components/solicitacoes/Caminho';
-import { Botao, Campo, Cartao, classeEntrada, estiloEntrada, Pagina, usePaletas, Vazio } from '@/Components/padaria/ui';
+import { Botao, Campo, Cartao, classeEntrada, estiloEntrada, LinkBotao, Pagina, usePaletas, Vazio } from '@/Components/padaria/ui';
 import { BotaoCopiar, Dialogo } from '@/Components/solicitacoes/ui';
 
 /**
  * Os setores do balcão de solicitações (só o administrador). Cada setor tem uma
  * senha, dividida por quem trabalha nele. Setor não se apaga: desativado, sai
  * do formulário e do login, e os pedidos dele ficam guardados.
+ *
+ * Os ajustes de cada setor (quem trabalha nele e os tipos de pedido) também
+ * são só do administrador: o botão "Ajustes" de cada setor ativo.
  */
 
 interface Setor { id: number; nome: string; slug: string; link: string; ativo: boolean; pessoas: number; abertas: number; emAndamento: number; resolvidas: number }
@@ -43,7 +46,7 @@ export default function Setores({ setores, linkGeral, linkLogin }: { setores: Se
                 <header>
                     <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Setores das solicitações</h1>
                     <p className="mt-1 max-w-3xl text-sm" style={{ color: p.MUTED }}>
-                        Cada setor recebe pedidos pelo próprio link e entra com uma senha só, dividida por quem trabalha nele. Trocar a senha tira todo mundo que estava conectado com a antiga.
+                        Cada setor recebe pedidos pelo próprio link e entra com uma senha só, dividida por quem trabalha nele. Trocar a senha tira todo mundo que estava conectado com a antiga. Em “Ajustes” ficam as pessoas e os tipos de pedido de cada setor: só o administrador vê.
                     </p>
                 </header>
 
@@ -111,6 +114,7 @@ export default function Setores({ setores, linkGeral, linkLogin }: { setores: Se
                                     <div className="flex flex-wrap items-center gap-2">
                                         <code className="min-w-0 flex-1 truncate rounded-md px-2.5 py-1.5 text-xs" style={{ background: p.BG, color: p.MUTED }}>{s.link}</code>
                                         <BotaoCopiar texto={s.link} />
+                                        {s.ativo && <LinkBotao href={route('solicitacoes.setores.ajustes', s.id)}>Ajustes</LinkBotao>}
                                         <Botao onClick={() => setRenomeando({ id: s.id, nome: s.nome })}>Renomear</Botao>
                                         <Botao onClick={() => setTrocandoSenha(s)}>Trocar senha</Botao>
                                         <Botao perigo={s.ativo} onClick={() => atualizar(s, { ativo: !s.ativo })}>{s.ativo ? 'Desativar' : 'Reativar'}</Botao>

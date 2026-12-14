@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Events\SolicitacaoAtualizada;
 use App\Models\Solicitacao;
 use App\Models\SolicitacaoPessoa;
+use App\Models\SolicitacaoPessoaConta;
 use App\Models\SolicitacaoSetor;
 use App\Models\SolicitacaoTipo;
 use App\Models\User;
@@ -285,31 +286,100 @@ class SolicitacoesTest extends TestCase
 
     public function test_ajustes_das_pessoas_e_dos_tipos(): void
     {
-        $this->comoSetor($this->eficiencia);
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+        $novaPessoa = route('configuracoes.pessoas-setores.pessoas.store', $this->eficiencia);
 
-        $this->post(route('solicitacoes.setor.pessoas.store'), ['pessoa' => '  maria '])->assertSessionHasErrors('pessoa');
-        $this->post(route('solicitacoes.setor.pessoas.store'), ['pessoa' => 'Carla'])->assertRedirect();
-        $this->patch(route('solicitacoes.setor.pessoas.update', $this->maria), ['ativo' => false])->assertRedirect();
+        $this->post($novaPessoa, ['pessoa' => '  maria '])->assertSessionHasErrors('pessoa');
+        $this->post($novaPessoa, ['pessoa' => 'Carla'])->assertRedirect();
+        $this->patch(route('configuracoes.pessoas-setores.pessoas.update', $this->maria), ['ativo' => false])->assertRedirect();
         $this->assertFalse($this->maria->fresh()->ativo);
 
         // Quem saiu da lista e volta com o mesmo nome é reativado, e não duplicado.
-        $this->post(route('solicitacoes.setor.pessoas.store'), ['pessoa' => 'Maria'])->assertRedirect();
+        $this->post($novaPessoa, ['pessoa' => 'Maria'])->assertRedirect();
         $this->assertTrue($this->maria->fresh()->ativo);
         $this->assertSame(3, $this->eficiencia->pessoas()->count());
 
-        $this->patch(route('solicitacoes.setor.pessoas.update', $this->joao), ['nome' => 'carla'])->assertSessionHasErrors('nome');
-        $this->patch(route('solicitacoes.setor.pessoas.update', $this->joao), ['nome' => 'João Pedro'])->assertRedirect();
+        $this->patch(route('configuracoes.pessoas-setores.pessoas.update', $this->joao), ['nome' => 'carla'])->assertSessionHasErrors('nome');
+        $this->patch(route('configuracoes.pessoas-setores.pessoas.update', $this->joao), ['nome' => 'João Pedro'])->assertRedirect();
         $this->assertSame('João Pedro', $this->joao->fresh()->nome);
 
-        $this->post(route('solicitacoes.setor.tipos.store'), ['tipo' => 'Acerto de estoque'])->assertRedirect();
+        $this->post(route('solicitacoes.setores.tipos.store', $this->eficiencia), ['tipo' => 'Acerto de estoque'])->assertRedirect();
         $this->assertSame(['Acerto de estoque'], array_column($this->eficiencia->tiposAtivos(), 'nome'));
+        $this->post(route('solicitacoes.setores.tipos.store', $this->eficiencia), ['tipo' => ' acerto  de ESTOQUE'])->assertSessionHasErrors('tipo');
 
-        // Pessoa e tipo de outro setor: 404.
-        $pedro = $this->comercial->pessoas()->create(['nome' => 'Pedro']);
+        // Tipo de outro setor pelo endereço deste: 404, como se não existisse.
         $tipoDeles = SolicitacaoTipo::create(['setor_id' => $this->comercial->id, 'nome' => 'Preço']);
-        $this->patch(route('solicitacoes.setor.pessoas.update', $pedro), ['ativo' => false])->assertNotFound();
-        $this->patch(route('solicitacoes.setor.tipos.update', $tipoDeles), ['ativo' => false])->assertNotFound();
-        $this->assertTrue($pedro->fresh()->ativo);
+        $this->patch(route('solicitacoes.setores.tipos.update', [$this->eficiencia, $tipoDeles]), ['ativo' => false])->assertNotFound();
+        $this->assertTrue((bool) $tipoDeles->fresh()->ativo);
+        $this->patch(route('solicitacoes.setores.tipos.update', [$this->comercial, $tipoDeles]), ['nome' => 'Preço errado'])->assertRedirect();
+        $this->assertSame('Preço errado', $tipoDeles->fresh()->nome);
+
+        // Setor desativado não tem ajustes.
+        $this->comercial->update(['ativo' => false]);
+        $this->get(route('solicitacoes.setores.ajustes', $this->comercial))->assertNotFound();
+        $this->post(route('solicitacoes.setores.tipos.store', $this->comercial), ['tipo' => 'Outro'])->assertNotFound();
+        $this->assertSame(1, $this->comercial->tipos()->count());
+    }
+
+    /**
+     * Os ajustes (pessoas e tipos de pedido) são só do administrador do sistema
+     * (pedido de 14/12/2026): quem entra com a senha do setor, e conta que não é
+     * de administrador, não veem nem mexem, por nenhum endereço.
+     */
+    public function test_so_o_administrador_ve_os_ajustes_do_setor(): void
+    {
+        $tipo = $this->eficiencia->tipos()->create(['nome' => 'Etiqueta']);
+        $rotas = [
+            ['get', route('solicitacoes.setores.ajustes', $this->eficiencia), []],
+            ['post', route('solicitacoes.setores.tipos.store', $this->eficiencia), ['tipo' => 'Preço']],
+            ['patch', route('solicitacoes.setores.tipos.update', [$this->eficiencia, $tipo]), ['ativo' => false, 'erp' => true]],
+            ['post', route('configuracoes.pessoas-setores.pessoas.store', $this->eficiencia), ['pessoa' => 'Carla']],
+            ['patch', route('configuracoes.pessoas-setores.pessoas.update', $this->maria), ['ativo' => false]],
+            ['get', route('configuracoes.pessoas-setores.contas', ['nome' => 'maria']), []],
+        ];
+        $nadaMudou = function () use ($tipo) {
+            $this->assertSame(['Etiqueta'], $this->eficiencia->tipos()->pluck('nome')->all());
+            $this->assertTrue((bool) $tipo->fresh()->ativo);
+            $this->assertFalse($tipo->fresh()->temFormatoDoErp());
+            $this->assertSame(['João', 'Maria'], $this->eficiencia->pessoas()->where('ativo', true)->orderBy('nome')->pluck('nome')->all());
+        };
+
+        // 1. Só com a senha do setor: a fila sem os ajustes; o endereço antigo volta para a fila.
+        $this->comoSetor($this->eficiencia);
+        $this->get(route('solicitacoes.setor.painel'))->assertOk()->assertInertia(fn (Assert $p) => $p->where('auth.user', null)->where('auth.can', null));
+        $this->get(route('solicitacoes.setor.ajustes'))->assertRedirect(route('solicitacoes.setor.painel'));
+        foreach ($rotas as [$metodo, $url, $dados]) {
+            $this->{$metodo}($url, $dados)->assertRedirect(route('login'));
+        }
+        // Os endereços de mexer na lista que ficavam no painel do setor não existem mais.
+        $this->post('/setor/pessoas', ['pessoa' => 'Carla'])->assertNotFound();
+        $this->patch('/setor/pessoas/' . $this->maria->id, ['ativo' => false])->assertNotFound();
+        $this->post('/setor/tipos', ['tipo' => 'Preço'])->assertNotFound();
+        $this->patch('/setor/tipos/' . $tipo->id, ['erp' => true])->assertNotFound();
+        $nadaMudou();
+
+        // 2. Conta que não é de administrador, mesmo ligada ao setor e com o setor aberto junto.
+        $conta = User::factory()->create(['role' => User::ROLE_COMPRAS]);
+        SolicitacaoPessoaConta::create(['pessoa_id' => $this->maria->id, 'user_id' => $conta->id]);
+        $this->actingAs($conta);
+        $this->get(route('solicitacoes.setor.painel'))->assertOk()->assertInertia(fn (Assert $p) => $p->where('auth.can.gerenciarSolicitacoes', false));
+        $this->get(route('solicitacoes.setor.ajustes'))->assertRedirect(route('solicitacoes.setor.painel'));
+        foreach ($rotas as [$metodo, $url, $dados]) {
+            $this->{$metodo}($url, $dados)->assertForbidden();
+        }
+        $nadaMudou();
+
+        // 3. O administrador: a aba aparece, o endereço antigo leva aos ajustes deste setor, e a tela abre.
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_ADMIN]));
+        $this->get(route('solicitacoes.setor.painel'))->assertOk()->assertInertia(fn (Assert $p) => $p->where('auth.can.gerenciarSolicitacoes', true));
+        $this->get(route('solicitacoes.setor.ajustes'))->assertRedirect(route('solicitacoes.setores.ajustes', $this->eficiencia));
+        $this->get(route('solicitacoes.setores.ajustes', $this->eficiencia))->assertOk()->assertInertia(fn (Assert $p) => $p
+            ->component('Solicitacoes/AjustesDoSetor')
+            ->where('setor.nome', 'Eficiência Operacional')
+            ->has('pessoas', 2)
+            ->where('tipos.0.nome', 'Etiqueta'));
+        // E o painel de setores mostra o caminho para os ajustes.
+        $this->get(route('solicitacoes.setores.index'))->assertOk();
     }
 
     public function test_admin_cria_setores_e_troca_senhas(): void

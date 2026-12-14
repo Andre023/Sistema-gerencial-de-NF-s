@@ -6,7 +6,7 @@ import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDo
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
-import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, MAIS } from '@/Components/solicitacoes/ui';
+import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, MAIS, useQuemEsta } from '@/Components/solicitacoes/ui';
 import { corDaPrioridade, dataHora, haQuanto, Pessoa, prioridadeQueFica, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
@@ -43,6 +43,7 @@ const RECARREGAR = ['solicitacoes', 'contagens', 'pessoas', 'ultimaId', 'aba', '
 
 export default function Painel({ setor, pessoas, aba, busca, tipo, tipos, erp, contagens, solicitacoes, ultimaId }: Props) {
     const { p } = usePaletas();
+    const { admin } = useQuemEsta();
     const [termo, setTermo] = useState(busca);
     const primeira = useRef(true);
 
@@ -94,8 +95,12 @@ export default function Painel({ setor, pessoas, aba, busca, tipo, tipos, erp, c
 
             {pessoas.length === 0 && (
                 <Aviso tom="info">
-                    Cadastre quem trabalha no setor em <Link href={route('solicitacoes.setor.ajustes')} className="font-semibold underline">Ajustes</Link> para
-                    escolher quem está fazendo cada pedido.
+                    {admin ? (
+                        <>Cadastre quem trabalha no setor em <Link href={route('solicitacoes.setores.ajustes', setor.id)} className="font-semibold underline">Ajustes</Link> para
+                        escolher quem está fazendo cada pedido.</>
+                    ) : (
+                        <>Para escolher quem está fazendo cada pedido, peça ao administrador do sistema para cadastrar quem trabalha no setor.</>
+                    )}
                 </Aviso>
             )}
 
