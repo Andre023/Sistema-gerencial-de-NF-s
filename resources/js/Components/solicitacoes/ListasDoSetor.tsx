@@ -8,10 +8,10 @@ import ContasParecidas, { ContaSugerida, useContasParecidas } from '@/Components
  * renomear, tirar e voltar. Nada se apaga: quem sai da lista fica guardado,
  * para o histórico continuar dizendo quem fez cada pedido.
  *
- * A lista de pessoas é a mesma em dois lugares, com as mesmas regras no
- * servidor (ListaDoSetor): Ajustes do setor (o próprio setor) e Configurações ›
- * Pessoas dos setores (o administrador, todos os setores). O que muda são os
- * endereços (`RotasDePessoas`).
+ * A lista de pessoas aparece em dois lugares, os dois só do administrador e
+ * com as mesmas rotas e regras no servidor (ListaDoSetor): os Ajustes de um
+ * setor e Configurações › Pessoas dos setores (todos os setores). Os endereços
+ * vêm de fora (`RotasDePessoas`).
  */
 
 export interface Item { id: number; nome: string; ativo: boolean }

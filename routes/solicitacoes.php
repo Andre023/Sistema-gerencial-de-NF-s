@@ -17,9 +17,9 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | Três portas:
 |   • /solicitar e /acompanhar — quem pede, sem login;
-|   • /setor — o painel do setor, com a senha que o setor divide;
-|   • /solicitacoes — dentro do sistema: pedir, "meus pedidos" e, para o
-|     administrador, os setores e as senhas.
+|   • /setor — o painel do setor (a fila), com a senha que o setor divide;
+|   • /solicitacoes — dentro do sistema: pedir, "meus pedidos" e, só para o
+|     administrador, os setores, as senhas e os ajustes de cada setor.
 */
 
 Route::name('solicitacoes.publico.')->group(function () {
@@ -52,15 +52,10 @@ Route::prefix('setor')->name('solicitacoes.setor.')->group(function () {
             Route::post('/reabrir', [PainelDoSetorController::class, 'reabrir'])->name('reabrir');
         });
 
-        Route::get('/ajustes', [AjustesDoSetorController::class, 'index'])->name('ajustes');
-        Route::post('/pessoas', [AjustesDoSetorController::class, 'criarPessoa'])->name('pessoas.store');
-        Route::patch('/pessoas/{pessoa}', [AjustesDoSetorController::class, 'atualizarPessoa'])->name('pessoas.update');
-        // A conta do sistema de quem está na lista: sugestões pelo nome, ligar e soltar.
-        Route::get('/contas', [AjustesDoSetorController::class, 'contas'])->middleware('throttle:60,1')->name('contas');
-        Route::put('/pessoas/{pessoa}/conta', [AjustesDoSetorController::class, 'vincularConta'])->name('pessoas.conta');
-        Route::delete('/pessoas/{pessoa}/conta', [AjustesDoSetorController::class, 'desvincularConta'])->name('pessoas.conta.destroy');
-        Route::post('/tipos', [AjustesDoSetorController::class, 'criarTipo'])->name('tipos.store');
-        Route::patch('/tipos/{tipo}', [AjustesDoSetorController::class, 'atualizarTipo'])->name('tipos.update');
+        // Os ajustes saíram do painel do setor: são só do administrador do sistema
+        // (Solicitações › Setores e senhas › Ajustes). O endereço antigo leva o
+        // administrador aos ajustes deste setor e os outros de volta à fila.
+        Route::get('/ajustes', [AjustesDoSetorController::class, 'doPainel'])->name('ajustes');
     });
 });
 
@@ -83,6 +78,12 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
         Route::post('/', [SetoresController::class, 'store'])->name('store');
         Route::patch('/{setor}', [SetoresController::class, 'update'])->name('update');
         Route::put('/{setor}/senha', [SetoresController::class, 'senha'])->name('senha');
+
+        // Ajustes do setor: os tipos de pedido (e o formato do ERP) e, na mesma
+        // tela, quem trabalha nele (as rotas de Configurações › Pessoas dos setores).
+        Route::get('/{setor}/ajustes', [AjustesDoSetorController::class, 'index'])->name('ajustes');
+        Route::post('/{setor}/tipos', [AjustesDoSetorController::class, 'criarTipo'])->name('tipos.store');
+        Route::patch('/{setor}/tipos/{tipo}', [AjustesDoSetorController::class, 'atualizarTipo'])->name('tipos.update');
     });
 
     // Todas as solicitações: o administrador corrige ou exclui pedidos de qualquer setor.
@@ -95,7 +96,7 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
 });
 
 // Configurações › Pessoas dos setores: o administrador liga as pessoas de cada
-// setor às contas do sistema (a mesma lista dos Ajustes do setor).
+// setor às contas do sistema (a mesma lista dos Ajustes de cada setor).
 Route::middleware(['auth', 'verified', 'can:gerenciar-solicitacoes'])
     ->prefix('configuracoes/pessoas-dos-setores')->name('configuracoes.pessoas-setores.')->group(function () {
         Route::get('/', [PessoasDosSetoresController::class, 'index'])->name('index');

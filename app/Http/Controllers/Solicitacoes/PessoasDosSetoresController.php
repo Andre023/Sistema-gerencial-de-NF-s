@@ -18,7 +18,8 @@ use Inertia\Response;
  * trabalha em cada setor das Solicitações e a conta do sistema de cada pessoa,
  * todos os setores numa tela só.
  *
- * É a mesma lista que o setor arruma em Ajustes do setor, com as mesmas regras
+ * É a mesma lista dos Ajustes de cada setor (AjustesDoSetorController, também
+ * só do administrador), que usa estas mesmas rotas, com as mesmas regras
  * (ver ListaDoSetor e ContasDasPessoas): uma conta fica em um setor só, quem
  * sai da lista solta a conta e nada se apaga.
  */

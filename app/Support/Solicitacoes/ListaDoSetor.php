@@ -12,8 +12,8 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * As listas de um setor (pessoas e tipos de pedido): pôr, renomear, tirar e
- * voltar. As mesmas regras para o próprio setor (Ajustes do setor) e para o
- * administrador (Configurações › Pessoas dos setores).
+ * voltar. As mesmas regras nos Ajustes de cada setor e em Configurações ›
+ * Pessoas dos setores (as duas telas só do administrador).
  *
  * Nada se apaga: quem sai da lista fica guardado como inativo, para o histórico
  * continuar dizendo quem fez cada pedido.
