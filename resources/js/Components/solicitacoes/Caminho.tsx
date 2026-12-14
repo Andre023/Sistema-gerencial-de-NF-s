@@ -76,13 +76,13 @@ export default function Caminho({ passos }: { passos: Passo[] }) {
 }
 
 /**
- * O caminho no cabeçalho do sistema, alinhado com o conteúdo das páginas que
- * usam a Pagina (largura e margens iguais às dela).
+ * O caminho no cabeçalho do sistema, alinhado com o conteúdo das páginas de
+ * Solicitações (a Pagina larga: largura e margens iguais às dela).
  */
 export function CaminhoDaPagina({ passos }: { passos: Passo[] }) {
     return (
         <div className="-mx-4 sm:-mx-6 lg:-mx-8">
-            <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8"><Caminho passos={passos} /></div>
+            <div className="mx-auto w-full max-w-screen-2xl px-4 sm:px-6 lg:px-8"><Caminho passos={passos} /></div>
         </div>
     );
 }

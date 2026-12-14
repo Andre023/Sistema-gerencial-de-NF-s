@@ -59,7 +59,7 @@ export default function Index({ setores, setorLogado, noSetor, ver, visoes, filt
     return (
         <AuthenticatedLayout>
             <Head title="Solicitações" />
-            <Pagina>
+            <Pagina largo>
                 <header className="flex flex-wrap items-end justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Solicitações</h1>
@@ -83,7 +83,7 @@ export default function Index({ setores, setorLogado, noSetor, ver, visoes, filt
                                     Nenhum setor recebe pedidos ainda.{can.gerenciarSolicitacoes && ' Crie o primeiro em “Setores e senhas”.'}
                                 </p>
                             ) : (
-                                <ul className="grid gap-2 sm:grid-cols-2">
+                                <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                                     {setores.map(s => (
                                         <li key={s.slug}>
                                             <Link href={route('solicitacoes.publico.formulario', s.slug)}

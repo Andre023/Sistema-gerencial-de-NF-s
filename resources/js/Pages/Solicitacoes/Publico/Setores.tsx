@@ -21,7 +21,7 @@ export default function Setores({ setores }: { setores: { nome: string; slug: st
                     Nenhum setor está recebendo pedidos por aqui ainda.
                 </p>
             ) : (
-                <ul className="grid gap-3 sm:grid-cols-2">
+                <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {setores.map(s => (
                         <li key={s.slug}>
                             <Link href={route('solicitacoes.publico.formulario', s.slug)}

@@ -17,7 +17,7 @@ import { BotaoTema, MarcaSolicitacoes, useQuemEsta } from './ui';
  *
  * Nas duas, o caminho tem o botão Voltar e cada parte leva àquela tela.
  */
-export default function LayoutPublico({ titulo, caminho, children, largura = 'max-w-2xl' }: {
+export default function LayoutPublico({ titulo, caminho, children, largura = 'max-w-4xl' }: {
     titulo: string; caminho: Passo[]; children: ReactNode; largura?: string;
 }) {
     const { p } = usePaletas();
