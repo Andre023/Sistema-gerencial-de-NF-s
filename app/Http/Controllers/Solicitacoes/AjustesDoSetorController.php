@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -27,6 +28,10 @@ use Inertia\Response;
  * Cada pessoa da lista pode ser ligada à conta dela no sistema: ao digitar o
  * nome aparecem as contas com nome parecido (ver ContasDasPessoas). Uma conta
  * fica em um setor só, e quem sai da lista solta a conta.
+ *
+ * Um tipo de pedido pode ter o formato do ERP (ver FormatoDoErp): a descrição
+ * vira a lista código;quantidade no tamanho do ERP, e a fila filtrada por ele
+ * baixa o .txt. Ligar ou desligar não mexe nos pedidos que já existem.
  */
 class AjustesDoSetorController extends Controller
 {
@@ -37,8 +42,8 @@ class AjustesDoSetorController extends Controller
         return Inertia::render('Solicitacoes/Setor/Ajustes', [
             'setor'   => PainelDoSetorController::dadosDoSetor($setor),
             'pessoas' => ListaDoSetor::pessoasComConta($setor),
-            'tipos'   => $setor->tipos()->orderByDesc('ativo')->orderBy('nome')->get(['id', 'nome', 'ativo'])
-                ->map(fn (SolicitacaoTipo $x) => ['id' => $x->id, 'nome' => $x->nome, 'ativo' => (bool) $x->ativo])->all(),
+            'tipos'   => $setor->tipos()->with('formato')->orderByDesc('ativo')->orderBy('nome')->get(['id', 'nome', 'ativo'])
+                ->map(fn (SolicitacaoTipo $x) => ['id' => $x->id, 'nome' => $x->nome, 'ativo' => (bool) $x->ativo, 'erp' => $x->temFormatoDoErp()])->all(),
         ]);
     }
 
@@ -88,10 +93,18 @@ class AjustesDoSetorController extends Controller
         return back();
     }
 
+    /** Renomear, tirar do formulário, voltar, e ligar ou desligar o formato do ERP (`erp`). */
     public function atualizarTipo(Request $request, SolicitacaoTipo $tipo): RedirectResponse
     {
         $this->doSetor($request, $tipo);
-        ListaDoSetor::atualizar($request, $tipo, $this->setor($request)->tipos(), 'Já existe um tipo com esse nome.');
+        $request->validate(['erp' => ['sometimes', 'boolean']]);
+
+        DB::transaction(function () use ($request, $tipo) {
+            ListaDoSetor::atualizar($request, $tipo, $this->setor($request)->tipos(), 'Já existe um tipo com esse nome.');
+            if ($request->has('erp')) {
+                $tipo->usarFormatoDoErp($request->boolean('erp'));
+            }
+        });
 
         return back();
     }

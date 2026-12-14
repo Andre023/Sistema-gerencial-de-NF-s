@@ -3,8 +3,11 @@ import { Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import { Aviso, Botao, Campo, classeEntrada, estiloEntrada, LinkBotao, Paginacao, usePaletas, Vazio } from '@/Components/padaria/ui';
 import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDoSetor';
+import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
+import { BarraDoErp } from '@/Components/solicitacoes/Erp';
+import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
 import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, MAIS } from '@/Components/solicitacoes/ui';
-import { corDaPrioridade, dataHora, haQuanto, Pessoa, prioridadeQueFica, SolicitacaoDoSetor, StatusSolicitacao } from '@/lib/solicitacoes';
+import { corDaPrioridade, dataHora, haQuanto, Pessoa, prioridadeQueFica, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * A fila do setor: o que pediram, quem está fazendo, o que já foi resolvido.
@@ -14,6 +17,9 @@ import { corDaPrioridade, dataHora, haQuanto, Pessoa, prioridadeQueFica, Solicit
  * Quem está fazendo só aparece aqui (quem pediu vê só "em andamento").
  * Cada pedido mostra a prioridade (na cor dela) e, se quem pediu escolheu,
  * para quem é; na fila, urgente vem primeiro.
+ *
+ * Filtros: situação, tipo (os mais pedidos primeiro) e busca. Filtrada por um
+ * tipo com o formato do ERP, a fila baixa o .txt com os itens dos pedidos dela.
  */
 
 type Aba = 'abertas' | 'resolvidas' | 'recusadas' | 'todas';
@@ -23,6 +29,9 @@ interface Props {
     pessoas: Pessoa[];
     aba: Aba;
     busca: string;
+    tipo: ValorDoTipo;
+    tipos: TipoDoFiltro[];
+    erp: ResumoDoErp | null;
     contagens: Record<StatusSolicitacao, number>;
     solicitacoes: { dados: SolicitacaoDoSetor[]; pagina: number; paginas: number; total: number };
     ultimaId: number;
@@ -30,16 +39,20 @@ interface Props {
 
 // A aba e a busca vêm junto com a lista: se a recarga do aviso ao vivo chegar
 // depois do clique numa aba, a aba marcada e a lista continuam batendo.
-const RECARREGAR = ['solicitacoes', 'contagens', 'pessoas', 'ultimaId', 'aba', 'busca'];
+const RECARREGAR = ['solicitacoes', 'contagens', 'pessoas', 'ultimaId', 'aba', 'busca', 'tipo', 'tipos', 'erp'];
 
-export default function Painel({ setor, pessoas, aba, busca, contagens, solicitacoes, ultimaId }: Props) {
+export default function Painel({ setor, pessoas, aba, busca, tipo, tipos, erp, contagens, solicitacoes, ultimaId }: Props) {
     const { p } = usePaletas();
     const [termo, setTermo] = useState(busca);
     const primeira = useRef(true);
 
     const recarregar = useCallback(() => router.reload({ only: RECARREGAR }), []);
-    const irPara = (params: { aba?: Aba; busca?: string; page?: number }) =>
-        router.get(route('solicitacoes.setor.painel'), { aba, busca: termo || undefined, ...params }, { preserveState: true, preserveScroll: true, replace: true });
+    const irPara = (params: { aba?: Aba; busca?: string; tipo?: ValorDoTipo; page?: number }) => {
+        const dados = { aba, busca: termo || undefined, tipo, ...params };
+        router.get(route('solicitacoes.setor.painel'), { ...dados, tipo: dados.tipo ?? undefined }, { preserveState: true, preserveScroll: true, replace: true });
+    };
+    // Os tipos do ERP: a descrição desses pedidos é a lista código;quantidade.
+    const tiposDoErp = new Set(tipos.filter(t => t.erp).map(t => t.id));
 
     // Busca enquanto digita, com uma pausa para não consultar a cada letra.
     useEffect(() => {
@@ -58,6 +71,7 @@ export default function Painel({ setor, pessoas, aba, busca, contagens, solicita
 
     const vazio = busca
         ? 'Nenhum pedido encontrado com essa busca.'
+        : tipo !== null ? 'Nenhum pedido desse tipo aqui.'
         : { abertas: 'Nenhum pedido em aberto. Os pedidos novos aparecem aqui sozinhos, com aviso e som.', resolvidas: 'Nenhum pedido resolvido ainda.', recusadas: 'Nenhum pedido recusado.', todas: 'O setor ainda não recebeu pedidos.' }[aba];
 
     return (
@@ -105,11 +119,17 @@ export default function Painel({ setor, pessoas, aba, busca, contagens, solicita
                     aria-label="Buscar pedido" className={`${classeEntrada} sm:max-w-xs`} style={estiloEntrada(p)} />
             </div>
 
+            <FiltroDeTipos tipos={tipos} valor={tipo} onChange={v => irPara({ tipo: v, page: 1 })} />
+
+            {erp && <BarraDoErp erp={erp} href={route('solicitacoes.setor.erp', { aba, tipo: tipo ?? undefined, busca: busca || undefined })} />}
+
             {solicitacoes.dados.length === 0 ? (
                 <div className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}><Vazio>{vazio}</Vazio></div>
             ) : (
                 <ul className="space-y-3">
-                    {solicitacoes.dados.map(s => <CartaoDoPedido key={s.id} s={s} pessoas={pessoas} setorId={setor.id} aoMudar={recarregar} />)}
+                    {solicitacoes.dados.map(s => (
+                        <CartaoDoPedido key={s.id} s={s} pessoas={pessoas} setorId={setor.id} aoMudar={recarregar} doErp={s.tipoId !== null && tiposDoErp.has(s.tipoId)} />
+                    ))}
                 </ul>
             )}
 
@@ -127,7 +147,7 @@ type Acao = 'assumir' | 'pessoa' | 'devolver' | 'resolver' | 'recusar' | 'reabri
 /** Quem fez o último "Estou fazendo" neste computador vem primeiro na lista. */
 const chavePessoa = (setorId: number) => `solicitacoes:pessoa:${setorId}`;
 
-function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: SolicitacaoDoSetor; pessoas: Pessoa[]; setorId: number; aoMudar: () => void }) {
+function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: SolicitacaoDoSetor; pessoas: Pessoa[]; setorId: number; aoMudar: () => void; doErp: boolean }) {
     const { p } = usePaletas();
     const [s, setS] = useState(inicial);
     const [escolhendo, setEscolhendo] = useState<'assumir' | 'pessoa' | null>(null);
@@ -136,6 +156,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
     const [erro, setErro] = useState('');
     const [historico, setHistorico] = useState(false);
     const [inteiro, setInteiro] = useState(false);
+    const [vendo, setVendo] = useState(false);
 
     useEffect(() => setS(inicial), [inicial]);
 
@@ -178,7 +199,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
     };
 
     return (
-        <li className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${borda}` }}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={{ background: p.SURFACE, border: `1px solid ${borda}` }} onClick={cliqueNoCartao(() => setVendo(true))}>
             <div className="space-y-3 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -186,14 +207,14 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
                         <ChipStatus status={s.status} visao="setor">
                             {s.status === 'em_andamento' && s.pessoa ? `Fazendo: ${s.pessoa.nome}` : undefined}
                         </ChipStatus>
-                        <h2 className="text-sm font-semibold" style={{ color: p.TEXT }}>{s.tipo ?? 'Pedido'}</h2>
+                        <h2><TituloQueAbre onClick={() => setVendo(true)}>{s.tipo ?? 'Pedido'}</TituloQueAbre></h2>
                         <span className="font-mono text-xs" style={{ color: p.MUTED }}>{s.codigoLegivel}</span>
                     </div>
                     <span className="text-xs" style={{ color: p.MUTED }} title={dataHora(s.criadaEm)}>{haQuanto(s.criadaEm)}</span>
                 </div>
 
                 <div>
-                    <p className={`whitespace-pre-wrap break-words text-sm ${longo && !inteiro ? 'line-clamp-5' : ''}`} style={{ color: p.TEXT }}>{s.descricao}</p>
+                    <p className={`whitespace-pre-wrap break-words text-sm ${doErp ? 'font-mono tabular-nums' : ''} ${longo && !inteiro ? 'line-clamp-5' : ''}`} style={{ color: p.TEXT }}>{s.descricao}</p>
                     {longo && (
                         <button type="button" onClick={() => setInteiro(v => !v)} className="mt-1 text-xs font-medium" style={{ color: p.ACCENT }}>
                             {inteiro ? 'Mostrar menos' : 'Ler tudo'}
@@ -263,6 +284,8 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
                 {historico && <Historico s={s} />}
             </div>
 
+            {vendo && <DetalhesDoPedido s={s} visao="setor" doErp={doErp} aoFechar={() => setVendo(false)} />}
+
             {dialogo && (
                 <DialogoDeConclusao modo={dialogo} s={s} aoFechar={() => setDialogo(null)}
                     aoConfirmar={async resposta => { if (await fazer(dialogo, { resposta })) setDialogo(null); }} enviando={enviando} />
@@ -270,11 +293,6 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar }: { s: Solicita
         </li>
     );
 }
-
-const EVENTO: Record<string, string> = {
-    criada: 'Pedido feito', assumida: 'Começou a fazer', trocou: 'Passou a fazer', devolvida: 'Voltou para a fila',
-    resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto', editada: 'Corrigido pelo administrador',
-};
 
 function Historico({ s }: { s: SolicitacaoDoSetor }) {
     const { p } = usePaletas();
@@ -284,7 +302,7 @@ function Historico({ s }: { s: SolicitacaoDoSetor }) {
                 <li key={i} style={{ color: p.MUTED }}>
                     <span className="tabular-nums">{dataHora(e.em)}</span> ·{' '}
                     <span style={{ color: p.TEXT }}>
-                        {EVENTO[e.tipo] ?? e.tipo}
+                        {ROTULO_DO_EVENTO[e.tipo] ?? e.tipo}
                         {e.tipo === 'criada' ? `, por ${s.solicitante}` : e.pessoa ? `: ${e.pessoa}` : ''}
                     </span>
                     {e.texto && <span className="block whitespace-pre-wrap pl-2">“{e.texto}”</span>}

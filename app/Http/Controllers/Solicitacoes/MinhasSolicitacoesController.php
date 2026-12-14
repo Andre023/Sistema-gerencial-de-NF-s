@@ -5,35 +5,96 @@ namespace App\Http\Controllers\Solicitacoes;
 use App\Http\Controllers\Controller;
 use App\Models\Solicitacao;
 use App\Models\SolicitacaoSetor;
+use App\Models\User;
+use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisosDaConta;
+use App\Support\Solicitacoes\FiltroDaLista;
 use App\Support\Solicitacoes\SessaoDoSetor;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
- * "Solicitações" na barra do sistema: pedir a um setor e ver os pedidos que a
- * pessoa fez logada. Sem quem está fazendo (isso é só do setor).
+ * "Solicitações" na barra do sistema: pedir a um setor e acompanhar os pedidos.
+ * Três listas (pedido do Samuell, 14/12/2026):
  *
- * Quem está na lista de um setor, com a conta ligada, também vê aqui os pedidos
- * em aberto para ela (ou para o setor, sem ninguém escolhido) e recebe os
- * avisos na tela (ver AvisosDaConta).
+ *   • Feitos por mim: os pedidos que a conta fez (sem quem está fazendo, que é
+ *     só do setor);
+ *   • Para mim: os pedidos em que quem pediu escolheu esta pessoa, e os que
+ *     ela está fazendo;
+ *   • Fila do setor: todos os pedidos do setor dela, só para ver (assumir e
+ *     resolver continua na fila do setor, com a senha do setor).
+ *
+ * "Para mim" e a fila só existem para quem está na lista de um setor, com a
+ * conta ligada (ver AvisosDaConta::resumo). Cada lista tem os mesmos filtros
+ * da fila do setor (situação, tipo e busca) e, com um tipo do ERP no filtro,
+ * o .txt para o ERP (ver ArquivoDoErp).
  */
 class MinhasSolicitacoesController extends Controller
 {
+    public const MEUS = 'meus';
+    public const PARA_MIM = 'para-mim';
+    public const FILA = 'fila';
+
     public function index(Request $request): Response
     {
         $user = $request->user();
+        $noSetor = AvisosDaConta::resumo($user);
+        $ver = $this->visao($request, $noSetor);
+        $doSetor = $ver !== self::MEUS;
+        // Os próprios pedidos: todos, do mais novo. As listas do setor: o que está em aberto.
+        $filtro = FiltroDaLista::doPedido($request, $doSetor ? 'abertas' : 'todas');
+
+        $base = $this->base($ver, $user, $noSetor);
+        // Nas listas do setor vem também o histórico, para a janela "Ver detalhes".
+        $filtrada = $filtro->aplicar((clone $base)->with([
+            'setor:id,nome,slug', 'pessoa:id,nome', 'detalhe.pessoa:id,nome',
+            ...($doSetor ? ['eventos.pessoa:id,nome'] : []),
+        ]));
+        $pagina = (clone $filtrada)->paginate(20)->withQueryString();
+        $setores = $doSetor ? [$noSetor['setorId']] : [];
 
         return Inertia::render('Solicitacoes/Index', [
-            'setores' => SolicitacaoSetor::where('ativo', true)->orderBy('nome')->get(['nome', 'slug'])
+            'setores'     => SolicitacaoSetor::where('ativo', true)->orderBy('nome')->get(['nome', 'slug'])
                 ->map(fn ($s) => ['nome' => $s->nome, 'slug' => $s->slug]),
-            'meus' => Solicitacao::with(['setor:id,nome,slug', 'detalhe.pessoa:id,nome'])->where('solicitante_user_id', $user->id)
-                ->orderByDesc('id')->limit(50)->get()->map->paraPublico(),
-            'paraVoce' => AvisosDaConta::emAberto($user),
             'setorLogado' => SessaoDoSetor::resumo($request),
+            'noSetor'     => $noSetor ? ['setor' => $noSetor['setorNome']] : null,
+            'ver'         => $ver,
+            // As listas que a conta tem, com quantos pedidos em aberto cada uma.
+            'visoes'      => collect($noSetor ? [self::MEUS, self::PARA_MIM, self::FILA] : [self::MEUS])
+                ->map(fn (string $v) => [
+                    'id'      => $v,
+                    'abertas' => $this->base($v, $user, $noSetor)->whereIn('status', [Solicitacao::ABERTA, Solicitacao::EM_ANDAMENTO])->count(),
+                ])->all(),
+            'filtros'     => $filtro->paraTela(),
+            'contagens'   => FiltroDaLista::contagens($base),
+            'tipos'       => FiltroDaLista::tiposFrequentes($base, $setores),
+            'erp'         => $doSetor ? ArquivoDoErp::resumo($filtrada, $filtro->tipoEscolhido($setores)) : null,
+            'pedidos'     => [
+                'dados'   => collect($pagina->items())->map(fn (Solicitacao $s) => $this->paraLista($s, $doSetor, $noSetor))->all(),
+                'pagina'  => $pagina->currentPage(),
+                'paginas' => $pagina->lastPage(),
+                'total'   => $pagina->total(),
+            ],
         ]);
+    }
+
+    /** O .txt para o ERP, das listas do setor ("Para mim" e a fila), com os filtros da tela. */
+    public function erp(Request $request): HttpResponse
+    {
+        $noSetor = AvisosDaConta::resumo($request->user());
+        $ver = $this->visao($request, $noSetor);
+        abort_if($ver === self::MEUS, 404);
+
+        $filtro = FiltroDaLista::doPedido($request);
+
+        return ArquivoDoErp::baixar(
+            $filtro->aplicar($this->base($ver, $request->user(), $noSetor)),
+            $filtro->tipoEscolhido([$noSetor['setorId']]),
+        );
     }
 
     /** Para os avisos na tela da conta: os pedidos novos depois do último que a tela conhecia. */
@@ -42,5 +103,44 @@ class MinhasSolicitacoesController extends Controller
         $depois = $request->filled('depois') ? max(0, (int) $request->query('depois')) : null;
 
         return response()->json(AvisosDaConta::avisos($request->user(), $depois));
+    }
+
+    /** A lista pedida; fora de um setor, só "Feitos por mim". */
+    private function visao(Request $request, ?array $noSetor): string
+    {
+        $ver = $request->query('ver');
+
+        return $noSetor && in_array($ver, [self::PARA_MIM, self::FILA], true) ? $ver : self::MEUS;
+    }
+
+    /** Os pedidos de cada lista, antes dos filtros. */
+    private function base(string $ver, User $user, ?array $noSetor): Builder
+    {
+        return match ($ver) {
+            self::FILA     => Solicitacao::query()->where('setor_id', $noSetor['setorId']),
+            self::PARA_MIM => Solicitacao::query()->where('setor_id', $noSetor['setorId'])
+                ->where(fn (Builder $q) => $q
+                    ->where('pessoa_id', $noSetor['pessoaId'])
+                    ->orWhereHas('detalhe', fn (Builder $d) => $d->where('pessoa_id', $noSetor['pessoaId']))),
+            default        => Solicitacao::query()->where('solicitante_user_id', $user->id),
+        };
+    }
+
+    /**
+     * Um pedido da lista. Nos próprios pedidos, o que quem pediu vê (nunca quem
+     * está fazendo); nas listas do setor, o que o setor vê (quem está fazendo e
+     * o histórico) e se o pedido é para esta pessoa.
+     */
+    private function paraLista(Solicitacao $s, bool $doSetor, ?array $noSetor): array
+    {
+        if (! $doSetor) {
+            return [...$s->paraPublico(), 'tipoId' => $s->tipo_id, 'paraVoce' => false, 'fazendo' => null];
+        }
+
+        return [
+            ...$s->paraSetor(),
+            'paraVoce' => $s->detalhe?->pessoa_id === $noSetor['pessoaId'],
+            'fazendo'  => $s->pessoa?->nome,
+        ];
     }
 }

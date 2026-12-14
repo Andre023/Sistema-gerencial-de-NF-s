@@ -1,26 +1,34 @@
-import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Head, router } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Aviso, Botao, Campo, classeEntrada, estiloEntrada, Pagina, Paginacao, usePaletas, Vazio } from '@/Components/padaria/ui';
 import { CaminhoDaPagina } from '@/Components/solicitacoes/Caminho';
+import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
+import { BarraDoErp, PreviaDoErp } from '@/Components/solicitacoes/Erp';
+import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
 import { ChipPrioridade, ChipStatus, Contador, Dialogo, EscolhaDePrioridade } from '@/Components/solicitacoes/ui';
-import { dataHora, haQuanto, Pessoa, Prioridade, SolicitacaoDoSetor } from '@/lib/solicitacoes';
+import { dataHora, formatarParaErp, haQuanto, MAX_TEXTO_ERP, Pessoa, Prioridade, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * Solicitações › Todas as solicitações (só o administrador): os pedidos de
  * todos os setores, para corrigir (tipo, descrição, quem pediu, prioridade e
  * para quem) ou excluir. A situação continua sendo do setor. A correção fica
  * no histórico do pedido; a exclusão não tem volta.
+ *
+ * Filtros: setor, situação, tipo (os mais pedidos primeiro) e busca. Com um
+ * tipo do ERP no filtro, a lista baixa o .txt para o ERP.
  */
 
 type Aba = 'abertas' | 'resolvidas' | 'recusadas' | 'todas';
 
-interface SetorDaLista { id: number; nome: string; ativo: boolean; pessoas: Pessoa[]; tipos: { id: number; nome: string }[] }
-interface Pedido extends SolicitacaoDoSetor { setorId: number; tipoId: number | null }
+interface SetorDaLista { id: number; nome: string; ativo: boolean; pessoas: Pessoa[]; tipos: { id: number; nome: string; erp?: boolean }[] }
+interface Pedido extends SolicitacaoDoSetor { setorId: number }
 
 interface Props {
     setores: SetorDaLista[];
-    filtros: { aba: Aba; setor: number | null; busca: string };
+    filtros: { aba: Aba; setor: number | null; busca: string; tipo: ValorDoTipo };
+    tipos: TipoDoFiltro[];
+    erp: ResumoDoErp | null;
     solicitacoes: { dados: Pedido[]; pagina: number; paginas: number; total: number };
 }
 
@@ -31,24 +39,22 @@ const ABAS: { id: Aba; rotulo: string }[] = [
     { id: 'recusadas', rotulo: 'Recusadas' },
 ];
 
-const EVENTO: Record<string, string> = {
-    criada: 'Pedido feito', assumida: 'Começou a fazer', trocou: 'Passou a fazer', devolvida: 'Voltou para a fila',
-    resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto', editada: 'Corrigido pelo administrador',
-};
-
-export default function Todas({ setores, filtros, solicitacoes }: Props) {
+export default function Todas({ setores, filtros, tipos, erp, solicitacoes }: Props) {
     const { p } = usePaletas();
     const [termo, setTermo] = useState(filtros.busca);
     const [editando, setEditando] = useState<Pedido | null>(null);
     const [excluindo, setExcluindo] = useState<Pedido | null>(null);
     const primeira = useRef(true);
 
-    const irPara = (params: Partial<{ aba: Aba; setor: number | null; busca: string; page: number }>) => {
-        const dados = { aba: filtros.aba, setor: filtros.setor, busca: termo, ...params };
+    const irPara = (params: Partial<{ aba: Aba; setor: number | null; busca: string; tipo: ValorDoTipo; page: number }>) => {
+        // Outro setor: os tipos são outros, o filtro de tipo começa do zero.
+        const tipo = 'setor' in params && params.setor !== filtros.setor ? null : filtros.tipo;
+        const dados = { aba: filtros.aba, setor: filtros.setor, busca: termo, tipo, ...params };
         router.get(route('solicitacoes.todas.index'), {
-            aba: dados.aba, setor: dados.setor || undefined, busca: dados.busca || undefined, page: dados.page,
+            aba: dados.aba, setor: dados.setor || undefined, busca: dados.busca || undefined, tipo: dados.tipo ?? undefined, page: dados.page,
         }, { preserveState: true, preserveScroll: true, replace: true });
     };
+    const tiposDoErp = new Set(tipos.filter(t => t.erp).map(t => t.id));
 
     // Busca enquanto digita, com uma pausa.
     useEffect(() => {
@@ -95,14 +101,22 @@ export default function Todas({ setores, filtros, solicitacoes }: Props) {
                         aria-label="Buscar pedido" className={`${classeEntrada} sm:ml-auto sm:max-w-xs`} style={estiloEntrada(p)} />
                 </div>
 
+                <FiltroDeTipos tipos={tipos} valor={filtros.tipo} onChange={v => irPara({ tipo: v, page: 1 })} />
+
+                {erp && (
+                    <BarraDoErp erp={erp} href={route('solicitacoes.todas.erp', {
+                        aba: filtros.aba, setor: filtros.setor || undefined, tipo: filtros.tipo ?? undefined, busca: filtros.busca || undefined,
+                    })} />
+                )}
+
                 {solicitacoes.dados.length === 0 ? (
                     <div className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
-                        <Vazio>{filtros.busca ? 'Nenhum pedido encontrado com essa busca.' : 'Nenhum pedido aqui.'}</Vazio>
+                        <Vazio>{filtros.busca ? 'Nenhum pedido encontrado com essa busca.' : filtros.tipo !== null ? 'Nenhum pedido desse tipo aqui.' : 'Nenhum pedido aqui.'}</Vazio>
                     </div>
                 ) : (
                     <ul className="space-y-3">
                         {solicitacoes.dados.map(s => (
-                            <CartaoDoPedido key={s.id} s={s} setorNome={setorDe(s.setorId)?.nome ?? s.setor ?? ''}
+                            <CartaoDoPedido key={s.id} s={s} setorNome={setorDe(s.setorId)?.nome ?? s.setor ?? ''} doErp={s.tipoId !== null && tiposDoErp.has(s.tipoId)}
                                 aoEditar={() => setEditando(s)} aoExcluir={() => setExcluindo(s)} />
                         ))}
                     </ul>
@@ -121,24 +135,25 @@ export default function Todas({ setores, filtros, solicitacoes }: Props) {
     );
 }
 
-function CartaoDoPedido({ s, setorNome, aoEditar, aoExcluir }: { s: Pedido; setorNome: string; aoEditar: () => void; aoExcluir: () => void }) {
+function CartaoDoPedido({ s, setorNome, doErp, aoEditar, aoExcluir }: { s: Pedido; setorNome: string; doErp: boolean; aoEditar: () => void; aoExcluir: () => void }) {
     const { p } = usePaletas();
     const [historico, setHistorico] = useState(false);
+    const [vendo, setVendo] = useState(false);
 
     return (
-        <li className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }} onClick={cliqueNoCartao(() => setVendo(true))}>
             <div className="space-y-2.5 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <ChipPrioridade prioridade={s.prioridade} />
                         <ChipStatus status={s.status} visao="setor">{s.status === 'em_andamento' && s.pessoa ? `Fazendo: ${s.pessoa.nome}` : undefined}</ChipStatus>
-                        <span className="text-sm font-semibold" style={{ color: p.TEXT }}>{setorNome}</span>
+                        <TituloQueAbre onClick={() => setVendo(true)}>{setorNome}</TituloQueAbre>
                         <span className="text-sm" style={{ color: p.MUTED }}>· {s.tipo ?? 'Pedido'}</span>
                         <span className="font-mono text-xs" style={{ color: p.MUTED }}>{s.codigoLegivel}</span>
                     </div>
                     <span className="text-xs" style={{ color: p.MUTED }} title={dataHora(s.criadaEm)}>{haQuanto(s.criadaEm)}</span>
                 </div>
-                <p className="whitespace-pre-wrap break-words text-sm line-clamp-4" style={{ color: p.TEXT }}>{s.descricao}</p>
+                <p className={`whitespace-pre-wrap break-words text-sm line-clamp-4 ${doErp ? 'font-mono tabular-nums' : ''}`} style={{ color: p.TEXT }}>{s.descricao}</p>
                 <p className="text-xs" style={{ color: p.MUTED }}>
                     Pedido por <strong className="font-medium" style={{ color: p.TEXT }}>{s.solicitante}</strong>
                     {s.paraQuem && <> para <strong className="font-medium" style={{ color: p.TEXT }}>{s.paraQuem}</strong></>}
@@ -157,13 +172,17 @@ function CartaoDoPedido({ s, setorNome, aoEditar, aoExcluir }: { s: Pedido; seto
                         {s.eventos.map((e, i) => (
                             <li key={i} style={{ color: p.MUTED }}>
                                 <span className="tabular-nums">{dataHora(e.em)}</span> ·{' '}
-                                <span style={{ color: p.TEXT }}>{EVENTO[e.tipo] ?? e.tipo}{e.tipo === 'criada' ? `, por ${s.solicitante}` : e.pessoa ? `: ${e.pessoa}` : ''}</span>
+                                <span style={{ color: p.TEXT }}>{ROTULO_DO_EVENTO[e.tipo] ?? e.tipo}{e.tipo === 'criada' ? `, por ${s.solicitante}` : e.pessoa ? `: ${e.pessoa}` : ''}</span>
                                 {e.texto && <span className="block whitespace-pre-wrap pl-2">{e.texto}</span>}
                             </li>
                         ))}
                     </ol>
                 )}
             </div>
+            {vendo && (
+                <DetalhesDoPedido s={{ ...s, setor: setorNome || s.setor }} visao="setor" doErp={doErp} aoFechar={() => setVendo(false)}
+                    rodape={<Botao onClick={() => { setVendo(false); aoEditar(); }}>Editar</Botao>} />
+            )}
         </li>
     );
 }
@@ -187,7 +206,7 @@ function DialogoEditar({ s, setor, aoFechar }: { s: Pedido; setor?: SetorDaLista
 
     // O que o pedido já tinha continua na lista, mesmo que tenha saído do setor depois.
     const tipos = [...(setor?.tipos ?? [])];
-    if (s.tipoId && !tipos.some(t => t.id === s.tipoId)) tipos.push({ id: s.tipoId, nome: `${s.tipo} (fora do formulário)` });
+    if (s.tipoId && !tipos.some(t => t.id === s.tipoId)) tipos.push({ id: s.tipoId, nome: `${s.tipo} (fora do formulário)`, erp: false });
     const pessoas = [...(setor?.pessoas ?? [])];
     if (s.paraPessoaId && !pessoas.some(x => x.id === s.paraPessoaId)) pessoas.push({ id: s.paraPessoaId, nome: `${s.paraQuem} (fora da lista)` });
 
@@ -199,6 +218,10 @@ function DialogoEditar({ s, setor, aoFechar }: { s: Pedido; setor?: SetorDaLista
         descricao: s.descricao,
     });
     const mudar = <K extends keyof typeof dados>(campo: K, valor: (typeof dados)[K]) => setDados(d => ({ ...d, [campo]: valor }));
+    // Tipo do ERP: a descrição é a lista código;quantidade, completada com zeros ao salvar.
+    const doErp = !!tipos.find(t => String(t.id) === dados.tipo)?.erp;
+    const previa = useMemo(() => (doErp ? formatarParaErp(dados.descricao) : null), [doErp, dados.descricao]);
+    const maximo = doErp ? MAX_TEXTO_ERP : 2000;
 
     const salvar = (e: FormEvent) => {
         e.preventDefault();
@@ -246,11 +269,12 @@ function DialogoEditar({ s, setor, aoFechar }: { s: Pedido; setor?: SetorDaLista
                 <Grupo rotulo="Prioridade" erro={erros.prioridade}>
                     <EscolhaDePrioridade valor={dados.prioridade} onChange={v => mudar('prioridade', v)} />
                 </Grupo>
-                <Campo rotulo="Descrição" erro={erros.descricao}>
-                    <textarea value={dados.descricao} onChange={e => mudar('descricao', e.target.value)} rows={5} maxLength={2000}
-                        className={classeEntrada} style={estiloEntrada(p, !!erros.descricao)} />
-                    <Contador atual={dados.descricao.length} maximo={2000} />
+                <Campo rotulo={doErp ? 'Itens: um por linha, código;quantidade' : 'Descrição'} erro={erros.descricao}>
+                    <textarea value={dados.descricao} onChange={e => mudar('descricao', e.target.value)} rows={5} maxLength={maximo} spellCheck={!doErp}
+                        className={`${classeEntrada} ${doErp ? 'font-mono' : ''}`} style={estiloEntrada(p, !!erros.descricao)} />
+                    <Contador atual={dados.descricao.length} maximo={maximo} />
                 </Campo>
+                {previa && previa.erros.length > 0 && <PreviaDoErp linhas={[]} erros={previa.erros} />}
                 <p className="text-xs" style={{ color: p.MUTED }}>A correção fica no histórico do pedido, com o seu nome e o que mudou.</p>
                 <div className="flex justify-end gap-2">
                     <Botao onClick={aoFechar} disabled={enviando}>Cancelar</Botao>

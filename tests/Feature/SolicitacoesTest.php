@@ -351,9 +351,11 @@ class SolicitacoesTest extends TestCase
         $this->assertSame($ana->id, $s->solicitante_user_id);
 
         $this->get(route('solicitacoes.index'))->assertOk()
-            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Index')->has('meus', 1)->where('meus.0.codigo', $s->codigo)->missing('meus.0.pessoa'));
+            ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Index')->where('ver', 'meus')
+                ->has('pedidos.dados', 1)->where('pedidos.dados.0.codigo', $s->codigo)
+                ->missing('pedidos.dados.0.pessoa')->where('pedidos.dados.0.fazendo', null));
         $this->actingAs($bruno)->get(route('solicitacoes.index'))
-            ->assertInertia(fn (Assert $p) => $p->has('meus', 0));
+            ->assertInertia(fn (Assert $p) => $p->has('pedidos.dados', 0));
     }
 
     public function test_setor_logado_aparece_na_barra_do_sistema(): void

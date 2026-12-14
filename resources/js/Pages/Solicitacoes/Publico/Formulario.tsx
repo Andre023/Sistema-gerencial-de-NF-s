@@ -1,20 +1,26 @@
-import { FormEvent, ReactNode, useEffect } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo } from 'react';
 import { useForm } from '@inertiajs/react';
 import { Campo, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
 import { Contador, EscolhaDePrioridade, useQuemEsta } from '@/Components/solicitacoes/ui';
 import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
 import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
+import { PreviaDoErp } from '@/Components/solicitacoes/Erp';
 
-import { lembrarNome, nomeLembrado, Pessoa, Prioridade } from '@/lib/solicitacoes';
+import { formatarParaErp, lembrarNome, MAX_TEXTO_ERP, nomeLembrado, Pessoa, Prioridade } from '@/lib/solicitacoes';
 
 /**
  * O pedido a um setor. Sem login: o nome, o que precisa e a prioridade; se o
  * setor tem a lista de pessoas, dá para escolher quem precisa atender. Depois
  * de enviar, a pessoa vai para a página do pedido, com o link para acompanhar.
+ *
+ * Tipo com o formato do ERP (ex.: "Acerto de estoque"): a descrição vira a
+ * lista de itens, um por linha, código;quantidade. A prévia mostra como cada
+ * linha vai para o setor, completada com zeros (00000000000000;0000000.000),
+ * e o que precisa de correção. Quem confere de verdade é o servidor.
  */
 export default function Formulario({ setor, tipos, pessoas, conta }: {
     setor: { nome: string; slug: string };
-    tipos: { id: number; nome: string }[];
+    tipos: { id: number; nome: string; erp: boolean }[];
     pessoas: Pessoa[];
     conta: { nome: string } | null;
 }) {
@@ -23,6 +29,10 @@ export default function Formulario({ setor, tipos, pessoas, conta }: {
     const form = useForm<{ nome: string; tipo: string; pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
         nome: conta?.nome ?? '', tipo: '', pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
     });
+
+    const doErp = !!tipos.find(t => String(t.id) === form.data.tipo)?.erp;
+    const previa = useMemo(() => (doErp ? formatarParaErp(form.data.descricao) : null), [doErp, form.data.descricao]);
+    const maximo = doErp ? MAX_TEXTO_ERP : 2000;
 
     useEffect(() => {
         if (!conta && !form.data.nome) form.setData('nome', nomeLembrado());
@@ -80,12 +90,24 @@ export default function Formulario({ setor, tipos, pessoas, conta }: {
                         </Grupo>
                     )}
 
-                    <Campo rotulo="O que você precisa?" erro={form.errors.descricao}>
-                        <textarea value={form.data.descricao} onChange={e => form.setData('descricao', e.target.value)} rows={6} maxLength={2000}
-                            placeholder="Conte com detalhes: produto, código, loja, quantidade… o que ajudar o setor a resolver sem precisar te procurar."
-                            className={classeEntrada} style={estiloEntrada(p, !!form.errors.descricao)} />
-                        <Contador atual={form.data.descricao.length} maximo={2000} />
-                    </Campo>
+                    {doErp ? (
+                        <Campo rotulo="Itens: um por linha, código;quantidade" erro={form.errors.descricao}
+                            dica="O código vai com 14 números e a quantidade com 7 números e 3 casas: o que faltar, o sistema completa com zeros. Use a vírgula só nas casas decimais.">
+                            <textarea value={form.data.descricao} onChange={e => form.setData('descricao', e.target.value)} rows={8} maxLength={maximo}
+                                placeholder={'7891234567890;12\n7891000100103;3,5'} spellCheck={false}
+                                className={`${classeEntrada} font-mono`} style={estiloEntrada(p, !!form.errors.descricao)} />
+                            <Contador atual={form.data.descricao.length} maximo={maximo} />
+                        </Campo>
+                    ) : (
+                        <Campo rotulo="O que você precisa?" erro={form.errors.descricao}>
+                            <textarea value={form.data.descricao} onChange={e => form.setData('descricao', e.target.value)} rows={6} maxLength={maximo}
+                                placeholder="Conte com detalhes: produto, código, loja, quantidade… o que ajudar o setor a resolver sem precisar te procurar."
+                                className={classeEntrada} style={estiloEntrada(p, !!form.errors.descricao)} />
+                            <Contador atual={form.data.descricao.length} maximo={maximo} />
+                        </Campo>
+                    )}
+
+                    {previa && (previa.linhas.length > 0 || previa.erros.length > 0) && <PreviaDoErp linhas={previa.linhas} erros={previa.erros} />}
 
                     <Grupo rotulo="Prioridade" erro={form.errors.prioridade}>
                         <EscolhaDePrioridade valor={form.data.prioridade} onChange={v => form.setData('prioridade', v)} />

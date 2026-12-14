@@ -129,8 +129,14 @@ export function BotaoCopiar({ texto, rotulo = 'Copiar link', primario }: { texto
     );
 }
 
-/** Janela por cima da tela (resolver, recusar, trocar senha). */
-export function Dialogo({ titulo, subtitulo, aoFechar, travado = false, children }: { titulo: string; subtitulo?: ReactNode; aoFechar: () => void; travado?: boolean; children: ReactNode }) {
+/**
+ * Janela por cima da tela (resolver, recusar, trocar senha). `largo`: maior e
+ * no centro da tela, com o cabeçalho parado e o conteúdo rolando (para ler um
+ * pedido inteiro em "Ver detalhes").
+ */
+export function Dialogo({ titulo, subtitulo, aoFechar, travado = false, largo = false, children }: {
+    titulo: string; subtitulo?: ReactNode; aoFechar: () => void; travado?: boolean; largo?: boolean; children: ReactNode;
+}) {
     const { p } = usePaletas();
     useEffect(() => {
         const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !travado) aoFechar(); };
@@ -139,17 +145,20 @@ export function Dialogo({ titulo, subtitulo, aoFechar, travado = false, children
     }, [aoFechar, travado]);
 
     return (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 sm:p-6 sm:pt-20"
-            onMouseDown={e => { if (e.target === e.currentTarget && !travado) aoFechar(); }}>
-            <section className="w-full max-w-lg rounded-xl" role="dialog" aria-modal="true" aria-label={titulo} style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
-                <header className="flex items-start justify-between gap-3 px-5 py-4" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
+        <div className={largo
+            ? 'fixed inset-0 z-50 flex overflow-y-auto bg-black/50 p-2 sm:p-6'
+            : 'fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 sm:p-6 sm:pt-20'}
+            data-janela onMouseDown={e => { if (e.target === e.currentTarget && !travado) aoFechar(); }}>
+            <section className={largo ? 'm-auto flex max-h-full w-full max-w-3xl flex-col rounded-xl shadow-2xl' : 'w-full max-w-lg rounded-xl'}
+                role="dialog" aria-modal="true" aria-label={titulo} style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
+                <header className="flex shrink-0 items-start justify-between gap-3 px-5 py-4" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
                     <div className="min-w-0">
                         <h2 className="text-base font-semibold" style={{ color: p.TEXT }}>{titulo}</h2>
                         {subtitulo && <p className="mt-0.5 text-xs" style={{ color: p.MUTED }}>{subtitulo}</p>}
                     </div>
                     <Botao onClick={aoFechar} disabled={travado}>Fechar</Botao>
                 </header>
-                <div className="space-y-4 px-5 py-4">{children}</div>
+                <div className={`space-y-4 px-5 py-4 ${largo ? 'min-h-0 overflow-y-auto' : ''}`}>{children}</div>
             </section>
         </div>
     );

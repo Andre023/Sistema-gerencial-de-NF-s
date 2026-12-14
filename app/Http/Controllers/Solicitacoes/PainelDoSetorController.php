@@ -5,14 +5,16 @@ namespace App\Http\Controllers\Solicitacoes;
 use App\Http\Controllers\Controller;
 use App\Models\Solicitacao;
 use App\Models\SolicitacaoSetor;
+use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisoDoSetor;
+use App\Support\Solicitacoes\FiltroDaLista;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
  * O painel do setor: a fila dele e o que fazer com cada pedido.
@@ -21,49 +23,33 @@ use Inertia\Response;
  * como se não existisse). As mudanças de situação são condicionais no banco
  * ("só assume se ainda estiver aberta"): duas pessoas clicando ao mesmo tempo,
  * a segunda fica sabendo quem já assumiu, em vez de passar por cima.
+ *
+ * Filtros da fila: situação, tipo (os mais pedidos primeiro) e busca. Com um
+ * tipo do ERP no filtro (ex.: "Acerto de estoque"), os itens dos pedidos da
+ * lista saem num .txt para mandar ao ERP (ver ArquivoDoErp).
  */
 class PainelDoSetorController extends Controller
 {
-    private const ABAS = ['abertas', 'resolvidas', 'recusadas', 'todas'];
-
     public function index(Request $request): Response
     {
         $setor = $this->setor($request);
-        $aba = in_array($request->query('aba'), self::ABAS, true) ? $request->query('aba') : 'abertas';
-        $busca = Str::limit(trim((string) $request->query('busca', '')), 80, '');
+        $filtro = FiltroDaLista::doPedido($request);
+        $base = Solicitacao::where('setor_id', $setor->id);
+        $filtrada = $filtro->aplicar((clone $base)->with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome']));
 
-        $consulta = Solicitacao::with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome'])->where('setor_id', $setor->id);
-        match ($aba) {
-            // Primeiro o que ninguém pegou, depois o que está sendo feito; em
-            // cada grupo, urgente primeiro e, na mesma prioridade, o mais antigo.
-            'abertas'    => $consulta->whereIn('status', [Solicitacao::ABERTA, Solicitacao::EM_ANDAMENTO])
-                ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [Solicitacao::ABERTA])
-                ->orderByRaw(Solicitacao::ordemDaPrioridade())->orderBy('id'),
-            'resolvidas' => $consulta->where('status', Solicitacao::RESOLVIDA)->orderByDesc('concluida_em')->orderByDesc('id'),
-            'recusadas'  => $consulta->where('status', Solicitacao::RECUSADA)->orderByDesc('concluida_em')->orderByDesc('id'),
-            'todas'      => $consulta->orderByDesc('id'),
-        };
-
-        if ($busca !== '') {
-            $consulta->where(function ($w) use ($busca) {
-                $like = '%' . $busca . '%';
-                $w->where('solicitante_nome', 'like', $like)
-                    ->orWhere('descricao', 'like', $like)
-                    ->orWhere('tipo', 'like', $like)
-                    ->orWhere('codigo', Solicitacao::normalizarCodigo($busca));
-            });
-        }
-
-        $pagina = $consulta->paginate(25)->withQueryString();
-        $contagens = Solicitacao::where('setor_id', $setor->id)
-            ->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
+        $pagina = (clone $filtrada)->paginate(25)->withQueryString();
 
         return Inertia::render('Solicitacoes/Setor/Painel', [
             'setor'     => $this->dadosDoSetor($setor),
             'pessoas'   => $setor->pessoasAtivas(),
-            'aba'       => $aba,
-            'busca'     => $busca,
-            'contagens' => collect(Solicitacao::STATUS)->mapWithKeys(fn ($s) => [$s => (int) ($contagens[$s] ?? 0)]),
+            'aba'       => $filtro->aba,
+            'busca'     => $filtro->busca,
+            'tipo'      => $filtro->tipo,
+            // Os tipos mais pedidos ao setor primeiro, com quantos pedidos cada um tem.
+            'tipos'     => FiltroDaLista::tiposFrequentes($base, [$setor->id]),
+            // Tipo do ERP no filtro: o resumo do .txt (quantos pedidos e itens).
+            'erp'       => ArquivoDoErp::resumo($filtrada, $filtro->tipoEscolhido([$setor->id])),
+            'contagens' => FiltroDaLista::contagens($base),
             'solicitacoes' => [
                 'dados'   => collect($pagina->items())->map(fn (Solicitacao $s) => $s->setRelation('setor', $setor)->paraSetor())->all(),
                 'pagina'  => $pagina->currentPage(),
@@ -72,6 +58,15 @@ class PainelDoSetorController extends Controller
             ],
             'ultimaId'  => (int) Solicitacao::where('setor_id', $setor->id)->max('id'),
         ]);
+    }
+
+    /** O .txt para o ERP com os pedidos da fila (os mesmos filtros da tela). */
+    public function erp(Request $request): HttpResponse
+    {
+        $setor = $this->setor($request);
+        $filtro = FiltroDaLista::doPedido($request);
+
+        return ArquivoDoErp::baixar($filtro->aplicar(Solicitacao::where('setor_id', $setor->id)), $filtro->tipoEscolhido([$setor->id]));
     }
 
     /**

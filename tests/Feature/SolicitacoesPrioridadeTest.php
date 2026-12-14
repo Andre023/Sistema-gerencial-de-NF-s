@@ -266,23 +266,40 @@ class SolicitacoesPrioridadeTest extends TestCase
             ]));
 
         $this->actingAs(User::factory()->create())->get(route('solicitacoes.index'))
-            ->assertInertia(fn (Assert $page) => $page->where('contaNoSetor', null)->where('paraVoce', null));
+            ->assertInertia(fn (Assert $page) => $page->where('contaNoSetor', null)->where('noSetor', null));
     }
 
-    public function test_tela_de_solicitacoes_lista_os_pedidos_em_aberto_para_a_conta(): void
+    /**
+     * "Para mim" (14/12/2026): os pedidos em que quem pediu escolheu a pessoa e
+     * os que ela está fazendo, urgente primeiro. Os do setor sem ninguém
+     * escolhido ficam na "Fila do setor".
+     */
+    public function test_para_mim_lista_os_pedidos_escolhidos_para_a_conta_e_os_que_ela_faz(): void
     {
         $normal = $this->pedir($this->eficiencia, ['pessoa_id' => $this->maria->id]);
-        $urgente = $this->pedir($this->eficiencia, ['prioridade' => 'urgente']);
-        $this->pedir($this->eficiencia, ['pessoa_id' => $this->joao->id]);
+        $urgente = $this->pedir($this->eficiencia, ['prioridade' => 'urgente', 'pessoa_id' => $this->maria->id]);
+        $semNinguem = $this->pedir($this->eficiencia);
+        $paraJoao = $this->pedir($this->eficiencia, ['pessoa_id' => $this->joao->id]);
         $resolvido = $this->pedir($this->eficiencia, ['pessoa_id' => $this->maria->id]);
         $resolvido->update(['status' => Solicitacao::RESOLVIDA]);
+        // Maria assumiu um pedido que era do setor: também é dela.
+        $semNinguem->update(['status' => Solicitacao::EM_ANDAMENTO, 'pessoa_id' => $this->maria->id]);
 
-        $this->actingAs($this->contaMaria)->get(route('solicitacoes.index'))->assertOk()
+        $this->actingAs($this->contaMaria)->get(route('solicitacoes.index', ['ver' => 'para-mim']))->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('paraVoce.setor', 'Eficiência Operacional')
-                ->where('paraVoce.pedidos', fn ($pedidos) => collect($pedidos)->pluck('codigo')->all() === [$urgente->codigo, $normal->codigo])
-                ->where('paraVoce.pedidos.0.paraVoce', false)
-                ->where('paraVoce.pedidos.1.paraVoce', true));
+                ->where('ver', 'para-mim')
+                ->where('noSetor.setor', 'Eficiência Operacional')
+                ->where('filtros.aba', 'abertas')
+                ->where('pedidos.dados', fn ($pedidos) => collect($pedidos)->pluck('codigo')->all() === [$urgente->codigo, $normal->codigo, $semNinguem->codigo])
+                ->where('pedidos.dados.0.paraVoce', true)
+                ->where('pedidos.dados.2.paraVoce', false)
+                ->where('pedidos.dados.2.fazendo', 'Maria'));
+
+        // Na aba "Todas", o resolvido também; o do João, nunca.
+        $this->get(route('solicitacoes.index', ['ver' => 'para-mim', 'aba' => 'todas']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('pedidos.total', 4)
+                ->where('pedidos.dados', fn ($pedidos) => ! collect($pedidos)->pluck('codigo')->contains($paraJoao->codigo)));
     }
 
     // ─── Configurações › Pessoas dos setores ─────────────────────────────────
