@@ -167,10 +167,15 @@ class SolicitacoesPrioridadeTest extends TestCase
     {
         $s = $this->pedir($this->eficiencia, ['pessoa_id' => $this->maria->id, 'prioridade' => 'urgente']);
 
-        $this->comoSetor($this->eficiencia)->getJson(route('solicitacoes.setor.avisos', ['depois' => 0]))->assertOk()
+        // Pedido para a Maria: no navegador do setor, o aviso só aparece com a conta dela aberta junto
+        // (desde 14/12/2026; antes chegava em todo computador do setor). Ver SolicitacoesAvisoEDesfazerTest.
+        $this->comoSetor($this->eficiencia)->getJson(route('solicitacoes.setor.avisos', ['depois' => 0]))->assertOk()->assertJsonCount(0, 'novas');
+
+        $this->actingAs($this->contaMaria)->getJson(route('solicitacoes.setor.avisos', ['depois' => 0]))->assertOk()
             ->assertJsonPath('novas.0.id', $s->id)
             ->assertJsonPath('novas.0.prioridade', 'urgente')
-            ->assertJsonPath('novas.0.paraQuem', 'Maria');
+            ->assertJsonPath('novas.0.paraQuem', 'Maria')
+            ->assertJsonPath('novas.0.paraVoce', true);
     }
 
     // ─── Avisos na tela da conta ─────────────────────────────────────────────

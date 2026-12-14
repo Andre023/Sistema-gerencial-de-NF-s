@@ -6,7 +6,7 @@ import { CaminhoDaPagina } from '@/Components/solicitacoes/Caminho';
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BarraDoErp, PreviaDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
-import { ChipPrioridade, ChipStatus, Contador, Dialogo, EscolhaDePrioridade } from '@/Components/solicitacoes/ui';
+import { ChipPrioridade, ChipStatus, Contador, Dialogo, EscolhaDePrioridade, estiloDoCartao, SeloDaDemora, useRelogio } from '@/Components/solicitacoes/ui';
 import { dataHora, formatarParaErp, haQuanto, MAX_TEXTO_ERP, Pessoa, Prioridade, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
@@ -139,9 +139,10 @@ function CartaoDoPedido({ s, setorNome, doErp, aoEditar, aoExcluir }: { s: Pedid
     const { p } = usePaletas();
     const [historico, setHistorico] = useState(false);
     const [vendo, setVendo] = useState(false);
+    const agora = useRelogio();
 
     return (
-        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }} onClick={cliqueNoCartao(() => setVendo(true))}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={estiloDoCartao(s, p, agora)} onClick={cliqueNoCartao(() => setVendo(true))}>
             <div className="space-y-2.5 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -151,7 +152,7 @@ function CartaoDoPedido({ s, setorNome, doErp, aoEditar, aoExcluir }: { s: Pedid
                         <span className="text-sm" style={{ color: p.MUTED }}>· {s.tipo ?? 'Pedido'}</span>
                         <span className="font-mono text-xs" style={{ color: p.MUTED }}>{s.codigoLegivel}</span>
                     </div>
-                    <span className="text-xs" style={{ color: p.MUTED }} title={dataHora(s.criadaEm)}>{haQuanto(s.criadaEm)}</span>
+                    <SeloDaDemora criadaEm={s.criadaEm} status={s.status} agora={agora} />
                 </div>
                 <p className={`whitespace-pre-wrap break-words text-sm line-clamp-4 ${doErp ? 'font-mono tabular-nums' : ''}`} style={{ color: p.TEXT }}>{s.descricao}</p>
                 <p className="text-xs" style={{ color: p.MUTED }}>
@@ -266,9 +267,13 @@ function DialogoEditar({ s, setor, aoFechar }: { s: Pedido; setor?: SetorDaLista
                         </div>
                     </Grupo>
                 )}
-                <Grupo rotulo="Prioridade" erro={erros.prioridade}>
-                    <EscolhaDePrioridade valor={dados.prioridade} onChange={v => mudar('prioridade', v)} />
-                </Grupo>
+                {doErp ? (
+                    <p className="text-sm" style={{ color: p.MUTED }}>Prioridade: <ChipPrioridade prioridade="urgente" compacto /> sempre, no {tipos.find(t => String(t.id) === dados.tipo)?.nome ?? 'tipo do ERP'}.</p>
+                ) : (
+                    <Grupo rotulo="Prioridade" erro={erros.prioridade}>
+                        <EscolhaDePrioridade valor={dados.prioridade} onChange={v => mudar('prioridade', v)} />
+                    </Grupo>
+                )}
                 <Campo rotulo={doErp ? 'Itens: um por linha, código;quantidade' : 'Descrição'} erro={erros.descricao}>
                     <textarea value={dados.descricao} onChange={e => mudar('descricao', e.target.value)} rows={5} maxLength={maximo} spellCheck={!doErp}
                         className={`${classeEntrada} ${doErp ? 'font-mono' : ''}`} style={estiloEntrada(p, !!erros.descricao)} />

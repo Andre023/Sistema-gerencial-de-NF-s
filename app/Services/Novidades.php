@@ -47,10 +47,18 @@ class Novidades
         return self::enviar(User::where('role', '!=', User::ROLE_SISTEMA)->get(), $texto);
     }
 
-    /** O mesmo recado do Hipermon, só para os administradores (avisos do painel de desempenho). */
+    /**
+     * O mesmo recado do Hipermon, só para os administradores escolhidos em
+     * config/desempenho.php (`avisar_contas`): os avisos do painel de
+     * desempenho são técnicos e não vão para todo administrador. Se nenhuma
+     * conta escolhida for administradora, vão para todos os administradores.
+     */
     public static function avisarAdmins(string $texto): int
     {
-        return self::enviar(User::where('role', User::ROLE_ADMIN)->get(), $texto);
+        $admins = User::where('role', User::ROLE_ADMIN);
+        $escolhidas = (clone $admins)->whereIn('id', (array) config('desempenho.avisar_contas', []))->get();
+
+        return self::enviar($escolhidas->isNotEmpty() ? $escolhidas : $admins->get(), $texto);
     }
 
     private static function enviar(\Illuminate\Support\Collection $pessoas, string $texto): int

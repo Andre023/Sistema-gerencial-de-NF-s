@@ -1,9 +1,13 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { CSSProperties, ReactNode, useEffect, useState } from 'react';
 import { Link, usePage } from '@inertiajs/react';
 import Icone from '@/Components/painel/Icone';
 import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { useTheme } from '@/Contexts/ThemeContext';
-import { copiar, corDaPrioridade, corDaSolicitacao, corDoStatus, INBOX, Prioridade, PRIORIDADES, ROTULO_PRIORIDADE, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR, textoSobre } from '@/lib/solicitacoes';
+import type { Palette } from '@/lib/tema';
+import {
+    copiar, corDaDemora, corDaPrioridade, corDaSolicitacao, corDoStatus, dataHora, DEMORA, haQuanto, INBOX, nivelDaDemora, Prioridade, PRIORIDADES,
+    ROTULO_PRIORIDADE, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR, textoSobre,
+} from '@/lib/solicitacoes';
 
 /** Peças comuns às telas de Solicitações. */
 
@@ -168,6 +172,62 @@ export function Dialogo({ titulo, subtitulo, aoFechar, travado = false, largo = 
         </div>
     );
 }
+
+/**
+ * A hora de agora, renovada de tempos em tempos: com a fila aberta o dia
+ * inteiro, a cor da demora dos cartões muda sozinha, sem recarregar.
+ */
+export function useRelogio(ms = 5 * 60_000): number {
+    const [agora, setAgora] = useState(() => Date.now());
+    useEffect(() => {
+        const t = window.setInterval(() => setAgora(Date.now()), ms);
+        return () => window.clearInterval(t);
+    }, [ms]);
+    return agora;
+}
+
+const LEGENDA_DA_DEMORA = `Amarelo: menos de ${DEMORA.laranja / 24} dia. Laranja: de ${DEMORA.laranja / 24} a ${DEMORA.vermelho / 24} dias. Vermelho: ${DEMORA.vermelho / 24} dias ou mais.`;
+
+/**
+ * O cartão de um pedido na lista. Em aberto (na fila ou sendo feito), a borda
+ * e o fundo ganham a cor da demora: amarelo, laranja e vermelho conforme os
+ * dias passam, para saltar aos olhos o que está demorando. Resolvido ou
+ * recusado fica neutro. O vermelho ganha um contorno a mais (outline, que não
+ * empurra o layout nem apaga a sombra do passar do mouse).
+ */
+export function estiloDoCartao(s: { criadaEm: string | null; status: StatusSolicitacao }, p: Palette, agora: number): CSSProperties {
+    const nivel = nivelDaDemora(s.criadaEm, s.status, agora);
+    if (!nivel) return { background: p.SURFACE, border: `1px solid ${p.BORDER}` };
+    const cor = corDaDemora(nivel, p);
+    const tinta = { amarelo: '10', laranja: '14', vermelho: '1a' }[nivel];
+    return {
+        backgroundColor: p.SURFACE,
+        backgroundImage: `linear-gradient(${cor}${tinta}, ${cor}${tinta})`,
+        border: `1px solid ${cor}${nivel === 'amarelo' ? '99' : ''}`,
+        ...(nivel === 'vermelho' ? { outline: `1px solid ${cor}`, outlineOffset: 0 } : {}),
+    };
+}
+
+/**
+ * Há quanto tempo o pedido foi feito. Em aberto, na cor da demora e com o
+ * relógio; resolvido ou recusado, discreto como antes.
+ */
+export function SeloDaDemora({ criadaEm, status, agora }: { criadaEm: string | null; status: StatusSolicitacao; agora: number }) {
+    const { p } = usePaletas();
+    const nivel = nivelDaDemora(criadaEm, status, agora);
+    if (!nivel) return <span className="text-xs" style={{ color: p.MUTED }} title={dataHora(criadaEm)}>{haQuanto(criadaEm)}</span>;
+    const cor = corDaDemora(nivel, p);
+    return (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold"
+            style={nivel === 'vermelho' ? { background: cor, color: textoSobre(cor) } : { background: cor + '1f', color: cor }}
+            title={`Feito em ${dataHora(criadaEm)}. ${LEGENDA_DA_DEMORA}`}>
+            <Icone path={RELOGIO} className="h-3.5 w-3.5" />
+            {haQuanto(criadaEm)}
+        </span>
+    );
+}
+
+const RELOGIO = 'M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z';
 
 /** Contador de caracteres embaixo de um campo de texto. */
 export function Contador({ atual, maximo }: { atual: number; maximo: number }) {

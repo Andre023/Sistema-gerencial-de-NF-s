@@ -6,8 +6,8 @@ import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDo
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
-import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, MAIS, useQuemEsta } from '@/Components/solicitacoes/ui';
-import { corDaPrioridade, dataHora, haQuanto, Pessoa, prioridadeQueFica, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
+import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, estiloDoCartao, MAIS, SeloDaDemora, useQuemEsta, useRelogio } from '@/Components/solicitacoes/ui';
+import { dataHora, Pessoa, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * A fila do setor: o que pediram, quem está fazendo, o que já foi resolvido.
@@ -178,7 +178,13 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
             if (axios.isAxiosError(e)) {
                 const r = e.response?.data;
                 if (e.response?.status === 409 && r?.solicitacao) { setS(r.solicitacao); aoMudar(); }
-                setErro(r?.errors ? String(Object.values(r.errors)[0]) : r?.message ?? 'Não foi possível salvar. Tente de novo.');
+                if (e.response?.status === 404) {
+                    // Quem pediu desfez o pedido (ou o administrador excluiu) enquanto a tela estava aberta.
+                    setErro('Este pedido não existe mais: quem pediu desfez o pedido. A lista foi atualizada.');
+                    aoMudar();
+                } else {
+                    setErro(r?.errors ? String(Object.values(r.errors)[0]) : r?.message ?? 'Não foi possível salvar. Tente de novo.');
+                }
             } else {
                 setErro('Não foi possível salvar. Tente de novo.');
             }
@@ -194,8 +200,8 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
     const ultimaPessoa = (() => { try { return Number(localStorage.getItem(chavePessoa(setorId))); } catch { return 0; } })();
     const destaque = s.paraPessoaId ?? ultimaPessoa;
     const ordem = [...pessoas].sort((a, b) => (b.id === destaque ? 1 : 0) - (a.id === destaque ? 1 : 0));
-    const corPrioridade = corDaPrioridade(s.prioridade, p);
-    const borda = s.status === 'aberta' ? (prioridadeQueFica(s.prioridade) ? corPrioridade : p.AMBER + '66') : p.BORDER;
+    // A cor do cartão é a da demora (amarelo → laranja → vermelho); a prioridade fica no selo.
+    const agora = useRelogio();
     const longo = s.descricao.length > 320 || s.descricao.split('\n').length > 5;
 
     const comecar = (acao: 'assumir' | 'pessoa') => {
@@ -204,7 +210,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
     };
 
     return (
-        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={{ background: p.SURFACE, border: `1px solid ${borda}` }} onClick={cliqueNoCartao(() => setVendo(true))}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={estiloDoCartao(s, p, agora)} onClick={cliqueNoCartao(() => setVendo(true))}>
             <div className="space-y-3 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -215,7 +221,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
                         <h2><TituloQueAbre onClick={() => setVendo(true)}>{s.tipo ?? 'Pedido'}</TituloQueAbre></h2>
                         <span className="font-mono text-xs" style={{ color: p.MUTED }}>{s.codigoLegivel}</span>
                     </div>
-                    <span className="text-xs" style={{ color: p.MUTED }} title={dataHora(s.criadaEm)}>{haQuanto(s.criadaEm)}</span>
+                    <SeloDaDemora criadaEm={s.criadaEm} status={s.status} agora={agora} />
                 </div>
 
                 <div>

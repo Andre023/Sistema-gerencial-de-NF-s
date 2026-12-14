@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -96,7 +97,8 @@ class PublicoController extends Controller
             // 7891234567890;12,5 → 07891234567890;0000012.500, uma linha por item.
             $descricao = FormatoDoErp::descricaoOuErro($descricao);
         }
-        $prioridade = $dados['prioridade'] ?? Solicitacao::PRIORIDADE_PADRAO;
+        // Acerto de estoque (tipo do ERP) é sempre urgente: o formulário nem mostra a prioridade.
+        $prioridade = $doErp ? Solicitacao::PRIORIDADE_DO_ERP : ($dados['prioridade'] ?? Solicitacao::PRIORIDADE_PADRAO);
         $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'));
         $conta = $request->user();
 
@@ -138,6 +140,62 @@ class PublicoController extends Controller
             'solicitacao' => $solicitacao->paraPublico(),
             'nova'        => $request->session()->get('solicitacao_nova') === $solicitacao->codigo,
         ])->toResponse($request);
+    }
+
+    /**
+     * "Desfazer o pedido": quem pediu tira o pedido enquanto ninguém do setor
+     * marcou "Estou fazendo" (pedido de 14/12/2026). Pedido enviado não se
+     * edita: errou, desfaz e pede de novo. Depois que alguém pegou, só o setor
+     * (recusando) ou o administrador.
+     *
+     * O código é a chave, como na página do pedido: quem tem o link é quem
+     * pediu. O pedido sai do banco com o histórico (como na exclusão do
+     * administrador) e o que ele era fica no log. A trava da linha impede que
+     * alguém do setor pegue o pedido no mesmo instante em que ele é desfeito.
+     * `voltar=lista`: veio de "Feitos por mim", volta para lá.
+     */
+    public function desfazer(Request $request, string $codigo): RedirectResponse
+    {
+        $codigo = Solicitacao::normalizarCodigo($codigo);
+
+        [$solicitacao, $desfeito] = DB::transaction(function () use ($codigo) {
+            $s = Solicitacao::where('codigo', $codigo)->lockForUpdate()->first();
+            abort_unless($s, 404);
+            if ($s->status !== Solicitacao::ABERTA || $s->pessoa_id !== null) {
+                return [$s, false];
+            }
+            $s->loadMissing(['setor:id,nome,slug,ativo', 'detalhe']);
+            $s->detalhe()->delete();
+            $s->delete(); // o histórico (solicitacao_eventos) vai junto, em cascata
+
+            return [$s, true];
+        });
+
+        if (! $desfeito) {
+            throw ValidationException::withMessages([
+                'desfazer' => 'Alguém do setor já começou a fazer este pedido: não dá mais para desfazer. Se precisar, fale com o setor.',
+            ]);
+        }
+
+        Log::info('Solicitação desfeita por quem pediu', [
+            'conta'       => $request->user()?->id,
+            'codigo'      => $solicitacao->codigo,
+            'setor'       => $solicitacao->setor?->nome,
+            'tipo'        => $solicitacao->tipo,
+            'solicitante' => $solicitacao->solicitante_nome,
+            'descricao'   => Str::limit($solicitacao->descricao, 300),
+            'criada_em'   => $solicitacao->created_at?->toIso8601String(),
+        ]);
+        AvisoDoSetor::emitir($solicitacao, 'desfeita');
+
+        $aviso = 'Pedido ' . Solicitacao::codigoLegivel($solicitacao->codigo) . ' desfeito: saiu da fila do setor.';
+        if ($request->input('voltar') === 'lista') {
+            return back()->with('sucesso', $aviso);
+        }
+
+        return $solicitacao->setor?->ativo
+            ? redirect()->route('solicitacoes.publico.formulario', $solicitacao->setor->slug)->with('sucesso', $aviso . ' Se precisar, faça um novo pedido.')
+            : redirect()->route('solicitacoes.publico.buscar')->with('sucesso', $aviso);
     }
 
     /** "Acompanhar um pedido": digita o código, ou vê os pedidos feitos neste aparelho. */

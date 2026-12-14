@@ -126,13 +126,15 @@ class TodasAsSolicitacoesController extends Controller
             $descricao = FormatoDoErp::descricaoOuErro($descricao);
         }
         $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'), $solicitacao->detalhe?->pessoa_id ? (int) $solicitacao->detalhe->pessoa_id : null);
+        // Tipo do ERP (Acerto de estoque): sempre urgente, como no formulário.
+        $prioridade = $doErp ? Solicitacao::PRIORIDADE_DO_ERP : $dados['prioridade'];
 
         $idOuNada = fn ($v) => $v === null ? null : (int) $v;
         $mudou = array_keys(array_filter([
             'tipo'        => $tipoId !== $idOuNada($solicitacao->tipo_id) || $tipoNome !== $solicitacao->tipo,
             'descrição'   => $descricao !== $solicitacao->descricao,
             'quem pediu'  => $nome !== $solicitacao->solicitante_nome,
-            'prioridade'  => $dados['prioridade'] !== $solicitacao->prioridade(),
+            'prioridade'  => $prioridade !== $solicitacao->prioridade(),
             'para quem'   => $pessoaId !== $idOuNada($solicitacao->detalhe?->pessoa_id),
         ]));
 
@@ -140,9 +142,9 @@ class TodasAsSolicitacoesController extends Controller
             return back()->with('sucesso', 'Nada mudou no pedido.');
         }
 
-        DB::transaction(function () use ($solicitacao, $tipoId, $tipoNome, $descricao, $nome, $dados, $pessoaId, $mudou, $request) {
+        DB::transaction(function () use ($solicitacao, $tipoId, $tipoNome, $descricao, $nome, $prioridade, $pessoaId, $mudou, $request) {
             $solicitacao->update(['tipo_id' => $tipoId, 'tipo' => $tipoNome, 'descricao' => $descricao, 'solicitante_nome' => $nome]);
-            $solicitacao->detalhe()->updateOrCreate([], ['prioridade' => $dados['prioridade'], 'pessoa_id' => $pessoaId]);
+            $solicitacao->detalhe()->updateOrCreate([], ['prioridade' => $prioridade, 'pessoa_id' => $pessoaId]);
             $solicitacao->registrar('editada', null, $request->user()->name . ' mudou: ' . implode(', ', $mudou) . '.');
         });
 
