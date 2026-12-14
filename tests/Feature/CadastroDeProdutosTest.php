@@ -159,6 +159,22 @@ class CadastroDeProdutosTest extends TestCase
         $this->enviarFicha($this->envio(['fotos' => [$falsa]]))->assertStatus(422);
     }
 
+    /**
+     * O Safari (Mac, iPhone e iPad) não grava WebP: desde 14/12/2026 a ficha
+     * pública manda a foto em JPEG nesse caso, e ela tem de entrar igual.
+     */
+    public function test_foto_em_jpeg_do_safari_entra_e_fica_como_jpeg(): void
+    {
+        $jpeg = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00" . str_repeat("\x00", 200) . "\xFF\xD9";
+        $foto = UploadedFile::fake()->createWithContent('foto-1.jpg', $jpeg);
+        $this->enviarFicha($this->envio(['fotos' => [$foto]]))->assertCreated();
+
+        $guardada = FichaCadastro::sole()->fotos->first();
+        $this->assertSame('image/jpeg', $guardada->mime);
+        $this->assertStringEndsWith('.jpg', $guardada->caminho);
+        Storage::disk(FichaFoto::DISCO)->assertExists($guardada->caminho);
+    }
+
     public function test_sem_foto_a_ficha_nao_entra(): void
     {
         $this->enviarFicha($this->envio(['fotos' => []]))

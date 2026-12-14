@@ -169,36 +169,93 @@ const LADO_MAXIMO = 1280;
 const BYTES_MAXIMOS = 360 * 1024;
 
 /**
- * Reduz a foto para WebP no próprio aparelho (lado maior de 1280 px, até
- * ~360 KB): o envio fica rápido no celular e cabe no limite do servidor.
+ * O navegador grava WebP? O Safari (Mac, iPhone e iPad) não grava, e no
+ * iPhone todo navegador usa o motor do Safari: lá o canvas devolve PNG quando
+ * se pede WebP. Descoberto na primeira foto e lembrado para as próximas.
+ */
+let gravaWebp: boolean | null = null;
+
+/**
+ * Reduz a foto no próprio aparelho (lado maior de 1280 px, até ~360 KB): o
+ * envio fica rápido no celular e cabe no limite do servidor.
+ *
+ * Sai em WebP; onde o navegador não sabe gravar WebP (Safari), sai em JPEG,
+ * que o servidor também aceita (FotosDaFicha::tipoReal). Até 14/12/2026 a
+ * ficha recusava a foto no Safari com "não consegue converter para WebP".
+ * O fundo é branco: foto com transparência (PNG) não fica preta no JPEG.
  */
 export async function reduzirImagem(arquivo: File): Promise<Blob> {
-    if (!arquivo.type.startsWith('image/')) throw new Error('Escolha um arquivo de imagem.');
-    let bitmap: ImageBitmap;
+    // Sem tipo (alguns aparelhos não dizem): quem decide é a leitura da imagem.
+    if (arquivo.type && !arquivo.type.startsWith('image/')) throw new Error('Escolha um arquivo de imagem.');
+    const imagem = await abrirImagem(arquivo);
     try {
-        bitmap = await createImageBitmap(arquivo);
-    } catch {
-        throw new Error('Não foi possível ler essa imagem. Use uma foto em JPEG ou PNG.');
-    }
-    try {
-        let lado = Math.min(1, LADO_MAXIMO / Math.max(bitmap.width, bitmap.height));
+        let lado = Math.min(1, LADO_MAXIMO / Math.max(imagem.largura, imagem.altura));
         for (let tentativa = 0; tentativa < 6; tentativa++) {
             const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(bitmap.width * lado));
-            canvas.height = Math.max(1, Math.round(bitmap.height * lado));
+            canvas.width = Math.max(1, Math.round(imagem.largura * lado));
+            canvas.height = Math.max(1, Math.round(imagem.altura * lado));
             const ctx = canvas.getContext('2d');
             if (!ctx) throw new Error('Não foi possível preparar a imagem neste navegador.');
-            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-            const blob = await new Promise<Blob | null>(ok => canvas.toBlob(ok, 'image/webp', Math.max(0.5, 0.82 - tentativa * 0.06)));
-            if (!blob || blob.type !== 'image/webp') throw new Error('Este navegador não consegue converter fotos para WebP. Atualize-o e tente novamente.');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(imagem.fonte, 0, 0, canvas.width, canvas.height);
+            const blob = await gravar(canvas, Math.max(0.5, 0.82 - tentativa * 0.06));
+            // Solta a memória do canvas já (o iPhone tem um teto baixo para canvas).
+            canvas.width = canvas.height = 0;
             if (blob.size <= BYTES_MAXIMOS) return blob;
             lado *= 0.8;
         }
     } finally {
-        bitmap.close?.();
+        imagem.fechar();
     }
     throw new Error('A imagem ficou grande demais. Tente outra foto.');
 }
+
+/** WebP onde o navegador grava; senão, JPEG. */
+async function gravar(canvas: HTMLCanvasElement, qualidade: number): Promise<Blob> {
+    const comoBlob = (tipo: string) => new Promise<Blob | null>(ok => canvas.toBlob(ok, tipo, qualidade));
+    if (gravaWebp !== false) {
+        const webp = await comoBlob('image/webp');
+        gravaWebp = webp?.type === 'image/webp';
+        if (webp && gravaWebp) return webp;
+    }
+    const jpeg = await comoBlob('image/jpeg');
+    if (!jpeg || jpeg.type !== 'image/jpeg') throw new Error('Não foi possível preparar a foto neste navegador. Atualize-o e tente novamente.');
+    return jpeg;
+}
+
+/**
+ * Abre a foto para desenhar. createImageBitmap é o caminho rápido; o <img> é
+ * a reserva (Safari antigo não abre arquivo por ele, e algum formato que um
+ * não abre o outro pode abrir).
+ */
+async function abrirImagem(arquivo: File): Promise<{ fonte: CanvasImageSource; largura: number; altura: number; fechar: () => void }> {
+    if (typeof createImageBitmap === 'function') {
+        try {
+            const bitmap = await createImageBitmap(arquivo);
+            return { fonte: bitmap, largura: bitmap.width, altura: bitmap.height, fechar: () => bitmap.close?.() };
+        } catch {
+            // tenta pelo <img>
+        }
+    }
+    const url = URL.createObjectURL(arquivo);
+    try {
+        const img = await new Promise<HTMLImageElement>((ok, falhou) => {
+            const i = new Image();
+            i.onload = () => ok(i);
+            i.onerror = () => falhou(new Error('imagem'));
+            i.src = url;
+        });
+        if (!img.naturalWidth || !img.naturalHeight) throw new Error('imagem');
+        return { fonte: img, largura: img.naturalWidth, altura: img.naturalHeight, fechar: () => URL.revokeObjectURL(url) };
+    } catch {
+        URL.revokeObjectURL(url);
+        throw new Error('Não foi possível ler essa imagem. Use uma foto em JPEG ou PNG.');
+    }
+}
+
+/** O nome do arquivo no envio, com a extensão do formato que saiu. */
+export const nomeDaFoto = (blob: Blob, n: number) => `foto-${n}.${blob.type === 'image/jpeg' ? 'jpg' : 'webp'}`;
 
 // ─── Datas ────────────────────────────────────────────────────────────────────
 
