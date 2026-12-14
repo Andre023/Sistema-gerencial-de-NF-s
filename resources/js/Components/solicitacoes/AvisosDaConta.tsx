@@ -30,6 +30,9 @@ interface ContaNoSetor { pessoaId: number; setorId: number; setorNome: string }
 const INTERVALO = 45_000;
 const EVENTO = '.SolicitacaoParaVoce';
 
+/** Em Solicitações, a lista onde o pedido está: "Para mim" (escolheram a pessoa) ou a fila do setor. */
+const onde = (paraVoce: boolean) => route('solicitacoes.index', { ver: paraVoce ? 'para-mim' : 'fila' });
+
 /** O último pedido que esta conta já conhecia. Fica no módulo: sobrevive à troca de página. */
 let ultimaDaConta: number | undefined;
 
@@ -63,8 +66,8 @@ export default function AvisosDaConta() {
                 const anunciar = await aindaNaoAnunciados(`conta:${userId}`, novas.map(n => n.id));
                 if (anunciar.length) {
                     if (somLigado()) biparSolicitacao();
-                    const destino = podeAbrirSolicitacoes ? route('solicitacoes.index') + '#para-voce' : route('solicitacoes.setor.painel');
-                    novas.filter(n => anunciar.includes(n.id)).forEach(n => avisarNoWindows(setorNome, n, destino));
+                    novas.filter(n => anunciar.includes(n.id))
+                        .forEach(n => avisarNoWindows(setorNome, n, podeAbrirSolicitacoes ? onde(!!n.paraVoce) : route('solicitacoes.setor.painel')));
                 }
             }
         } catch {
@@ -104,8 +107,10 @@ export default function AvisosDaConta() {
 
     return (
         <PilhaDeSolicitacoes avisos={avisos} titulo={`Solicitação · ${setorNome}`} onFechar={fechar}
-            link={podeAbrirSolicitacoes
-                ? { href: route('solicitacoes.index') + '#para-voce', rotulo: 'Ver os pedidos para você' }
-                : { href: route('solicitacoes.setor.painel'), rotulo: 'Abrir a fila do setor' }} />
+            link={!podeAbrirSolicitacoes
+                ? { href: route('solicitacoes.setor.painel'), rotulo: 'Abrir a fila do setor' }
+                : avisos.some(a => a.paraVoce)
+                    ? { href: onde(true), rotulo: 'Ver os pedidos para você' }
+                    : { href: onde(false), rotulo: 'Ver a fila do setor' }} />
     );
 }

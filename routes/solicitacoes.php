@@ -40,6 +40,8 @@ Route::prefix('setor')->name('solicitacoes.setor.')->group(function () {
     Route::middleware(SetorLogado::class)->group(function () {
         Route::get('/', [PainelDoSetorController::class, 'index'])->name('painel');
         Route::get('/avisos', [PainelDoSetorController::class, 'avisos'])->name('avisos');
+        // O .txt para o ERP: os itens dos pedidos da fila filtrada por um tipo do ERP.
+        Route::get('/arquivo-erp', [PainelDoSetorController::class, 'erp'])->middleware('throttle:30,1')->name('erp');
 
         Route::prefix('solicitacoes/{solicitacao}')->name('acoes.')->group(function () {
             Route::post('/assumir', [PainelDoSetorController::class, 'assumir'])->name('assumir');
@@ -67,6 +69,10 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
     Route::get('/', [MinhasSolicitacoesController::class, 'index'])
         ->middleware(\App\Http\Middleware\TelaLiberada::class . ':usar-solicitacoes')
         ->name('index');
+    // O .txt para o ERP, das listas do setor da conta ("Para mim" e a fila).
+    Route::get('/arquivo-erp', [MinhasSolicitacoesController::class, 'erp'])
+        ->middleware([\App\Http\Middleware\TelaLiberada::class . ':usar-solicitacoes', 'throttle:30,1'])
+        ->name('erp');
 
     // Os avisos de pedido novo na tela de quem está na lista de um setor. Sem a
     // trava da tela: o aviso chega em qualquer tela do sistema.
@@ -82,6 +88,7 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
     // Todas as solicitações: o administrador corrige ou exclui pedidos de qualquer setor.
     Route::middleware('can:gerenciar-solicitacoes')->prefix('todas')->name('todas.')->group(function () {
         Route::get('/', [TodasAsSolicitacoesController::class, 'index'])->name('index');
+        Route::get('/arquivo-erp', [TodasAsSolicitacoesController::class, 'erp'])->middleware('throttle:30,1')->name('erp');
         Route::put('/{solicitacao}', [TodasAsSolicitacoesController::class, 'update'])->name('update');
         Route::delete('/{solicitacao}', [TodasAsSolicitacoesController::class, 'destroy'])->name('destroy');
     });

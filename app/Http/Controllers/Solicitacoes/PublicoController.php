@@ -8,6 +8,7 @@ use App\Models\SolicitacaoSetor;
 use App\Support\Solicitacoes\AvisoDoSetor;
 use App\Support\Solicitacoes\AvisosDaConta;
 use App\Support\Solicitacoes\EscolhasDoPedido;
+use App\Support\Solicitacoes\FormatoDoErp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,10 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
  * O lado de quem pede: abre sem login.
+ *
+ * Tipo de pedido com o formato do ERP (ex.: "Acerto de estoque"): a descrição
+ * é a lista de itens, código;quantidade, e sai completada com zeros no tamanho
+ * do ERP (ver FormatoDoErp).
  *
  * Quem pede diz o nome, o que precisa e a prioridade, e recebe um link com um
  * código sorteado para acompanhar. Pode escolher, na lista do setor, a pessoa
@@ -61,15 +66,19 @@ class PublicoController extends Controller
             return redirect()->route('solicitacoes.publico.formulario', $setor->slug);
         }
 
+        // Tipo com o formato do ERP: a descrição é a lista de itens, que pode ser maior.
+        $doErp = EscolhasDoPedido::tipoDoErp($setor, $request->input('tipo'));
+        $maximo = $doErp ? FormatoDoErp::MAX_TEXTO : 2000;
+
         $dados = $request->validate([
             'nome'       => ['required', 'string', 'max:80'],
-            'descricao'  => ['required', 'string', 'max:2000'],
+            'descricao'  => ['required', 'string', 'max:' . $maximo],
             'prioridade' => ['nullable', 'string', 'in:' . implode(',', Solicitacao::PRIORIDADES)],
         ], [
             'nome.required'      => 'Diga o seu nome.',
             'nome.max'           => 'O nome pode ter até 80 caracteres.',
             'descricao.required' => 'Conte o que você precisa.',
-            'descricao.max'      => 'A descrição pode ter até 2.000 caracteres.',
+            'descricao.max'      => 'A descrição pode ter até ' . number_format($maximo, 0, ',', '.') . ' caracteres.',
             'prioridade.in'      => 'Escolha a prioridade.',
         ]);
 
@@ -83,6 +92,10 @@ class PublicoController extends Controller
         }
 
         [$tipoId, $tipoNome] = EscolhasDoPedido::tipo($setor, $request->input('tipo'));
+        if ($doErp) {
+            // 7891234567890;12,5 → 07891234567890;0000012.500, uma linha por item.
+            $descricao = FormatoDoErp::descricaoOuErro($descricao);
+        }
         $prioridade = $dados['prioridade'] ?? Solicitacao::PRIORIDADE_PADRAO;
         $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'));
         $conta = $request->user();

@@ -35,6 +35,23 @@ class EscolhasDoPedido
         return [(int) $valor, $tipos[(int) $valor]];
     }
 
+    /**
+     * O tipo escolhido tem o formato do ERP? Só olha: quem confere se o tipo
+     * vale é tipo(). Na correção (`$atual`), vale também o tipo que o pedido
+     * já tinha, mesmo fora do formulário.
+     */
+    public static function tipoDoErp(SolicitacaoSetor $setor, mixed $valor, ?int $atual = null): bool
+    {
+        if (! is_scalar($valor) || ! ctype_digit((string) $valor)) {
+            return false;
+        }
+
+        return $setor->tipos()->whereKey((int) $valor)
+            ->where(fn ($q) => $q->where('ativo', true)->when($atual, fn ($a) => $a->orWhere('id', $atual)))
+            ->whereHas('formato', fn ($f) => $f->where('formato', FormatoDoErp::FORMATO))
+            ->exists();
+    }
+
     /** Alguém da lista do setor, ou ninguém ("qualquer pessoa do setor"). */
     public static function pessoa(SolicitacaoSetor $setor, mixed $valor, ?int $atual = null): ?int
     {

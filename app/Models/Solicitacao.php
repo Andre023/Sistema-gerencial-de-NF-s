@@ -162,6 +162,7 @@ class Solicitacao extends Model
         return [
             ...$this->paraPublico(),
             'id'        => $this->id,
+            'tipoId'    => $this->tipo_id,
             'resposta'  => $this->resposta,
             'daConta'   => $this->solicitante_user_id !== null,
             'pessoa'    => $this->pessoa ? ['id' => $this->pessoa->id, 'nome' => $this->pessoa->nome] : null,

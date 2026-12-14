@@ -66,10 +66,13 @@ class SolicitacaoSetor extends Authenticatable
             ->map(fn ($p) => ['id' => $p->id, 'nome' => $p->nome])->all();
     }
 
-    /** Os tipos de pedido oferecidos no formulário. */
+    /**
+     * Os tipos de pedido oferecidos no formulário. `erp`: a descrição desse
+     * tipo vai no formato do ERP (ver FormatoDoErp).
+     */
     public function tiposAtivos(): array
     {
-        return $this->tipos()->where('ativo', true)->orderBy('nome')->get(['id', 'nome'])
-            ->map(fn ($t) => ['id' => $t->id, 'nome' => $t->nome])->all();
+        return $this->tipos()->with('formato')->where('ativo', true)->orderBy('nome')->get(['id', 'nome'])
+            ->map(fn (SolicitacaoTipo $t) => ['id' => $t->id, 'nome' => $t->nome, 'erp' => $t->temFormatoDoErp()])->all();
     }
 }

@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import { Cartao, usePaletas } from '@/Components/padaria/ui';
 import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDoSetor';
 import { BotaoCopiar } from '@/Components/solicitacoes/ui';
+import { FORMATO_ERP } from '@/lib/solicitacoes';
 import { Item, Lista, ListaDePessoas, NovoItem, PessoaDaLista, RotasDePessoas } from '@/Components/solicitacoes/ListasDoSetor';
 
 /**
@@ -13,7 +14,13 @@ import { Item, Lista, ListaDePessoas, NovoItem, PessoaDaLista, RotasDePessoas } 
  * nome aparecem as contas com nome parecido. Conta que já está em algum setor
  * não aparece, e quem sai da lista solta a conta. A mesma lista está em
  * Configurações › Pessoas dos setores, para o administrador (ListasDoSetor).
+ *
+ * Um tipo de pedido pode usar o formato do ERP: a descrição vira a lista
+ * código;quantidade no tamanho do ERP, e a fila filtrada por esse tipo baixa o
+ * .txt para mandar ao ERP.
  */
+
+interface TipoDaLista extends Item { erp: boolean }
 
 const ROTAS_DO_SETOR = (): RotasDePessoas => ({
     criar: route('solicitacoes.setor.pessoas.store'),
@@ -23,7 +30,7 @@ const ROTAS_DO_SETOR = (): RotasDePessoas => ({
     contas: route('solicitacoes.setor.contas'),
 });
 
-export default function Ajustes({ setor, pessoas, tipos }: { setor: SetorDoPainel; pessoas: PessoaDaLista[]; tipos: Item[] }) {
+export default function Ajustes({ setor, pessoas, tipos }: { setor: SetorDoPainel; pessoas: PessoaDaLista[]; tipos: TipoDaLista[] }) {
     const { p } = usePaletas();
 
     return (
@@ -46,7 +53,7 @@ export default function Ajustes({ setor, pessoas, tipos }: { setor: SetorDoPaine
                 <ListaDePessoas pessoas={pessoas} rotas={ROTAS_DO_SETOR()} />
                 <Lista
                     titulo="Tipos de pedido"
-                    explicacao="Aparecem como opções no formulário de quem pede (sempre com a opção “Outro”). Sem tipos, a pessoa só descreve o que precisa."
+                    explicacao="Aparecem como opções no formulário de quem pede (sempre com a opção “Outro”). Sem tipos, a pessoa só descreve o que precisa. Tipo com o formato do ERP (ex.: Acerto de estoque) pede os itens como código;quantidade e sai num .txt para o ERP."
                     itens={tipos}
                     formulario={<NovoTipo />}
                     vazio="Nenhum tipo cadastrado: o formulário pede só a descrição."
@@ -54,6 +61,18 @@ export default function Ajustes({ setor, pessoas, tipos }: { setor: SetorDoPaine
                     sair="Tirar do formulário"
                     voltar="Voltar ao formulário"
                     tituloInativos="Fora do formulário"
+                    detalhe={t => t.erp && (
+                        <span className="block text-xs" style={{ color: p.MUTED }}>
+                            Formato do ERP: um item por linha, <span className="font-mono">{FORMATO_ERP}</span>. Filtrada por este tipo, a fila baixa o .txt.
+                        </span>
+                    )}
+                    acoes={(t, enviar) => (
+                        <button type="button" onClick={() => enviar('patch', route('solicitacoes.setor.tipos.update', t.id), { erp: !t.erp })}
+                            className="rounded-md px-2 py-1 text-xs font-medium" style={{ color: t.erp ? p.MUTED : p.ACCENT }}
+                            title={t.erp ? 'A descrição volta a ser texto livre. Os pedidos que já existem não mudam.' : 'A descrição vira a lista código;quantidade, completada com zeros, e a fila baixa o .txt para o ERP.'}>
+                            {t.erp ? 'Tirar o formato do ERP' : 'Usar o formato do ERP'}
+                        </button>
+                    )}
                 />
             </div>
         </LayoutDoSetor>

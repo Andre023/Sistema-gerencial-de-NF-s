@@ -73,6 +73,7 @@ export interface EventoSolicitacao { tipo: string; pessoa: string | null; texto:
 /** O que o setor vê: com quem está fazendo e a linha do tempo. */
 export interface SolicitacaoDoSetor extends SolicitacaoPublica {
     id: number;
+    tipoId: number | null;
     daConta: boolean;
     pessoa: { id: number; nome: string } | null;
     paraPessoaId: number | null;
@@ -80,6 +81,12 @@ export interface SolicitacaoDoSetor extends SolicitacaoPublica {
 }
 
 export interface Pessoa { id: number; nome: string }
+
+/** O nome de cada passo do histórico de um pedido. */
+export const ROTULO_DO_EVENTO: Record<string, string> = {
+    criada: 'Pedido feito', assumida: 'Começou a fazer', trocou: 'Passou a fazer', devolvida: 'Voltou para a fila',
+    resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto', editada: 'Corrigido pelo administrador',
+};
 
 /** Os nomes de cada situação: para quem pediu, e para o setor. */
 export const STATUS_PUBLICO: Record<StatusSolicitacao, string> = {
@@ -158,4 +165,101 @@ export async function copiar(texto: string): Promise<boolean> {
     } catch {
         return false;
     }
+}
+
+// ─── Filtro por tipo e o formato do ERP ──────────────────────────────────────
+
+/** Um tipo no filtro das listas: os mais pedidos primeiro. `id` "outro" = pedidos sem tipo. */
+export interface TipoDoFiltro { id: number | 'outro'; nome: string; setor: string | null; n: number; erp: boolean }
+
+/** O .txt para o ERP da lista filtrada: quantos pedidos e itens vão, e quais ficaram de fora. */
+export interface ResumoDoErp { tipo: string; pedidos: number; linhas: number; foraDoFormato: string[]; totalForaDoFormato: number }
+
+export const FORMATO_ERP = '00000000000000;0000000.000';
+
+/**
+ * Os itens de uma descrição já no formato do ERP, para mostrar em tabela.
+ * Null se alguma linha não estiver no formato (pedido antigo, texto livre).
+ */
+export function itensDoErp(descricao: string): { codigo: string; quantidade: string }[] | null {
+    const linhas = descricao.split(/\r\n|\r|\n/).filter(l => l.trim() !== '');
+    if (linhas.length === 0 || !linhas.every(l => /^\d{14};\d{7}\.\d{3}$/.test(l.trim()))) return null;
+    return linhas.map(l => { const [codigo, quantidade] = l.trim().split(';'); return { codigo, quantidade }; });
+}
+
+export const MAX_TEXTO_ERP = 20000;
+
+const limparPontas = (t: string) => t.replace(/^[\s\u00a0\ufeff]+|[\s\u00a0\ufeff]+$/g, '');
+/** Como o Str::limit do servidor: até 20 letras e "...". */
+const curto = (t: string) => (t.length > 20 ? `${t.slice(0, 20)}...` : t);
+
+/**
+ * A mesma regra do servidor (app/Support/Solicitacoes/FormatoDoErp.php), para
+ * a prévia no formulário: cada linha "código;quantidade" vira
+ * 00000000000000;0000000.000, completando com zeros; o que passa do tamanho é
+ * erro. Quem vale é o servidor.
+ */
+export function formatarParaErp(texto: string): { linhas: string[]; erros: string[] } {
+    const linhas: string[] = [];
+    const erros: string[] = [];
+    texto.split(/\r\n|\r|\n/).forEach((bruta, i) => {
+        if (limparPontas(bruta) === '') return;
+        const r = linhaDoErp(bruta);
+        if ('erro' in r) erros.push(`Linha ${i + 1}: ${r.erro}`);
+        else linhas.push(r.linha);
+    });
+    return { linhas, erros };
+}
+
+function linhaDoErp(bruta: string): { linha: string } | { erro: string } {
+    const texto = limparPontas(bruta);
+    let partes: string[];
+    if (texto.includes(';')) {
+        partes = texto.split(';').map(limparPontas);
+        while (partes.length > 2 && partes[partes.length - 1] === '') partes.pop();
+    } else {
+        partes = texto.split(texto.includes('\t') ? /\t+/ : /\s+/);
+    }
+    if (partes.length === 1) return { erro: 'falta a quantidade (escreva código;quantidade).' };
+    if (partes.length > 2) return { erro: 'escreva no formato código;quantidade, um item por linha.' };
+
+    const codigo = partes[0].replace(/\s+/g, '');
+    if (codigo === '') return { erro: 'falta o código.' };
+    if (!/^\d+$/.test(codigo)) return { erro: `o código só pode ter números (veio “${curto(partes[0])}”).` };
+    if (codigo.length > 14) return { erro: `o código tem ${codigo.length} números; o máximo é 14.` };
+
+    let q = partes[1].replace(/\s+/g, '');
+    if (q === '') return { erro: 'falta a quantidade.' };
+    if (q.startsWith('-')) return { erro: 'a quantidade não pode ser negativa.' };
+    q = q.replace(/^\++/, '');
+    if (!/^[\d.,]+$/.test(q) || !/\d/.test(q)) return { erro: `a quantidade só pode ter números e a vírgula das casas (veio “${curto(partes[1])}”).` };
+
+    const naoEntendi = { erro: `não deu para entender a quantidade “${curto(partes[1])}”. Use a vírgula só nas casas decimais.` };
+    const ultimo = Math.max(q.lastIndexOf(','), q.lastIndexOf('.'));
+    const separadores = (q.match(/[.,]/g) ?? []).length;
+    let inteiro: string;
+    let casas: string;
+    if (separadores === 0) {
+        [inteiro, casas] = [q, ''];
+    } else if (separadores === 1) {
+        [inteiro, casas] = [q.slice(0, ultimo), q.slice(ultimo + 1)];
+    } else {
+        const marca = q[ultimo];
+        const milhar = marca === ',' ? '.' : ',';
+        const antes = q.slice(0, ultimo);
+        const esc = (c: string) => (c === '.' ? '\\.' : c);
+        if (antes.includes(marca)) {
+            if (!new RegExp(`^\\d{1,3}(${esc(marca)}\\d{3})+$`).test(q)) return naoEntendi;
+            [inteiro, casas] = [q.split(marca).join(''), ''];
+        } else {
+            if (!new RegExp(`^\\d{1,3}(${esc(milhar)}\\d{3})+$`).test(antes)) return naoEntendi;
+            [inteiro, casas] = [antes.split(milhar).join(''), q.slice(ultimo + 1)];
+        }
+    }
+    inteiro = inteiro.replace(/^0+/, '');
+    casas = casas.replace(/0+$/, '');
+    if (inteiro.length > 7) return { erro: 'a quantidade passa de 9.999.999 (o máximo do ERP).' };
+    if (casas.length > 3) return { erro: 'a quantidade pode ter até 3 casas depois da vírgula.' };
+
+    return { linha: `${codigo.padStart(14, '0')};${inteiro.padStart(7, '0')}.${casas.padEnd(3, '0')}` };
 }

@@ -80,30 +80,6 @@ class AvisosDaConta
         ];
     }
 
-    /** "Pedidos para você" na tela de Solicitações: o que está em aberto, urgente primeiro. */
-    public static function emAberto(User $user): ?array
-    {
-        $resumo = self::resumo($user);
-        if (! $resumo) {
-            return null;
-        }
-
-        $pedidos = self::consulta($resumo)
-            ->with(['setor:id,nome,slug', 'pessoa:id,nome', 'detalhe.pessoa:id,nome'])
-            ->whereIn('status', [Solicitacao::ABERTA, Solicitacao::EM_ANDAMENTO])
-            ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [Solicitacao::ABERTA])
-            ->orderByRaw(Solicitacao::ordemDaPrioridade())
-            ->orderBy('id')
-            ->limit(30)->get()
-            ->map(fn (Solicitacao $s) => [
-                ...$s->paraPublico(),
-                'paraVoce' => $s->detalhe?->pessoa_id === $resumo['pessoaId'],
-                'fazendo'  => $s->pessoa?->nome,
-            ]);
-
-        return ['setor' => $resumo['setorNome'], 'pedidos' => $pedidos->values()->all()];
-    }
-
     /**
      * Quem recebe o aviso de um pedido novo: a conta da pessoa escolhida ou,
      * sem ninguém escolhido, as contas de todos da lista do setor.
