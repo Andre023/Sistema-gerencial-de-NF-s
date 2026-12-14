@@ -42,7 +42,7 @@ export default function Setores({ setores, linkGeral, linkLogin }: { setores: Se
             <CaminhoDaPagina passos={[{ rotulo: 'Solicitações', href: route('solicitacoes.index') }, { rotulo: 'Setores e senhas' }]} />
         }>
             <Head title="Setores das solicitações" />
-            <Pagina>
+            <Pagina largo>
                 <header>
                     <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Setores das solicitações</h1>
                     <p className="mt-1 max-w-3xl text-sm" style={{ color: p.MUTED }}>

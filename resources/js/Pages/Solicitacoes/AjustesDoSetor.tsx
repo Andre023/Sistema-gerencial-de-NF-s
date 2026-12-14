@@ -45,7 +45,7 @@ export default function AjustesDoSetor({ setor, pessoas, tipos }: { setor: Setor
             ]} />
         }>
             <Head title={`Ajustes · ${setor.nome}`} />
-            <Pagina>
+            <Pagina largo>
                 <header>
                     <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Ajustes do setor {setor.nome}</h1>
                     <p className="mt-1 max-w-3xl text-sm" style={{ color: p.MUTED }}>

@@ -71,7 +71,7 @@ export default function Todas({ setores, filtros, tipos, erp, solicitacoes }: Pr
             <CaminhoDaPagina passos={[{ rotulo: 'Solicitações', href: route('solicitacoes.index') }, { rotulo: 'Todas as solicitações' }]} />
         }>
             <Head title="Todas as solicitações" />
-            <Pagina>
+            <Pagina largo>
                 <header>
                     <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Todas as solicitações</h1>
                     <p className="mt-1 max-w-2xl text-sm" style={{ color: p.MUTED }}>

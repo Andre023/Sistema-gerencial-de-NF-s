@@ -63,8 +63,9 @@ export function CabecalhoPadaria({ titulo, descricao, acoes }: { titulo: string;
     );
 }
 
-export function Pagina({ children }: { children: ReactNode }) {
-    return <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">{children}</div>;
+/** `largo`: usa a largura da barra do sistema (as telas de Solicitações, pedido de 14/12/2026). */
+export function Pagina({ children, largo = false }: { children: ReactNode; largo?: boolean }) {
+    return <div className={`mx-auto w-full ${largo ? 'max-w-screen-2xl' : 'max-w-6xl'} space-y-5 px-4 py-6 sm:px-6 lg:px-8`}>{children}</div>;
 }
 
 export function Cartao({ titulo, detalhe, children, className = '', semPadding }: { titulo?: string; detalhe?: ReactNode; children: ReactNode; className?: string; semPadding?: boolean }) {

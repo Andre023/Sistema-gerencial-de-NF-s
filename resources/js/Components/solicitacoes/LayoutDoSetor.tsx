@@ -52,7 +52,7 @@ function Moldura({ setor, titulo, children }: { setor: SetorDoPainel; titulo: st
         <div className="min-h-screen" style={{ background: p.BG }}>
             <Head title={`${abertas ? `(${abertas}) ` : ''}${titulo} · ${setor.nome}`} />
             <header className="sticky top-0 z-40" style={{ background: p.SURFACE, borderBottom: `1px solid ${p.BORDER}` }}>
-                <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+                <div className="mx-auto flex h-16 max-w-screen-2xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
                     <div className="flex min-w-0 items-center gap-3">
                         <MarcaSolicitacoes />
                         <Caminho passos={[
@@ -85,7 +85,7 @@ function Moldura({ setor, titulo, children }: { setor: SetorDoPainel; titulo: st
                     </nav>
                 )}
             </header>
-            <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">{children}</div>
+            <div className="mx-auto w-full max-w-screen-2xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">{children}</div>
         </div>
     );
 }
