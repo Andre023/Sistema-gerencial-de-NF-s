@@ -84,17 +84,21 @@ export interface SolicitacaoDoSetor extends SolicitacaoPublica {
 
 export interface Pessoa { id: number; nome: string }
 
-/** Uma loja do cadastro (Compras › Padaria › Lojas). */
-export interface Loja { id: number; codigo: number | null; nome: string }
+/** Uma loja do cadastro (Compras › Padaria › Lojas). `rotulo`: o que o botão mostra, se não for só o número. */
+export interface Loja { id: number; codigo: number | null; nome: string; rotulo?: string }
 
 /** As lojas de um pedido: uma, várias ou todas (`todas`: marcou todas as que existiam). */
 export interface LojasDoPedido { todas: boolean; lojas: Loja[] }
 
-/** "Todas as lojas" ou os nomes das lojas, separados por vírgula. Pedido sem loja: nulo. */
+/** As telas mostram só o número da loja (pedido de 15/12/2026). */
+export const numeroDaLoja = (l: Loja): string => (l.codigo != null ? String(l.codigo) : l.nome);
+
+/** "Todas as lojas", "Loja 2" ou "Lojas 2, 12". Pedido sem loja: nulo. */
 export function textoDasLojas(l: LojasDoPedido | null | undefined): string | null {
     if (!l) return null;
     if (l.todas) return 'Todas as lojas';
-    return l.lojas.length ? l.lojas.map(x => x.nome).join(', ') : null;
+    if (!l.lojas.length) return null;
+    return `${l.lojas.length === 1 ? 'Loja' : 'Lojas'} ${l.lojas.map(numeroDaLoja).join(', ')}`;
 }
 
 /** O nome de cada passo do histórico de um pedido. */

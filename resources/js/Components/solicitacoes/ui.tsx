@@ -6,7 +6,7 @@ import { useTheme } from '@/Contexts/ThemeContext';
 import type { Palette } from '@/lib/tema';
 import {
     copiar, corDaDemora, corDaPrioridade, corDaSolicitacao, corDoStatus, dataHora, DEMORA, haQuanto, INBOX, Loja, LojasDoPedido, nivelDaDemora,
-    Prioridade, PRIORIDADES, ROTULO_PRIORIDADE, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR, textoDasLojas, textoSobre,
+    numeroDaLoja, Prioridade, PRIORIDADES, ROTULO_PRIORIDADE, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR, textoDasLojas, textoSobre,
 } from '@/lib/solicitacoes';
 
 /** Peças comuns às telas de Solicitações. */
@@ -130,15 +130,16 @@ export const LOJA = 'M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.
  * "Quem precisa atender?", mas dá para marcar mais de uma. "Todas as lojas"
  * marca todas de uma vez (e, com todas marcadas, desmarca todas); com todas
  * marcadas, um clique numa loja tira só ela. A loja marcada ganha um visto.
+ * Cada botão mostra só o número da loja.
  */
 export function EscolhaDeLojas({ lojas, valor, onChange }: { lojas: Loja[]; valor: number[]; onChange: (ids: number[]) => void }) {
     const { p } = usePaletas();
     const marcadas = new Set(valor);
     const todas = lojas.length > 0 && lojas.every(l => marcadas.has(l.id));
     const botoes = [
-        { chave: 'todas', nome: 'Todas as lojas', marcado: todas, clique: () => onChange(todas ? [] : lojas.map(l => l.id)) },
+        { chave: 'todas', nome: 'Todas as lojas', leitor: undefined, marcado: todas, clique: () => onChange(todas ? [] : lojas.map(l => l.id)) },
         ...lojas.map(l => ({
-            chave: String(l.id), nome: l.nome, marcado: marcadas.has(l.id),
+            chave: String(l.id), nome: l.rotulo ?? numeroDaLoja(l), leitor: `Loja ${l.rotulo ?? numeroDaLoja(l)}`, marcado: marcadas.has(l.id),
             clique: () => onChange(marcadas.has(l.id) ? valor.filter(x => x !== l.id) : [...valor, l.id]),
         })),
     ];
@@ -146,8 +147,8 @@ export function EscolhaDeLojas({ lojas, valor, onChange }: { lojas: Loja[]; valo
     return (
         <div role="group" aria-label="Lojas" className="flex flex-wrap gap-2">
             {botoes.map(b => (
-                <button key={b.chave} type="button" role="checkbox" aria-checked={b.marcado} onClick={b.clique}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2"
+                <button key={b.chave} type="button" role="checkbox" aria-checked={b.marcado} aria-label={b.leitor} onClick={b.clique}
+                    className="inline-flex min-w-[2.75rem] items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium tabular-nums transition focus-visible:outline focus-visible:outline-2"
                     style={b.marcado
                         ? { background: p.ACCENT, color: '#fff', border: `1px solid ${p.ACCENT}`, outlineColor: p.ACCENT }
                         : { background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}`, outlineColor: p.ACCENT }}>
@@ -161,8 +162,8 @@ export function EscolhaDeLojas({ lojas, valor, onChange }: { lojas: Loja[]; valo
 
 /**
  * As lojas do pedido num selo, nos cartões das listas: "Todas as lojas" ou os
- * nomes. Muitas lojas cortam no fim; o nome inteiro aparece ao passar o mouse
- * e na janela de detalhes. Pedido sem loja: nada.
+ * números ("Lojas 2, 12"). Muitas lojas cortam no fim; a lista inteira aparece
+ * ao passar o mouse e na janela de detalhes. Pedido sem loja: nada.
  */
 export function SeloDasLojas({ lojas }: { lojas: LojasDoPedido | null | undefined }) {
     const { p } = usePaletas();
@@ -170,10 +171,9 @@ export function SeloDasLojas({ lojas }: { lojas: LojasDoPedido | null | undefine
     if (!texto) return null;
     return (
         <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
-            title={`Lojas: ${texto}`} style={{ background: p.BG, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+            title={texto} style={{ background: p.BG, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
             <span className="shrink-0" style={{ color: p.MUTED }}><Icone path={LOJA} className="h-3.5 w-3.5" /></span>
-            <span className="sr-only">Lojas: </span>
-            <span className="truncate">{texto}</span>
+            <span className="truncate tabular-nums">{texto}</span>
         </span>
     );
 }

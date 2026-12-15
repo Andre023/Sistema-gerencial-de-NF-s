@@ -7,7 +7,7 @@ import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from
 import { BarraDoErp, PreviaDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
 import { ChipPrioridade, ChipStatus, Contador, Dialogo, EscolhaDeLojas, EscolhaDePrioridade, estiloDoCartao, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
-import { dataHora, formatarParaErp, haQuanto, Loja, MAX_TEXTO_ERP, Pessoa, Prioridade, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, TipoDoFiltro } from '@/lib/solicitacoes';
+import { dataHora, formatarParaErp, haQuanto, Loja, MAX_TEXTO_ERP, numeroDaLoja, Pessoa, Prioridade, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * Solicitações › Todas as solicitações (só o administrador): os pedidos de
@@ -217,7 +217,7 @@ function DialogoEditar({ s, setor, lojasAtivas, aoFechar }: { s: Pedido; setor?:
     // continua marcado como todas as lojas de hoje.
     const lojas = [...lojasAtivas];
     if (s.lojas && !s.lojas.todas) {
-        s.lojas.lojas.filter(l => !lojas.some(x => x.id === l.id)).forEach(l => lojas.push({ ...l, nome: `${l.nome} (fora do cadastro)` }));
+        s.lojas.lojas.filter(l => !lojas.some(x => x.id === l.id)).forEach(l => lojas.push({ ...l, rotulo: `${numeroDaLoja(l)} (fora do cadastro)` }));
     }
 
     const [dados, setDados] = useState({

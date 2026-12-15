@@ -50,9 +50,17 @@ class SolicitacaoLojas extends Model
         ];
     }
 
-    /** "Todas as lojas" ou os nomes, separados por vírgula (para o log e para o aviso). */
+    /**
+     * "Todas as lojas", "Loja 2" ou "Lojas 2, 12": as telas mostram só o número
+     * da loja (pedido de 15/12/2026). Para o aviso e o log.
+     */
     public function texto(): string
     {
-        return $this->todas ? 'Todas as lojas' : implode(', ', array_map(fn ($l) => (string) $l['nome'], $this->escolhidas ?? []));
+        if ($this->todas) {
+            return 'Todas as lojas';
+        }
+        $numeros = array_map(fn ($l) => isset($l['codigo']) ? (string) $l['codigo'] : (string) $l['nome'], $this->escolhidas ?? []);
+
+        return (count($numeros) === 1 ? 'Loja ' : 'Lojas ') . implode(', ', $numeros);
     }
 }

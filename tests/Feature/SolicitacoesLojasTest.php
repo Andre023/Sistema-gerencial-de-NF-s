@@ -92,7 +92,8 @@ class SolicitacoesLojasTest extends TestCase
             ['id' => $this->gentil->id, 'codigo' => 2, 'nome' => 'Gentil Bicalho'],
             ['id' => $this->wilson->id, 'codigo' => 12, 'nome' => 'Wilson Alvarenga'],
         ], $s->lojas->escolhidas);
-        $this->assertSame('Gentil Bicalho, Wilson Alvarenga', $s->lojas->texto());
+        // As telas mostram só o número da loja.
+        $this->assertSame('Lojas 2, 12', $s->lojas->texto());
 
         // Quem pediu vê de volta as lojas que escolheu.
         $this->get(route('solicitacoes.publico.acompanhar', $s->codigo))
@@ -130,6 +131,16 @@ class SolicitacoesLojasTest extends TestCase
         $this->assertSame(0, SolicitacaoLojas::count());
     }
 
+    public function test_tela_aberta_antes_da_publicacao_envia_sem_loja(): void
+    {
+        // A tela antiga não tem o campo: quem já tinha escrito não perde o pedido.
+        $this->post(route('solicitacoes.publico.enviar', $this->eficiencia->slug), [
+            'nome' => 'Carlos', 'descricao' => 'Escrito antes da atualização.',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertNull(Solicitacao::latest('id')->firstOrFail()->lojas);
+    }
+
     public function test_loja_desativada_ou_que_nao_existe_nao_vale(): void
     {
         $this->wilson->update(['ativa' => false]);
@@ -159,12 +170,14 @@ class SolicitacoesLojasTest extends TestCase
     public function test_o_pedido_guarda_o_nome_da_loja_como_estava(): void
     {
         $s = $this->pedir(['lojas' => [$this->gentil->id]]);
+        $this->assertSame('Loja 2', $s->lojas->texto());
 
-        // Renomear ou apagar a loja no cadastro não muda o pedido.
-        $this->gentil->update(['nome' => 'GB Supermercado']);
-        $this->assertSame('Gentil Bicalho', $s->fresh()->lojas->texto());
+        // Mudar o número, renomear ou apagar a loja no cadastro não muda o pedido.
+        $this->gentil->update(['nome' => 'GB Supermercado', 'codigo' => 22]);
+        $this->assertSame('Loja 2', $s->fresh()->lojas->texto());
+        $this->assertSame('Gentil Bicalho', $s->fresh()->lojas->escolhidas[0]['nome']);
         $this->gentil->delete();
-        $this->assertSame('Gentil Bicalho', $s->fresh()->lojas->texto());
+        $this->assertSame('Loja 2', $s->fresh()->lojas->texto());
     }
 
     public function test_pedido_antigo_sem_lojas_continua_igual(): void
@@ -241,9 +254,20 @@ class SolicitacoesLojasTest extends TestCase
         $this->corrigir($s, ['lojas' => [$this->centro->id, $this->wilson->id]])->assertSessionHasNoErrors();
 
         $s->refresh();
-        $this->assertSame('Centro, Wilson Alvarenga', $s->lojas->texto());
+        $this->assertSame('Lojas 1, 12', $s->lojas->texto());
         $this->assertSame('Admin Chefe mudou: lojas.', $s->eventos()->where('tipo', 'editada')->value('texto'));
         $this->assertSame(1, SolicitacaoLojas::count());
+    }
+
+    public function test_correcao_pela_tela_antiga_nao_mexe_nas_lojas(): void
+    {
+        $s = $this->pedir(['lojas' => [$this->centro->id, $this->gentil->id, $this->wilson->id]]);
+        $dados = ['tipo' => 'outro', 'solicitante' => $s->solicitante_nome, 'descricao' => 'Texto corrigido', 'prioridade' => 'normal', 'pessoa_id' => ''];
+
+        $this->actingAs($this->admin)->put(route('solicitacoes.todas.update', $s), $dados)->assertSessionHasNoErrors();
+
+        $this->assertSame('Admin Chefe mudou: descrição.', $s->eventos()->where('tipo', 'editada')->value('texto'));
+        $this->assertSame('Todas as lojas', $s->fresh()->lojas->texto());
     }
 
     public function test_correcao_nao_deixa_o_pedido_sem_loja(): void
@@ -252,7 +276,7 @@ class SolicitacoesLojasTest extends TestCase
 
         $this->corrigir($s, ['lojas' => []])->assertSessionHasErrors('lojas');
 
-        $this->assertSame('Gentil Bicalho', $s->fresh()->lojas->texto());
+        $this->assertSame('Loja 2', $s->fresh()->lojas->texto());
     }
 
     public function test_todas_as_lojas_continua_todas_mesmo_com_loja_nova_no_cadastro(): void
@@ -279,7 +303,7 @@ class SolicitacoesLojasTest extends TestCase
 
         $this->corrigir($s, ['lojas' => [$this->wilson->id, $this->gentil->id], 'descricao' => 'Texto novo'])
             ->assertSessionHasNoErrors();
-        $this->assertSame('Gentil Bicalho, Wilson Alvarenga', $s->fresh()->lojas->texto());
+        $this->assertSame('Lojas 2, 12', $s->fresh()->lojas->texto());
 
         // Mas não dá para pôr uma loja desativada que o pedido não tinha.
         $this->centro->update(['ativa' => false]);
@@ -298,6 +322,6 @@ class SolicitacoesLojasTest extends TestCase
 
         // E o administrador pode pôr a loja nele.
         $this->corrigir($antigo, ['lojas' => [$this->centro->id]])->assertSessionHasNoErrors();
-        $this->assertSame('Centro', $antigo->fresh()->lojas->texto());
+        $this->assertSame('Loja 1', $antigo->fresh()->lojas->texto());
     }
 }

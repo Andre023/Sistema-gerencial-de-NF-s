@@ -103,7 +103,10 @@ class PublicoController extends Controller
         // Acerto de estoque (tipo do ERP) é sempre urgente: o formulário nem mostra a prioridade.
         $prioridade = $doErp ? Solicitacao::PRIORIDADE_DO_ERP : ($dados['prioridade'] ?? Solicitacao::PRIORIDADE_PADRAO);
         $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'));
-        $lojas = EscolhasDoPedido::lojas($request->input('lojas'));
+        // Tela aberta antes da escolha de lojas (não manda o campo): o pedido vai sem
+        // loja, como antes, e quem já tinha escrito não perde o texto. A tela nova
+        // sempre manda o campo, mesmo vazio.
+        $lojas = $request->exists('lojas') ? EscolhasDoPedido::lojas($request->input('lojas')) : null;
         $conta = $request->user();
 
         $solicitacao = DB::transaction(function () use ($setor, $tipoId, $tipoNome, $descricao, $nome, $conta, $prioridade, $pessoaId, $lojas) {

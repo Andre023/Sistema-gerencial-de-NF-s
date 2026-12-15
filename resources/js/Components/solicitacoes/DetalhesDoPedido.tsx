@@ -1,7 +1,7 @@
 import { MouseEvent, ReactNode } from 'react';
 import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { BotaoCopiar, ChipPrioridade, ChipStatus, Dialogo } from '@/Components/solicitacoes/ui';
-import { dataHora, EventoSolicitacao, haQuanto, itensDoErp, ROTULO_DO_EVENTO, SolicitacaoPublica, textoDasLojas } from '@/lib/solicitacoes';
+import { dataHora, EventoSolicitacao, haQuanto, itensDoErp, numeroDaLoja, ROTULO_DO_EVENTO, SolicitacaoPublica } from '@/lib/solicitacoes';
 
 /**
  * "Ver detalhes": o pedido inteiro numa janela grande, no centro da tela, para
@@ -63,7 +63,8 @@ export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, ro
     const fazendo = doSetor ? (s.pessoa?.nome ?? s.fazendo ?? null) : null;
     const itens = doErp ? itensDoErp(s.descricao) : null;
     const concluida = s.status === 'resolvida' || s.status === 'recusada';
-    const lojas = textoDasLojas(s.lojas);
+    // Só o número de cada loja: "2, 12", ou "Todas as lojas".
+    const lojas = !s.lojas ? null : s.lojas.todas ? 'Todas as lojas' : (s.lojas.lojas.map(numeroDaLoja).join(', ') || null);
 
     const dados: { rotulo: string; valor: ReactNode }[] = [
         { rotulo: 'Pedido por', valor: <>{s.solicitante}{s.daConta && <span style={{ color: p.MUTED }}> · conta do sistema</span>}</> },
