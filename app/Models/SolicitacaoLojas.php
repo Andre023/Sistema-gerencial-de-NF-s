@@ -26,27 +26,37 @@ class SolicitacaoLojas extends Model
         return $this->belongsTo(Solicitacao::class, 'solicitacao_id');
     }
 
-    /** Os ids das lojas escolhidas, em ordem crescente. @return list<int> */
+    /**
+     * O número da loja: é ele que identifica a loja (pedido de 15/12/2026).
+     * Pedido feito antes disso guarda o id do cadastro da Padaria em `id` e o
+     * número em `codigo`.
+     */
+    public static function numero(array $loja): int
+    {
+        return (int) ($loja['codigo'] ?? $loja['id']);
+    }
+
+    /** Os números das lojas escolhidas, em ordem crescente. @return list<int> */
     public function ids(): array
     {
         return self::idsEmOrdem($this->escolhidas ?? []);
     }
 
-    /** @param list<array{id: int|string}> $escolhidas @return list<int> */
+    /** @param list<array{id?: int|string, codigo?: int|string|null}> $escolhidas @return list<int> */
     public static function idsEmOrdem(array $escolhidas): array
     {
-        $ids = array_map(fn ($l) => (int) $l['id'], $escolhidas);
+        $ids = array_map(fn ($l) => self::numero($l), $escolhidas);
         sort($ids);
 
         return $ids;
     }
 
-    /** Para as telas: "todas" e as lojas, cada uma com id, código e nome. */
+    /** Para as telas: "todas" e as lojas, cada uma com o número em `id` e `codigo`. */
     public function paraTela(): array
     {
         return [
             'todas'  => $this->todas,
-            'lojas'  => array_values(array_map(fn ($l) => ['id' => (int) $l['id'], 'codigo' => $l['codigo'] === null ? null : (int) $l['codigo'], 'nome' => (string) $l['nome']], $this->escolhidas ?? [])),
+            'lojas'  => array_values(array_map(fn ($l) => ['id' => self::numero($l), 'codigo' => self::numero($l), 'nome' => (string) ($l['nome'] ?? '')], $this->escolhidas ?? [])),
         ];
     }
 

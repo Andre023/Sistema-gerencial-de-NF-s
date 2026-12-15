@@ -30,8 +30,8 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  * Quem pede diz o nome, o que precisa e a prioridade, e recebe um link com um
  * código sorteado para acompanhar. Pode escolher, na lista do setor, a pessoa
  * que precisa atender (por isso os nomes da lista aparecem no formulário).
- * Escolhe também as lojas do pedido (uma, várias ou todas), do cadastro de
- * Compras › Padaria › Lojas.
+ * Escolhe também as lojas do pedido (uma, várias ou todas), pelo número, do
+ * cadastro de lojas das Solicitações (Solicitações › Lojas).
  * Nada aqui mostra a fila do setor, nem quem está fazendo o pedido.
  *
  * Defesas, as mesmas da ficha pública: campo-isca contra robôs e limite de
@@ -103,10 +103,11 @@ class PublicoController extends Controller
         // Acerto de estoque (tipo do ERP) é sempre urgente: o formulário nem mostra a prioridade.
         $prioridade = $doErp ? Solicitacao::PRIORIDADE_DO_ERP : ($dados['prioridade'] ?? Solicitacao::PRIORIDADE_PADRAO);
         $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'));
-        // Tela aberta antes da escolha de lojas (não manda o campo): o pedido vai sem
-        // loja, como antes, e quem já tinha escrito não perde o texto. A tela nova
-        // sempre manda o campo, mesmo vazio.
-        $lojas = $request->exists('lojas') ? EscolhasDoPedido::lojas($request->input('lojas')) : null;
+        // As lojas vêm pelo número (`lojas_numeros`). Tela aberta antes desta versão
+        // (sem o campo, ou com o `lojas` antigo, que levava o id da loja da Padaria):
+        // o pedido vai sem loja e quem já tinha escrito não perde o texto. A tela
+        // nova sempre manda o campo, mesmo vazio.
+        $lojas = $request->exists('lojas_numeros') ? EscolhasDoPedido::lojas($request->input('lojas_numeros')) : null;
         $conta = $request->user();
 
         $solicitacao = DB::transaction(function () use ($setor, $tipoId, $tipoNome, $descricao, $nome, $conta, $prioridade, $pessoaId, $lojas) {

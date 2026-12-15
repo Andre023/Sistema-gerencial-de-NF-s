@@ -11,8 +11,8 @@ import { formatarParaErp, lembrarNome, Loja, MAX_TEXTO_ERP, nomeLembrado, Pessoa
 /**
  * O pedido a um setor. Sem login: o nome, o que precisa e a prioridade; se o
  * setor tem a lista de pessoas, dá para escolher quem precisa atender. As
- * lojas do pedido (uma, várias ou todas) são obrigatórias quando há lojas no
- * cadastro. Depois de enviar, a pessoa vai para a página do pedido, com o
+ * lojas do pedido (uma, várias ou todas, pelo número) são obrigatórias quando
+ * há lojas no cadastro de Solicitações › Lojas. Depois de enviar, a pessoa vai para a página do pedido, com o
  * link para acompanhar.
  *
  * Tipo com o formato do ERP (ex.: "Acerto de estoque"): a descrição vira a
@@ -29,8 +29,9 @@ export default function Formulario({ setor, tipos, pessoas, lojas, conta }: {
 }) {
     const { p } = usePaletas();
     const { temConta } = useQuemEsta();
-    const form = useForm<{ nome: string; tipo: string; lojas: number[]; pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
-        nome: conta?.nome ?? '', tipo: '', lojas: [], pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
+    // As lojas vão pelo número (lojas_numeros), do cadastro de Solicitações › Lojas.
+    const form = useForm<{ nome: string; tipo: string; lojas_numeros: number[]; pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
+        nome: conta?.nome ?? '', tipo: '', lojas_numeros: [], pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
     });
 
     const tipoEscolhido = tipos.find(t => String(t.id) === form.data.tipo);
@@ -74,9 +75,9 @@ export default function Formulario({ setor, tipos, pessoas, lojas, conta }: {
                     )}
 
                     {lojas.length > 0 && (
-                        <Grupo rotulo="Para qual loja?" erro={form.errors.lojas}
+                        <Grupo rotulo="Para qual loja?" erro={form.errors.lojas_numeros}
                             dica="Marque uma ou mais. “Todas as lojas” marca todas de uma vez.">
-                            <EscolhaDeLojas lojas={lojas} valor={form.data.lojas} onChange={ids => { form.setData('lojas', ids); form.clearErrors('lojas'); }} />
+                            <EscolhaDeLojas lojas={lojas} valor={form.data.lojas_numeros} onChange={ids => { form.setData('lojas_numeros', ids); form.clearErrors('lojas_numeros'); }} />
                         </Grupo>
                     )}
 

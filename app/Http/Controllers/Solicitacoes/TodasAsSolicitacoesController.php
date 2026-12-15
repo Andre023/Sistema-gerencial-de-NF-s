@@ -130,9 +130,9 @@ class TodasAsSolicitacoesController extends Controller
             $descricao = FormatoDoErp::descricaoOuErro($descricao);
         }
         $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'), $solicitacao->detalhe?->pessoa_id ? (int) $solicitacao->detalhe->pessoa_id : null);
-        // Tela aberta antes da escolha de lojas (não manda o campo): as lojas ficam como estão.
-        $lojas = $request->exists('lojas')
-            ? EscolhasDoPedido::lojas($request->input('lojas'), $solicitacao->lojas, corrigindo: true)
+        // As lojas vêm pelo número. Tela aberta antes desta versão (sem `lojas_numeros`): ficam como estão.
+        $lojas = $request->exists('lojas_numeros')
+            ? EscolhasDoPedido::lojas($request->input('lojas_numeros'), $solicitacao->lojas, corrigindo: true)
             : $solicitacao->lojas?->only(['todas', 'escolhidas']);
         // As mesmas lojas, ou "Todas as lojas" antes e agora (mesmo que o cadastro tenha
         // ganhado ou perdido loja depois do pedido): fica como estava.

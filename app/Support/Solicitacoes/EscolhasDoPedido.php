@@ -2,7 +2,7 @@
 
 namespace App\Support\Solicitacoes;
 
-use App\Models\Loja;
+use App\Models\LojaDasSolicitacoes;
 use App\Models\SolicitacaoLojas;
 use App\Models\SolicitacaoSetor;
 use Illuminate\Validation\ValidationException;
@@ -55,21 +55,22 @@ class EscolhasDoPedido
     }
 
     /**
-     * As lojas ativas do cadastro (Compras › Padaria › Lojas), na ordem do
-     * código: as que o formulário oferece.
+     * As lojas ativas do cadastro das Solicitações (Solicitações › Lojas, só do
+     * administrador; independente da Padaria), pela ordem do número: as que o
+     * formulário oferece. O número é a identidade da loja (`id` = número).
      *
      * @return list<array{id: int, codigo: int, nome: string}>
      */
     public static function lojasAtivas(): array
     {
-        return Loja::where('ativa', true)->orderBy('codigo')->orderBy('nome')->get(['id', 'codigo', 'nome'])
-            ->map(fn (Loja $l) => ['id' => $l->id, 'codigo' => $l->codigo, 'nome' => $l->nome])->all();
+        return LojaDasSolicitacoes::where('ativa', true)->orderBy('numero')->get()
+            ->map(fn (LojaDasSolicitacoes $l) => $l->paraPedido())->all();
     }
 
     /**
-     * As lojas escolhidas para o pedido: uma ou mais lojas ativas. Marcar todas
-     * as lojas ativas é "Todas as lojas". Sem nenhuma loja no cadastro, o
-     * pedido vai sem loja (o formulário nem pergunta).
+     * As lojas escolhidas para o pedido, pelo número: uma ou mais lojas ativas.
+     * Marcar todas as lojas ativas é "Todas as lojas". Sem nenhuma loja no
+     * cadastro, o pedido vai sem loja (o formulário nem pergunta).
      *
      * `$atual`: na correção do administrador, a loja que o pedido já tinha
      * continua valendo mesmo que tenha sido desativada depois; e pedido antigo,
@@ -90,20 +91,17 @@ class EscolhasDoPedido
             if ($atual === null && ($corrigindo || $ativas->isEmpty())) {
                 return null;
             }
-            throw ValidationException::withMessages(['lojas' => 'Escolha a loja do pedido (pode ser mais de uma, ou todas).']);
+            throw ValidationException::withMessages(['lojas_numeros' => 'Escolha a loja do pedido (pode ser mais de uma, ou todas).']);
         }
 
         // A loja ativa vem como está no cadastro; a que só o pedido tinha, como estava nele.
-        $validas = $ativas->union(collect($atual?->escolhidas ?? [])->keyBy(fn ($l) => (int) $l['id']));
+        $validas = $ativas->union(collect($atual?->escolhidas ?? [])->keyBy(fn ($l) => SolicitacaoLojas::numero($l)));
         if ($ids->contains(fn ($id) => ! $validas->has($id))) {
-            throw ValidationException::withMessages(['lojas' => 'Uma das lojas escolhidas não está mais no cadastro. Escolha de novo.']);
+            throw ValidationException::withMessages(['lojas_numeros' => 'Uma das lojas escolhidas não está mais no cadastro. Escolha de novo.']);
         }
 
-        $escolhidas = $ids->map(fn ($id) => [
-            'id'     => $id,
-            'codigo' => isset($validas[$id]['codigo']) ? (int) $validas[$id]['codigo'] : null,
-            'nome'   => (string) $validas[$id]['nome'],
-        ])->sortBy([['codigo', 'asc'], ['nome', 'asc']])->values()->all();
+        $escolhidas = $ids->map(fn ($n) => ['id' => $n, 'codigo' => $n, 'nome' => 'Loja ' . $n])
+            ->sortBy('codigo')->values()->all();
 
         return [
             'todas'      => $ativas->isNotEmpty() && $ativas->keys()->diff($ids)->isEmpty(),

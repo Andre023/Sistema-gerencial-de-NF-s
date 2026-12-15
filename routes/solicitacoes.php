@@ -3,6 +3,7 @@
 use App\Http\Controllers\Solicitacoes\AcessoDoSetorController;
 use App\Http\Controllers\Solicitacoes\AjustesDoSetorController;
 use App\Http\Controllers\Solicitacoes\EstatisticasDasSolicitacoesController;
+use App\Http\Controllers\Solicitacoes\LojasDasSolicitacoesController;
 use App\Http\Controllers\Solicitacoes\MinhasSolicitacoesController;
 use App\Http\Controllers\Solicitacoes\PainelDoSetorController;
 use App\Http\Controllers\Solicitacoes\PessoasDosSetoresController;
@@ -87,6 +88,14 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
         Route::get('/{setor}/ajustes', [AjustesDoSetorController::class, 'index'])->name('ajustes');
         Route::post('/{setor}/tipos', [AjustesDoSetorController::class, 'criarTipo'])->name('tipos.store');
         Route::patch('/{setor}/tipos/{tipo}', [AjustesDoSetorController::class, 'atualizarTipo'])->name('tipos.update');
+    });
+
+    // Lojas: as que o formulário oferece, pelo número (só do administrador; independente da Padaria).
+    Route::middleware('can:gerenciar-solicitacoes')->prefix('lojas')->name('lojas.')->group(function () {
+        Route::get('/', [LojasDasSolicitacoesController::class, 'index'])->name('index');
+        Route::post('/', [LojasDasSolicitacoesController::class, 'store'])->name('store');
+        Route::patch('/{loja}', [LojasDasSolicitacoesController::class, 'update'])->name('update');
+        Route::delete('/{loja}', [LojasDasSolicitacoesController::class, 'destroy'])->name('destroy');
     });
 
     // Todas as solicitações: o administrador corrige ou exclui pedidos de qualquer setor.
