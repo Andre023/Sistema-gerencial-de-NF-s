@@ -62,6 +62,8 @@ export interface SolicitacaoPublica {
     prioridade: Prioridade;
     /** A pessoa do setor que quem pediu escolheu (não é quem está fazendo). */
     paraQuem: string | null;
+    /** As lojas que quem pediu escolheu. Pedido sem loja (feito antes da escolha de lojas): nulo. */
+    lojas: LojasDoPedido | null;
     resposta: string | null;
     criadaEm: string | null;
     assumidaEm: string | null;
@@ -81,6 +83,19 @@ export interface SolicitacaoDoSetor extends SolicitacaoPublica {
 }
 
 export interface Pessoa { id: number; nome: string }
+
+/** Uma loja do cadastro (Compras › Padaria › Lojas). */
+export interface Loja { id: number; codigo: number | null; nome: string }
+
+/** As lojas de um pedido: uma, várias ou todas (`todas`: marcou todas as que existiam). */
+export interface LojasDoPedido { todas: boolean; lojas: Loja[] }
+
+/** "Todas as lojas" ou os nomes das lojas, separados por vírgula. Pedido sem loja: nulo. */
+export function textoDasLojas(l: LojasDoPedido | null | undefined): string | null {
+    if (!l) return null;
+    if (l.todas) return 'Todas as lojas';
+    return l.lojas.length ? l.lojas.map(x => x.nome).join(', ') : null;
+}
 
 /** O nome de cada passo do histórico de um pedido. */
 export const ROTULO_DO_EVENTO: Record<string, string> = {

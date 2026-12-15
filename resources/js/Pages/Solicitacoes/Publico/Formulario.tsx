@@ -1,33 +1,36 @@
 import { FormEvent, ReactNode, useEffect, useMemo } from 'react';
 import { useForm } from '@inertiajs/react';
 import { Campo, Cartao, classeEntrada, estiloEntrada, usePaletas } from '@/Components/padaria/ui';
-import { ChipPrioridade, Contador, EscolhaDePrioridade, useQuemEsta } from '@/Components/solicitacoes/ui';
+import { ChipPrioridade, Contador, EscolhaDeLojas, EscolhaDePrioridade, useQuemEsta } from '@/Components/solicitacoes/ui';
 import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
 import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
 import { PreviaDoErp } from '@/Components/solicitacoes/Erp';
 
-import { formatarParaErp, lembrarNome, MAX_TEXTO_ERP, nomeLembrado, Pessoa, Prioridade } from '@/lib/solicitacoes';
+import { formatarParaErp, lembrarNome, Loja, MAX_TEXTO_ERP, nomeLembrado, Pessoa, Prioridade } from '@/lib/solicitacoes';
 
 /**
  * O pedido a um setor. Sem login: o nome, o que precisa e a prioridade; se o
- * setor tem a lista de pessoas, dá para escolher quem precisa atender. Depois
- * de enviar, a pessoa vai para a página do pedido, com o link para acompanhar.
+ * setor tem a lista de pessoas, dá para escolher quem precisa atender. As
+ * lojas do pedido (uma, várias ou todas) são obrigatórias quando há lojas no
+ * cadastro. Depois de enviar, a pessoa vai para a página do pedido, com o
+ * link para acompanhar.
  *
  * Tipo com o formato do ERP (ex.: "Acerto de estoque"): a descrição vira a
  * lista de itens, um por linha, código;quantidade. A prévia mostra como cada
  * linha vai para o setor, completada com zeros (00000000000000;0000000.000),
  * e o que precisa de correção. Quem confere de verdade é o servidor.
  */
-export default function Formulario({ setor, tipos, pessoas, conta }: {
+export default function Formulario({ setor, tipos, pessoas, lojas, conta }: {
     setor: { nome: string; slug: string };
     tipos: { id: number; nome: string; erp: boolean }[];
     pessoas: Pessoa[];
+    lojas: Loja[];
     conta: { nome: string } | null;
 }) {
     const { p } = usePaletas();
     const { temConta } = useQuemEsta();
-    const form = useForm<{ nome: string; tipo: string; pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
-        nome: conta?.nome ?? '', tipo: '', pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
+    const form = useForm<{ nome: string; tipo: string; lojas: number[]; pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
+        nome: conta?.nome ?? '', tipo: '', lojas: [], pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
     });
 
     const tipoEscolhido = tipos.find(t => String(t.id) === form.data.tipo);
@@ -70,6 +73,13 @@ export default function Formulario({ setor, tipos, pessoas, conta }: {
                         </Campo>
                     )}
 
+                    {lojas.length > 0 && (
+                        <Grupo rotulo="Para qual loja?" erro={form.errors.lojas}
+                            dica="Marque uma ou mais. “Todas as lojas” marca todas de uma vez.">
+                            <EscolhaDeLojas lojas={lojas} valor={form.data.lojas} onChange={ids => { form.setData('lojas', ids); form.clearErrors('lojas'); }} />
+                        </Grupo>
+                    )}
+
                     {pessoas.length > 0 && (
                         <Grupo rotulo="Quem precisa atender?" erro={form.errors.pessoa_id}
                             dica="Escolha alguém se o pedido é para uma pessoa específica. Ela recebe o aviso na tela.">
@@ -102,7 +112,7 @@ export default function Formulario({ setor, tipos, pessoas, conta }: {
                     ) : (
                         <Campo rotulo="O que você precisa?" erro={form.errors.descricao}>
                             <textarea value={form.data.descricao} onChange={e => form.setData('descricao', e.target.value)} rows={6} maxLength={maximo}
-                                placeholder="Conte com detalhes: produto, código, loja, quantidade… o que ajudar o setor a resolver sem precisar te procurar."
+                                placeholder={`Conte com detalhes: produto, código, ${lojas.length > 0 ? '' : 'loja, '}quantidade… o que ajudar o setor a resolver sem precisar te procurar.`}
                                 className={classeEntrada} style={estiloEntrada(p, !!form.errors.descricao)} />
                             <Contador atual={form.data.descricao.length} maximo={maximo} />
                         </Campo>

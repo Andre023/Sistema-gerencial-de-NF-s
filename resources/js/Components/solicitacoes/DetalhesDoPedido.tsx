@@ -1,7 +1,7 @@
 import { MouseEvent, ReactNode } from 'react';
 import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { BotaoCopiar, ChipPrioridade, ChipStatus, Dialogo } from '@/Components/solicitacoes/ui';
-import { dataHora, EventoSolicitacao, haQuanto, itensDoErp, ROTULO_DO_EVENTO, SolicitacaoPublica } from '@/lib/solicitacoes';
+import { dataHora, EventoSolicitacao, haQuanto, itensDoErp, ROTULO_DO_EVENTO, SolicitacaoPublica, textoDasLojas } from '@/lib/solicitacoes';
 
 /**
  * "Ver detalhes": o pedido inteiro numa janela grande, no centro da tela, para
@@ -63,9 +63,12 @@ export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, ro
     const fazendo = doSetor ? (s.pessoa?.nome ?? s.fazendo ?? null) : null;
     const itens = doErp ? itensDoErp(s.descricao) : null;
     const concluida = s.status === 'resolvida' || s.status === 'recusada';
+    const lojas = textoDasLojas(s.lojas);
 
     const dados: { rotulo: string; valor: ReactNode }[] = [
         { rotulo: 'Pedido por', valor: <>{s.solicitante}{s.daConta && <span style={{ color: p.MUTED }}> · conta do sistema</span>}</> },
+        // Pedido feito antes da escolha de lojas não tem loja: a linha não aparece.
+        ...(lojas ? [{ rotulo: s.lojas?.todas ? 'Lojas' : (s.lojas?.lojas.length === 1 ? 'Loja' : 'Lojas'), valor: lojas }] : []),
         { rotulo: 'Para quem', valor: s.paraVoce ? 'Você' : (s.paraQuem ?? 'Qualquer pessoa do setor') },
         ...(doSetor ? [{ rotulo: 'Quem está fazendo', valor: fazendo ?? '—' }] : []),
         { rotulo: 'Feito em', valor: <>{dataHora(s.criadaEm)} <span style={{ color: p.MUTED }}>({haQuanto(s.criadaEm)})</span></> },

@@ -36,7 +36,7 @@ class PainelDoSetorController extends Controller
         $setor = $this->setor($request);
         $filtro = FiltroDaLista::doPedido($request);
         $base = Solicitacao::where('setor_id', $setor->id);
-        $filtrada = $filtro->aplicar((clone $base)->with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome']));
+        $filtrada = $filtro->aplicar((clone $base)->with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas']));
 
         $pagina = (clone $filtrada)->paginate(25)->withQueryString();
 
@@ -93,7 +93,7 @@ class PainelDoSetorController extends Controller
         $conta = AvisosDaConta::resumo($request->user());
         $euNesteSetor = $conta && (int) $conta['setorId'] === (int) $setor->id ? (int) $conta['pessoaId'] : null;
 
-        $novas = $depois === null ? collect() : Solicitacao::with('detalhe.pessoa:id,nome')
+        $novas = $depois === null ? collect() : Solicitacao::with(['detalhe.pessoa:id,nome', 'lojas'])
             ->where('setor_id', $setor->id)->where('id', '>', $depois)->orderBy('id')->limit(10)
             ->get(['id', 'codigo', 'tipo', 'descricao', 'solicitante_nome', 'status'])
             ->filter(fn (Solicitacao $s) => $s->detalhe?->pessoa_id === null || (int) $s->detalhe->pessoa_id === $euNesteSetor)
@@ -186,7 +186,7 @@ class PainelDoSetorController extends Controller
             return $n > 0;
         });
 
-        $atual = $solicitacao->fresh(['setor', 'pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome']);
+        $atual = $solicitacao->fresh(['setor', 'pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas']);
 
         // Quem pediu desfez o pedido no mesmo instante (ver PublicoController::desfazer).
         if (! $atual) {

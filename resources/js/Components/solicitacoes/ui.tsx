@@ -5,8 +5,8 @@ import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { useTheme } from '@/Contexts/ThemeContext';
 import type { Palette } from '@/lib/tema';
 import {
-    copiar, corDaDemora, corDaPrioridade, corDaSolicitacao, corDoStatus, dataHora, DEMORA, haQuanto, INBOX, nivelDaDemora, Prioridade, PRIORIDADES,
-    ROTULO_PRIORIDADE, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR, textoSobre,
+    copiar, corDaDemora, corDaPrioridade, corDaSolicitacao, corDoStatus, dataHora, DEMORA, haQuanto, INBOX, Loja, LojasDoPedido, nivelDaDemora,
+    Prioridade, PRIORIDADES, ROTULO_PRIORIDADE, StatusSolicitacao, STATUS_PUBLICO, STATUS_SETOR, textoDasLojas, textoSobre,
 } from '@/lib/solicitacoes';
 
 /** Peças comuns às telas de Solicitações. */
@@ -119,6 +119,62 @@ export function EscolhaDePrioridade({ valor, onChange }: { valor: Prioridade; on
                 );
             })}
         </div>
+    );
+}
+
+const VISTO = 'M4.5 12.75l6 6 9-13.5';
+export const LOJA = 'M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35m0 0a3.001 3.001 0 003.75-.615A2.993 2.993 0 009.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 002.25 1.016c.896 0 1.7-.393 2.25-1.016a3.001 3.001 0 003.75.614m-16.5 0a3.004 3.004 0 01-.621-4.72L4.318 3.44A1.5 1.5 0 015.378 3h13.243a1.5 1.5 0 011.06.44l1.19 1.189a3 3 0 01-.621 4.72m-13.5 8.65h3.75a.75.75 0 00.75-.75V13.5a.75.75 0 00-.75-.75H6.75a.75.75 0 00-.75.75v3.75c0 .415.336.75.75.75z';
+
+/**
+ * As lojas do pedido (pedido de 15/12/2026): botões de marcar, como os de
+ * "Quem precisa atender?", mas dá para marcar mais de uma. "Todas as lojas"
+ * marca todas de uma vez (e, com todas marcadas, desmarca todas); com todas
+ * marcadas, um clique numa loja tira só ela. A loja marcada ganha um visto.
+ */
+export function EscolhaDeLojas({ lojas, valor, onChange }: { lojas: Loja[]; valor: number[]; onChange: (ids: number[]) => void }) {
+    const { p } = usePaletas();
+    const marcadas = new Set(valor);
+    const todas = lojas.length > 0 && lojas.every(l => marcadas.has(l.id));
+    const botoes = [
+        { chave: 'todas', nome: 'Todas as lojas', marcado: todas, clique: () => onChange(todas ? [] : lojas.map(l => l.id)) },
+        ...lojas.map(l => ({
+            chave: String(l.id), nome: l.nome, marcado: marcadas.has(l.id),
+            clique: () => onChange(marcadas.has(l.id) ? valor.filter(x => x !== l.id) : [...valor, l.id]),
+        })),
+    ];
+
+    return (
+        <div role="group" aria-label="Lojas" className="flex flex-wrap gap-2">
+            {botoes.map(b => (
+                <button key={b.chave} type="button" role="checkbox" aria-checked={b.marcado} onClick={b.clique}
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2"
+                    style={b.marcado
+                        ? { background: p.ACCENT, color: '#fff', border: `1px solid ${p.ACCENT}`, outlineColor: p.ACCENT }
+                        : { background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}`, outlineColor: p.ACCENT }}>
+                    {b.marcado && <Icone path={VISTO} className="-ml-0.5 h-3.5 w-3.5 shrink-0" />}
+                    {b.nome}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+/**
+ * As lojas do pedido num selo, nos cartões das listas: "Todas as lojas" ou os
+ * nomes. Muitas lojas cortam no fim; o nome inteiro aparece ao passar o mouse
+ * e na janela de detalhes. Pedido sem loja: nada.
+ */
+export function SeloDasLojas({ lojas }: { lojas: LojasDoPedido | null | undefined }) {
+    const { p } = usePaletas();
+    const texto = textoDasLojas(lojas);
+    if (!texto) return null;
+    return (
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+            title={`Lojas: ${texto}`} style={{ background: p.BG, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+            <span className="shrink-0" style={{ color: p.MUTED }}><Icone path={LOJA} className="h-3.5 w-3.5" /></span>
+            <span className="sr-only">Lojas: </span>
+            <span className="truncate">{texto}</span>
+        </span>
     );
 }
 

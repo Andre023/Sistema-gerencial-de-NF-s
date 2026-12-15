@@ -51,7 +51,7 @@ class MinhasSolicitacoesController extends Controller
         $base = $this->base($ver, $user, $noSetor);
         // Nas listas do setor vem também o histórico, para a janela "Ver detalhes".
         $filtrada = $filtro->aplicar((clone $base)->with([
-            'setor:id,nome,slug', 'pessoa:id,nome', 'detalhe.pessoa:id,nome',
+            'setor:id,nome,slug', 'pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas',
             ...($doSetor ? ['eventos.pessoa:id,nome'] : []),
         ]));
         $pagina = (clone $filtrada)->paginate(20)->withQueryString();

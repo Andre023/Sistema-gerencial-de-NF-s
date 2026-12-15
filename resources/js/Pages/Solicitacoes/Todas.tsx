@@ -6,13 +6,13 @@ import { CaminhoDaPagina } from '@/Components/solicitacoes/Caminho';
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BarraDoErp, PreviaDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
-import { ChipPrioridade, ChipStatus, Contador, Dialogo, EscolhaDePrioridade, estiloDoCartao, SeloDaDemora, useRelogio } from '@/Components/solicitacoes/ui';
-import { dataHora, formatarParaErp, haQuanto, MAX_TEXTO_ERP, Pessoa, Prioridade, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, TipoDoFiltro } from '@/lib/solicitacoes';
+import { ChipPrioridade, ChipStatus, Contador, Dialogo, EscolhaDeLojas, EscolhaDePrioridade, estiloDoCartao, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
+import { dataHora, formatarParaErp, haQuanto, Loja, MAX_TEXTO_ERP, Pessoa, Prioridade, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * Solicitações › Todas as solicitações (só o administrador): os pedidos de
- * todos os setores, para corrigir (tipo, descrição, quem pediu, prioridade e
- * para quem) ou excluir. A situação continua sendo do setor. A correção fica
+ * todos os setores, para corrigir (tipo, descrição, quem pediu, prioridade,
+ * para quem e lojas) ou excluir. A situação continua sendo do setor. A correção fica
  * no histórico do pedido; a exclusão não tem volta.
  *
  * Filtros: setor, situação, tipo (os mais pedidos primeiro) e busca. Com um
@@ -26,6 +26,8 @@ interface Pedido extends SolicitacaoDoSetor { setorId: number }
 
 interface Props {
     setores: SetorDaLista[];
+    /** As lojas ativas do cadastro, para a correção. */
+    lojas: Loja[];
     filtros: { aba: Aba; setor: number | null; busca: string; tipo: ValorDoTipo };
     tipos: TipoDoFiltro[];
     erp: ResumoDoErp | null;
@@ -39,7 +41,7 @@ const ABAS: { id: Aba; rotulo: string }[] = [
     { id: 'recusadas', rotulo: 'Recusadas' },
 ];
 
-export default function Todas({ setores, filtros, tipos, erp, solicitacoes }: Props) {
+export default function Todas({ setores, lojas, filtros, tipos, erp, solicitacoes }: Props) {
     const { p } = usePaletas();
     const [termo, setTermo] = useState(filtros.busca);
     const [editando, setEditando] = useState<Pedido | null>(null);
@@ -129,7 +131,7 @@ export default function Todas({ setores, filtros, tipos, erp, solicitacoes }: Pr
                 )}
             </Pagina>
 
-            {editando && <DialogoEditar s={editando} setor={setorDe(editando.setorId)} aoFechar={() => setEditando(null)} />}
+            {editando && <DialogoEditar s={editando} setor={setorDe(editando.setorId)} lojasAtivas={lojas} aoFechar={() => setEditando(null)} />}
             {excluindo && <DialogoExcluir s={excluindo} aoFechar={() => setExcluindo(null)} />}
         </AuthenticatedLayout>
     );
@@ -151,6 +153,7 @@ function CartaoDoPedido({ s, setorNome, doErp, aoEditar, aoExcluir }: { s: Pedid
                         <TituloQueAbre onClick={() => setVendo(true)}>{setorNome}</TituloQueAbre>
                         <span className="text-sm" style={{ color: p.MUTED }}>· {s.tipo ?? 'Pedido'}</span>
                         <span className="font-mono text-xs" style={{ color: p.MUTED }}>{s.codigoLegivel}</span>
+                        <SeloDasLojas lojas={s.lojas} />
                     </div>
                     <SeloDaDemora criadaEm={s.criadaEm} status={s.status} agora={agora} />
                 </div>
@@ -200,7 +203,7 @@ function Grupo({ rotulo, erro, children }: { rotulo: string; erro?: string; chil
     );
 }
 
-function DialogoEditar({ s, setor, aoFechar }: { s: Pedido; setor?: SetorDaLista; aoFechar: () => void }) {
+function DialogoEditar({ s, setor, lojasAtivas, aoFechar }: { s: Pedido; setor?: SetorDaLista; lojasAtivas: Loja[]; aoFechar: () => void }) {
     const { p } = usePaletas();
     const [enviando, setEnviando] = useState(false);
     const [erros, setErros] = useState<Record<string, string>>({});
@@ -210,11 +213,18 @@ function DialogoEditar({ s, setor, aoFechar }: { s: Pedido; setor?: SetorDaLista
     if (s.tipoId && !tipos.some(t => t.id === s.tipoId)) tipos.push({ id: s.tipoId, nome: `${s.tipo} (fora do formulário)`, erp: false });
     const pessoas = [...(setor?.pessoas ?? [])];
     if (s.paraPessoaId && !pessoas.some(x => x.id === s.paraPessoaId)) pessoas.push({ id: s.paraPessoaId, nome: `${s.paraQuem} (fora da lista)` });
+    // As lojas: as do cadastro e a loja do pedido que saiu do cadastro depois. "Todas as lojas"
+    // continua marcado como todas as lojas de hoje.
+    const lojas = [...lojasAtivas];
+    if (s.lojas && !s.lojas.todas) {
+        s.lojas.lojas.filter(l => !lojas.some(x => x.id === l.id)).forEach(l => lojas.push({ ...l, nome: `${l.nome} (fora do cadastro)` }));
+    }
 
     const [dados, setDados] = useState({
         tipo: s.tipoId ? String(s.tipoId) : (tipos.length ? 'outro' : ''),
         solicitante: s.solicitante,
         pessoa_id: s.paraPessoaId ? String(s.paraPessoaId) : '',
+        lojas: s.lojas?.todas ? lojasAtivas.map(l => l.id) : (s.lojas?.lojas.map(l => l.id) ?? []),
         prioridade: s.prioridade as Prioridade,
         descricao: s.descricao,
     });
@@ -251,6 +261,11 @@ function DialogoEditar({ s, setor, aoFechar }: { s: Pedido; setor?: SetorDaLista
                     <input value={dados.solicitante} onChange={e => mudar('solicitante', e.target.value)} maxLength={80}
                         className={classeEntrada} style={estiloEntrada(p, !!erros.solicitante)} />
                 </Campo>
+                {lojas.length > 0 && (
+                    <Grupo rotulo="Lojas" erro={erros.lojas}>
+                        <EscolhaDeLojas lojas={lojas} valor={dados.lojas} onChange={ids => mudar('lojas', ids)} />
+                    </Grupo>
+                )}
                 {pessoas.length > 0 && (
                     <Grupo rotulo="Quem precisa atender" erro={erros.pessoa_id}>
                         <div role="radiogroup" aria-label="Quem precisa atender" className="flex flex-wrap gap-2">

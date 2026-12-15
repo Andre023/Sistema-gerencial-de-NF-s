@@ -6,7 +6,7 @@ import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDo
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
-import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, estiloDoCartao, MAIS, SeloDaDemora, useQuemEsta, useRelogio } from '@/Components/solicitacoes/ui';
+import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, estiloDoCartao, MAIS, SeloDaDemora, SeloDasLojas, useQuemEsta, useRelogio } from '@/Components/solicitacoes/ui';
 import { dataHora, Pessoa, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
@@ -220,6 +220,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
                         </ChipStatus>
                         <h2><TituloQueAbre onClick={() => setVendo(true)}>{s.tipo ?? 'Pedido'}</TituloQueAbre></h2>
                         <span className="font-mono text-xs" style={{ color: p.MUTED }}>{s.codigoLegivel}</span>
+                        <SeloDasLojas lojas={s.lojas} />
                     </div>
                     <SeloDaDemora criadaEm={s.criadaEm} status={s.status} agora={agora} />
                 </div>

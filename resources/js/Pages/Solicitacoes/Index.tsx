@@ -5,7 +5,7 @@ import { Cartao, classeEntrada, estiloEntrada, LinkBotao, Pagina, Paginacao, use
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
-import { ChipPrioridade, ChipStatus, estiloDoCartao, SeloDaDemora, useRelogio } from '@/Components/solicitacoes/ui';
+import { ChipPrioridade, ChipStatus, estiloDoCartao, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
 import DesfazerPedido from '@/Components/solicitacoes/DesfazerPedido';
 import { dataHora, EventoSolicitacao, ResumoDoErp, SolicitacaoPublica, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
@@ -290,6 +290,7 @@ function Pedido({ s, doSetor, doErp }: { s: PedidoDaLista; doSetor: boolean; doE
                     {doSetor && (s.paraVoce || s.paraQuem) && (
                         <span className="text-xs font-medium" style={{ color: s.paraVoce ? p.ACCENT : p.MUTED }}>{s.paraVoce ? 'Para você' : `Para ${s.paraQuem}`}</span>
                     )}
+                    <SeloDasLojas lojas={s.lojas} />
                     <span className="ml-auto"><SeloDaDemora criadaEm={s.criadaEm} status={s.status} agora={agora} /></span>
                 </div>
 
