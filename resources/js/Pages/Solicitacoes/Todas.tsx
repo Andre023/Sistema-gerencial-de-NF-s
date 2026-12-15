@@ -224,7 +224,7 @@ function DialogoEditar({ s, setor, lojasAtivas, aoFechar }: { s: Pedido; setor?:
         tipo: s.tipoId ? String(s.tipoId) : (tipos.length ? 'outro' : ''),
         solicitante: s.solicitante,
         pessoa_id: s.paraPessoaId ? String(s.paraPessoaId) : '',
-        lojas: s.lojas?.todas ? lojasAtivas.map(l => l.id) : (s.lojas?.lojas.map(l => l.id) ?? []),
+        lojas_numeros: s.lojas?.todas ? lojasAtivas.map(l => l.id) : (s.lojas?.lojas.map(l => l.id) ?? []),
         prioridade: s.prioridade as Prioridade,
         descricao: s.descricao,
     });
@@ -262,8 +262,8 @@ function DialogoEditar({ s, setor, lojasAtivas, aoFechar }: { s: Pedido; setor?:
                         className={classeEntrada} style={estiloEntrada(p, !!erros.solicitante)} />
                 </Campo>
                 {lojas.length > 0 && (
-                    <Grupo rotulo="Lojas" erro={erros.lojas}>
-                        <EscolhaDeLojas lojas={lojas} valor={dados.lojas} onChange={ids => mudar('lojas', ids)} />
+                    <Grupo rotulo="Lojas" erro={erros.lojas_numeros}>
+                        <EscolhaDeLojas lojas={lojas} valor={dados.lojas_numeros} onChange={ids => mudar('lojas_numeros', ids)} />
                     </Grupo>
                 )}
                 {pessoas.length > 0 && (

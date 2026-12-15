@@ -71,6 +71,7 @@ export default function Index({ setores, setorLogado, noSetor, ver, visoes, filt
                         <div className="flex flex-wrap gap-2">
                             <LinkBotao href={route('solicitacoes.todas.index')}>Todas as solicitações</LinkBotao>
                             <LinkBotao href={route('solicitacoes.setores.index')}>Setores e senhas</LinkBotao>
+                            <LinkBotao href={route('solicitacoes.lojas.index')}>Lojas</LinkBotao>
                         </div>
                     )}
                 </header>
