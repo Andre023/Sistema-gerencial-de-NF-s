@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link, router } from '@inertiajs/react';
 import { Cartao, usePaletas } from '@/Components/padaria/ui';
-import { BotaoCopiar, ChipPrioridade, ChipStatus, useQuemEsta } from '@/Components/solicitacoes/ui';
+import { BotaoCopiar, ChipPrioridade, ChipStatus, SeloDasLojas, useQuemEsta } from '@/Components/solicitacoes/ui';
 import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
 import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
 import DesfazerPedido from '@/Components/solicitacoes/DesfazerPedido';
@@ -66,6 +66,7 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
                             Código <span className="font-mono font-semibold" style={{ color: p.TEXT }}>{s.codigoLegivel}</span> · feito por {s.solicitante}
                             {s.paraQuem && <> · para {s.paraQuem}</>}
                         </p>
+                        {s.lojas && <div className="mt-1.5 flex"><SeloDasLojas lojas={s.lojas} /></div>}
                     </div>
                     <span className="flex flex-wrap items-center gap-2">
                         <ChipPrioridade prioridade={s.prioridade} />

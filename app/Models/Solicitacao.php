@@ -19,6 +19,10 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * Quem pede também diz a prioridade e pode escolher a pessoa do setor que
  * precisa atender ("Para: Maria"). Isso mora em solicitacao_detalhes (ver
  * SolicitacaoDetalhe); pedido sem essa linha é prioridade normal, sem pessoa.
+ *
+ * E escolhe as lojas do pedido (uma, várias ou todas), que moram em
+ * solicitacao_lojas (ver SolicitacaoLojas); pedido sem essa linha é pedido sem
+ * loja escolhida.
  */
 class Solicitacao extends Model
 {
@@ -85,6 +89,20 @@ class Solicitacao extends Model
         return $this->hasOne(SolicitacaoDetalhe::class, 'solicitacao_id');
     }
 
+    /** As lojas que quem pediu escolheu (uma, várias ou todas). */
+    public function lojas(): HasOne
+    {
+        return $this->hasOne(SolicitacaoLojas::class, 'solicitacao_id');
+    }
+
+    /** Apaga o pedido de vez, com o que mora nas tabelas ao lado (o histórico vai em cascata). */
+    public function apagar(): void
+    {
+        $this->detalhe()->delete();
+        $this->lojas()->delete();
+        $this->delete(); // o histórico (solicitacao_eventos) vai junto, em cascata
+    }
+
     public function prioridade(): string
     {
         return $this->detalhe?->prioridade ?? self::PRIORIDADE_PADRAO;
@@ -149,6 +167,8 @@ class Solicitacao extends Model
             // O que quem pediu escolheu: pode ver de volta. Quem está FAZENDO não vem.
             'prioridade'  => $this->prioridade(),
             'paraQuem'    => $this->detalhe?->pessoa?->nome,
+            // As lojas escolhidas: {todas, lojas: [{id, codigo, nome}]}, ou nulo no pedido sem loja.
+            'lojas'       => $this->lojas?->paraTela(),
             'resposta'    => $this->concluida() ? $this->resposta : null,
             'criadaEm'    => $this->created_at?->toIso8601String(),
             'assumidaEm'  => $this->assumida_em?->toIso8601String(),
@@ -168,6 +188,7 @@ class Solicitacao extends Model
             'status'      => $this->status,
             'prioridade'  => $this->prioridade(),
             'paraQuem'    => $this->detalhe?->pessoa?->nome,
+            'lojas'       => $this->lojas?->texto(),
         ];
     }
 

@@ -30,6 +30,8 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  * Quem pede diz o nome, o que precisa e a prioridade, e recebe um link com um
  * código sorteado para acompanhar. Pode escolher, na lista do setor, a pessoa
  * que precisa atender (por isso os nomes da lista aparecem no formulário).
+ * Escolhe também as lojas do pedido (uma, várias ou todas), do cadastro de
+ * Compras › Padaria › Lojas.
  * Nada aqui mostra a fila do setor, nem quem está fazendo o pedido.
  *
  * Defesas, as mesmas da ficha pública: campo-isca contra robôs e limite de
@@ -54,6 +56,7 @@ class PublicoController extends Controller
             'setor' => ['nome' => $setor->nome, 'slug' => $setor->slug],
             'tipos' => $setor->tiposAtivos(),
             'pessoas' => $setor->pessoasAtivas(),
+            'lojas' => EscolhasDoPedido::lojasAtivas(),
             'conta' => $conta ? ['nome' => $conta->name] : null,
         ]);
     }
@@ -100,9 +103,13 @@ class PublicoController extends Controller
         // Acerto de estoque (tipo do ERP) é sempre urgente: o formulário nem mostra a prioridade.
         $prioridade = $doErp ? Solicitacao::PRIORIDADE_DO_ERP : ($dados['prioridade'] ?? Solicitacao::PRIORIDADE_PADRAO);
         $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'));
+        // Tela aberta antes da escolha de lojas (não manda o campo): o pedido vai sem
+        // loja, como antes, e quem já tinha escrito não perde o texto. A tela nova
+        // sempre manda o campo, mesmo vazio.
+        $lojas = $request->exists('lojas') ? EscolhasDoPedido::lojas($request->input('lojas')) : null;
         $conta = $request->user();
 
-        $solicitacao = DB::transaction(function () use ($setor, $tipoId, $tipoNome, $descricao, $nome, $conta, $prioridade, $pessoaId) {
+        $solicitacao = DB::transaction(function () use ($setor, $tipoId, $tipoNome, $descricao, $nome, $conta, $prioridade, $pessoaId, $lojas) {
             $s = Solicitacao::create([
                 'codigo'              => Solicitacao::novoCodigo(),
                 'setor_id'            => $setor->id,
@@ -114,6 +121,9 @@ class PublicoController extends Controller
                 'status'              => Solicitacao::ABERTA,
             ]);
             $s->detalhe()->create(['prioridade' => $prioridade, 'pessoa_id' => $pessoaId]);
+            if ($lojas !== null) {
+                $s->lojas()->create($lojas);
+            }
             $s->registrar('criada');
 
             return $s;
@@ -129,7 +139,7 @@ class PublicoController extends Controller
 
     public function acompanhar(Request $request, string $codigo): HttpResponse
     {
-        $solicitacao = Solicitacao::with(['setor', 'detalhe.pessoa:id,nome'])->where('codigo', Solicitacao::normalizarCodigo($codigo))->first();
+        $solicitacao = Solicitacao::with(['setor', 'detalhe.pessoa:id,nome', 'lojas'])->where('codigo', Solicitacao::normalizarCodigo($codigo))->first();
 
         if (! $solicitacao) {
             return Inertia::render('Solicitacoes/Publico/Buscar', ['naoEncontrado' => Str::limit($codigo, 20, '')])
@@ -164,9 +174,8 @@ class PublicoController extends Controller
             if ($s->status !== Solicitacao::ABERTA || $s->pessoa_id !== null) {
                 return [$s, false];
             }
-            $s->loadMissing(['setor:id,nome,slug,ativo', 'detalhe']);
-            $s->detalhe()->delete();
-            $s->delete(); // o histórico (solicitacao_eventos) vai junto, em cascata
+            $s->loadMissing(['setor:id,nome,slug,ativo', 'detalhe', 'lojas']);
+            $s->apagar();
 
             return [$s, true];
         });
@@ -182,6 +191,7 @@ class PublicoController extends Controller
             'codigo'      => $solicitacao->codigo,
             'setor'       => $solicitacao->setor?->nome,
             'tipo'        => $solicitacao->tipo,
+            'lojas'       => $solicitacao->lojas?->texto(),
             'solicitante' => $solicitacao->solicitante_nome,
             'descricao'   => Str::limit($solicitacao->descricao, 300),
             'criada_em'   => $solicitacao->created_at?->toIso8601String(),
@@ -224,7 +234,7 @@ class PublicoController extends Controller
             ->map(fn ($c) => Solicitacao::normalizarCodigo($c))
             ->filter()->unique()->take(30)->values();
 
-        $lista = Solicitacao::with(['setor:id,nome,slug', 'detalhe.pessoa:id,nome'])->whereIn('codigo', $codigos)->orderByDesc('id')->get()
+        $lista = Solicitacao::with(['setor:id,nome,slug', 'detalhe.pessoa:id,nome', 'lojas'])->whereIn('codigo', $codigos)->orderByDesc('id')->get()
             ->map(fn (Solicitacao $s) => [
                 ...collect($s->paraPublico())->only(['codigo', 'codigoLegivel', 'setor', 'tipo', 'status', 'prioridade', 'criadaEm', 'concluidaEm'])->all(),
                 'resumo' => Str::limit($s->descricao, 90),

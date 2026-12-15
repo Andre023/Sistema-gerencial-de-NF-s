@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Solicitacoes;
 
 use App\Http\Controllers\Controller;
 use App\Models\Solicitacao;
+use App\Models\SolicitacaoLojas;
 use App\Models\SolicitacaoSetor;
 use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisoDoSetor;
@@ -24,7 +25,8 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  * Solicitações › Todas as solicitações (só o administrador): os pedidos de
  * todos os setores, para corrigir ou excluir.
  *
- *   • Editar: tipo, descrição, nome de quem pediu, prioridade e para quem é.
+ *   • Editar: tipo, descrição, nome de quem pediu, prioridade, para quem é e
+ *     as lojas.
  *     A situação (na fila, fazendo, resolvida…) continua sendo do setor. A
  *     correção fica no histórico do pedido: quem mudou e o quê.
  *   • Excluir: some o pedido e o histórico dele, para quem pediu e para o
@@ -43,7 +45,7 @@ class TodasAsSolicitacoesController extends Controller
         $filtro = FiltroDaLista::doPedido($request, 'todas');
         $setorId = $this->setorDoFiltro($request);
         $base = Solicitacao::query()->when($setorId, fn ($q) => $q->where('setor_id', $setorId));
-        $filtrada = $filtro->aplicar((clone $base)->with(['setor:id,nome,slug', 'pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome']));
+        $filtrada = $filtro->aplicar((clone $base)->with(['setor:id,nome,slug', 'pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas']));
 
         $pagina = (clone $filtrada)->paginate(25)->withQueryString();
 
@@ -60,6 +62,8 @@ class TodasAsSolicitacoesController extends Controller
                     'pessoas' => $s->pessoas->map(fn ($x) => ['id' => $x->id, 'nome' => $x->nome])->values(),
                     'tipos'   => $s->tipos->map(fn ($x) => ['id' => $x->id, 'nome' => $x->nome, 'erp' => $x->temFormatoDoErp()])->values(),
                 ]),
+            // Para o formulário de correção: as lojas ativas do cadastro.
+            'lojas'   => EscolhasDoPedido::lojasAtivas(),
             'filtros' => [...$filtro->paraTela(), 'setor' => $setorId],
             // Os tipos mais pedidos (do setor escolhido, ou de todos).
             'tipos'   => FiltroDaLista::tiposFrequentes($base, $setorId ? [$setorId] : []),
@@ -92,7 +96,7 @@ class TodasAsSolicitacoesController extends Controller
 
     public function update(Request $request, Solicitacao $solicitacao): RedirectResponse
     {
-        $solicitacao->loadMissing(['setor', 'detalhe.pessoa:id,nome']);
+        $solicitacao->loadMissing(['setor', 'detalhe.pessoa:id,nome', 'lojas']);
         $setor = $solicitacao->setor;
         $tipoAtual = $solicitacao->tipo_id ? (int) $solicitacao->tipo_id : null;
         // Tipo com o formato do ERP: a descrição é a lista de itens (ver FormatoDoErp).
@@ -126,6 +130,16 @@ class TodasAsSolicitacoesController extends Controller
             $descricao = FormatoDoErp::descricaoOuErro($descricao);
         }
         $pessoaId = EscolhasDoPedido::pessoa($setor, $request->input('pessoa_id'), $solicitacao->detalhe?->pessoa_id ? (int) $solicitacao->detalhe->pessoa_id : null);
+        // Tela aberta antes da escolha de lojas (não manda o campo): as lojas ficam como estão.
+        $lojas = $request->exists('lojas')
+            ? EscolhasDoPedido::lojas($request->input('lojas'), $solicitacao->lojas, corrigindo: true)
+            : $solicitacao->lojas?->only(['todas', 'escolhidas']);
+        // As mesmas lojas, ou "Todas as lojas" antes e agora (mesmo que o cadastro tenha
+        // ganhado ou perdido loja depois do pedido): fica como estava.
+        $antes = $solicitacao->lojas;
+        $mesmasLojas = $lojas === null || $antes === null
+            ? $lojas === null && $antes === null
+            : ($lojas['todas'] && $antes->todas) || SolicitacaoLojas::idsEmOrdem($lojas['escolhidas']) === $antes->ids();
         // Tipo do ERP (Acerto de estoque): sempre urgente, como no formulário.
         $prioridade = $doErp ? Solicitacao::PRIORIDADE_DO_ERP : $dados['prioridade'];
 
@@ -136,15 +150,20 @@ class TodasAsSolicitacoesController extends Controller
             'quem pediu'  => $nome !== $solicitacao->solicitante_nome,
             'prioridade'  => $prioridade !== $solicitacao->prioridade(),
             'para quem'   => $pessoaId !== $idOuNada($solicitacao->detalhe?->pessoa_id),
+            'lojas'       => ! $mesmasLojas,
         ]));
 
         if ($mudou === []) {
             return back()->with('sucesso', 'Nada mudou no pedido.');
         }
 
-        DB::transaction(function () use ($solicitacao, $tipoId, $tipoNome, $descricao, $nome, $prioridade, $pessoaId, $mudou, $request) {
+        DB::transaction(function () use ($solicitacao, $tipoId, $tipoNome, $descricao, $nome, $prioridade, $pessoaId, $lojas, $mudou, $request) {
             $solicitacao->update(['tipo_id' => $tipoId, 'tipo' => $tipoNome, 'descricao' => $descricao, 'solicitante_nome' => $nome]);
             $solicitacao->detalhe()->updateOrCreate([], ['prioridade' => $prioridade, 'pessoa_id' => $pessoaId]);
+            if (in_array('lojas', $mudou, true)) {
+                // Pedido que tinha loja continua com pelo menos uma (lojas() não deixa ficar vazio).
+                $solicitacao->lojas()->updateOrCreate([], $lojas);
+            }
             $solicitacao->registrar('editada', null, $request->user()->name . ' mudou: ' . implode(', ', $mudou) . '.');
         });
 
@@ -155,13 +174,10 @@ class TodasAsSolicitacoesController extends Controller
 
     public function destroy(Request $request, Solicitacao $solicitacao): RedirectResponse
     {
-        $solicitacao->loadMissing('setor:id,nome');
+        $solicitacao->loadMissing(['setor:id,nome', 'lojas']);
         $codigo = Solicitacao::codigoLegivel($solicitacao->codigo);
 
-        DB::transaction(function () use ($solicitacao) {
-            $solicitacao->detalhe()->delete();
-            $solicitacao->delete(); // o histórico (solicitacao_eventos) vai junto, em cascata
-        });
+        DB::transaction(fn () => $solicitacao->apagar());
 
         // O que foi excluído e por quem: não fica no banco, fica no log.
         Log::info('Solicitação excluída pelo administrador', [
@@ -170,6 +186,7 @@ class TodasAsSolicitacoesController extends Controller
             'setor'       => $solicitacao->setor?->nome,
             'status'      => $solicitacao->status,
             'tipo'        => $solicitacao->tipo,
+            'lojas'       => $solicitacao->lojas?->texto(),
             'solicitante' => $solicitacao->solicitante_nome,
             'descricao'   => Str::limit($solicitacao->descricao, 300),
             'criada_em'   => $solicitacao->created_at?->toIso8601String(),

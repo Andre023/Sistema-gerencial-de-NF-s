@@ -38,6 +38,8 @@ import { ChipPrioridade } from './ui';
 export interface NovaSolicitacao {
     id: number; codigo: string; tipo: string | null; solicitante: string; resumo: string; status: string;
     prioridade: Prioridade; paraQuem: string | null;
+    /** "Todas as lojas" ou os nomes das lojas escolhidas; pedido sem loja: nulo. */
+    lojas?: string | null;
     /** Nos avisos da conta: quem pediu escolheu esta pessoa. */
     paraVoce?: boolean;
 }
@@ -85,7 +87,7 @@ export function avisarNoWindows(setorNome: string, n: NovaSolicitacao, destino: 
     const fica = prioridadeQueFica(n.prioridade);
     try {
         const aviso = new Notification(`${fica ? `${ROTULO_PRIORIDADE[n.prioridade].toUpperCase()} · ` : ''}Nova solicitação · ${setorNome}`, {
-            body: `${n.solicitante}${n.tipo ? ` pediu: ${n.tipo}` : ' fez um pedido'}${n.paraQuem ? ` (para ${n.paraQuem})` : ''}\n${n.resumo}`,
+            body: `${n.solicitante}${n.tipo ? ` pediu: ${n.tipo}` : ' fez um pedido'}${n.paraQuem ? ` (para ${n.paraQuem})` : ''}${n.lojas ? `\n${n.lojas}` : ''}\n${n.resumo}`,
             tag: `solicitacao-${n.id}`,
             icon: '/favicon-32.png',
             requireInteraction: fica,
@@ -278,6 +280,7 @@ function CartaoDeSolicitacao({ aviso, titulo, link, onFechar }: { aviso: AvisoNa
                 {(aviso.paraVoce || aviso.paraQuem) && (
                     <p className="text-xs font-medium" style={{ color: p.ACCENT }}>{aviso.paraVoce ? 'Para você' : `Para ${aviso.paraQuem}`}</p>
                 )}
+                {aviso.lojas && <p className="truncate text-xs" style={{ color: p.MUTED }} title={aviso.lojas}>{aviso.lojas}</p>}
                 <p className="mt-0.5 line-clamp-2 text-sm" style={{ color: p.MUTED }}>{aviso.resumo}</p>
                 <Link href={link.href} onClick={onFechar}
                     className="mt-2 inline-flex rounded-md px-2.5 py-1 text-xs font-semibold"

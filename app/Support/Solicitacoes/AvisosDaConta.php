@@ -68,7 +68,7 @@ class AvisosDaConta
         }
 
         $novas = $depois === null ? collect() : self::consulta($resumo)
-            ->with('detalhe.pessoa:id,nome')
+            ->with(['detalhe.pessoa:id,nome', 'lojas'])
             ->where('id', '>', $depois)->where('status', Solicitacao::ABERTA)
             ->orderBy('id')->limit(10)->get()
             ->map(fn (Solicitacao $s) => $s->paraAviso() + ['paraVoce' => $s->detalhe?->pessoa_id === $resumo['pessoaId']]);
