@@ -274,9 +274,11 @@ class SolicitacoesFiltroErpTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('solicitacoes.total', 3)
                 ->where('erp', [
-                    'tipo' => 'Acerto de estoque', 'pedidos' => 2, 'linhas' => 3,
+                    'tipo' => 'Acerto de estoque', 'loja' => null, 'exigeLoja' => false, 'pedidos' => 2, 'linhas' => 3,
                     'foraDoFormato' => [Solicitacao::codigoLegivel($antigo->codigo)], 'totalForaDoFormato' => 1,
-                ]));
+                ])
+                // Sem lojas no cadastro (nem nos pedidos), o filtro por loja fica vazio e o .txt sai como antes.
+                ->where('lojasDoFiltro', []));
 
         // Em aberto (a aba padrão), na ordem da fila: todos urgentes, o mais antigo primeiro. CRLF no fim de cada linha.
         $this->assertSame('urgente', $urgente->prioridade());

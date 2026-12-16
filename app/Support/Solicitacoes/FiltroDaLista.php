@@ -2,7 +2,9 @@
 
 namespace App\Support\Solicitacoes;
 
+use App\Models\LojaDasSolicitacoes;
 use App\Models\Solicitacao;
+use App\Models\SolicitacaoLojas;
 use App\Models\SolicitacaoTipo;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -14,7 +16,10 @@ use Illuminate\Support\Str;
  *
  *   • situação: em aberto, resolvidas, recusadas ou todas;
  *   • tipo: os tipos mais pedidos primeiro, com quantos pedidos cada um tem;
- *   • busca: nome de quem pediu, texto, tipo ou código.
+ *   • busca: nome de quem pediu, texto, tipo ou código;
+ *   • loja: só com um tipo do ERP no filtro (o Acerto de estoque; pedido de
+ *     16/12/2026): os pedidos da loja e os pedidos para todas as lojas. O
+ *     .txt para o ERP sai de uma loja só (ver ArquivoDoErp).
  */
 class FiltroDaLista
 {
@@ -28,6 +33,8 @@ class FiltroDaLista
         public readonly string $busca,
         /** O id do tipo, "outro" (sem tipo) ou null (todos). */
         public readonly int|string|null $tipo,
+        /** O número da loja, ou null (todas). Só vale com um tipo do ERP (ver lojaSoNoErp). */
+        public readonly ?int $loja = null,
     ) {}
 
     public static function doPedido(Request $request, string $abaPadrao = 'abertas'): self
@@ -35,6 +42,7 @@ class FiltroDaLista
         $aba = $request->query('aba');
         $tipo = $request->query('tipo');
         $busca = $request->query('busca');
+        $loja = $request->query('loja');
 
         return new self(
             in_array($aba, self::ABAS, true) ? $aba : $abaPadrao,
@@ -44,7 +52,25 @@ class FiltroDaLista
                 is_string($tipo) && ctype_digit($tipo) && $tipo !== '0' => (int) $tipo,
                 default                                        => null,
             },
+            is_string($loja) && ctype_digit($loja) && strlen($loja) <= 6 && (int) $loja > 0 ? (int) $loja : null,
         );
+    }
+
+    /**
+     * O filtro por loja é do tipo do ERP: com outro tipo (ou nenhum), a loja
+     * do endereço não vale.
+     *
+     * @param  list<int>  $setores  os setores da tela (vazio = qualquer setor)
+     */
+    public function lojaSoNoErp(array $setores = []): self
+    {
+        return $this->loja !== null && ! $this->tipoEscolhido($setores)?->temFormatoDoErp() ? $this->semLoja() : $this;
+    }
+
+    /** O mesmo filtro, de todas as lojas (para contar quantos pedidos cada loja tem). */
+    public function semLoja(): self
+    {
+        return new self($this->aba, $this->busca, $this->tipo, null);
     }
 
     /**
@@ -75,7 +101,57 @@ class FiltroDaLista
             });
         }
 
-        return $this->soDoTipo($consulta);
+        return $this->soDaLoja($this->soDoTipo($consulta));
+    }
+
+    /**
+     * Os pedidos da loja: os que têm a loja entre as escolhidas e os pedidos
+     * para todas as lojas. Pedido sem loja (de antes da escolha de lojas) fica
+     * de fora. O número da loja está em `codigo` (no pedido muito antigo, em
+     * `id`: ver SolicitacaoLojas::numero).
+     */
+    public function soDaLoja(Builder $consulta): Builder
+    {
+        if ($this->loja === null) {
+            return $consulta;
+        }
+        $n = (string) $this->loja;
+
+        return $consulta->whereHas('lojas', fn (Builder $l) => $l->where(fn (Builder $w) => $w
+            ->where('todas', true)
+            ->orWhereRaw("JSON_CONTAINS(JSON_EXTRACT(escolhidas, '$[*].codigo'), CAST(? AS JSON))", [$n])
+            ->orWhereRaw("JSON_CONTAINS(JSON_EXTRACT(escolhidas, '$[*].codigo'), JSON_QUOTE(?))", [$n])
+            ->orWhereRaw("JSON_CONTAINS(escolhidas, JSON_OBJECT('id', CAST(? AS UNSIGNED), 'codigo', NULL))", [$n])));
+    }
+
+    /**
+     * As lojas do filtro por loja: as do cadastro (ativas) e as que aparecem
+     * nos pedidos da lista, cada uma com quantos pedidos da lista são dela (o
+     * pedido para todas as lojas conta em cada uma). Vazio quando não há loja
+     * nenhuma (sem lojas no cadastro, o .txt sai como antes, sem escolher loja).
+     *
+     * @param  Builder  $semLoja  a lista com todos os filtros menos a loja
+     * @return list<array{numero: int, n: int}>
+     */
+    public static function lojasDoFiltro(Builder $semLoja): array
+    {
+        $ids = (clone $semLoja)->setEagerLoads([])->reorder()->limit(5000)->toBase()->pluck('solicitacoes.id');
+        $conta = [];
+        $todas = 0;
+        foreach (SolicitacaoLojas::whereIn('solicitacao_id', $ids)->get(['todas', 'escolhidas']) as $linha) {
+            if ($linha->todas) {
+                $todas++;
+                continue;
+            }
+            foreach (array_unique($linha->ids()) as $numero) {
+                $conta[$numero] = ($conta[$numero] ?? 0) + 1;
+            }
+        }
+
+        $numeros = collect(LojaDasSolicitacoes::where('ativa', true)->pluck('numero'))
+            ->map(fn ($n) => (int) $n)->merge(array_keys($conta))->unique()->sort()->values();
+
+        return $numeros->map(fn (int $n) => ['numero' => $n, 'n' => ($conta[$n] ?? 0) + $todas])->all();
     }
 
     public function soDoTipo(Builder $consulta): Builder
@@ -90,7 +166,7 @@ class FiltroDaLista
     /** Para a tela: o que está escolhido. */
     public function paraTela(): array
     {
-        return ['aba' => $this->aba, 'busca' => $this->busca, 'tipo' => $this->tipo];
+        return ['aba' => $this->aba, 'busca' => $this->busca, 'tipo' => $this->tipo, 'loja' => $this->loja];
     }
 
     /**

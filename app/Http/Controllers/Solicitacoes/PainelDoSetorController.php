@@ -32,7 +32,8 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  * Filtros da fila: situação, tipo (os mais pedidos primeiro), pessoa do setor
  * (o que ela está fazendo ou fez e o que pediram para ela; ver FiltroDePessoa)
  * e busca. Com um tipo do ERP no filtro (ex.: "Acerto de estoque"), os itens
- * dos pedidos da lista saem num .txt para mandar ao ERP (ver ArquivoDoErp).
+ * dos pedidos da lista saem num .txt para mandar ao ERP (ver ArquivoDoErp),
+ * de uma loja só: com o tipo do ERP, aparece o filtro por loja.
  *
  * Os pedidos que o setor FEZ a outros setores ficam em outra lista do painel
  * (FeitosPeloSetorController).
@@ -42,10 +43,11 @@ class PainelDoSetorController extends Controller
     public function index(Request $request): Response
     {
         $setor = $this->setor($request);
-        $filtro = FiltroDaLista::doPedido($request);
+        $filtro = FiltroDaLista::doPedido($request)->lojaSoNoErp([$setor->id]);
         $pessoa = FiltroDePessoa::escolhida($request, $setor);
         $base = Solicitacao::where('setor_id', $setor->id);
         $filtrada = $this->daPessoa($filtro->aplicar((clone $base)->with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas'])), $pessoa);
+        $tipoEscolhido = $filtro->tipoEscolhido([$setor->id]);
 
         $pagina = (clone $filtrada)->comResumoDaConversa()->paginate(25)->withQueryString();
 
@@ -61,7 +63,12 @@ class PainelDoSetorController extends Controller
             // Os tipos mais pedidos ao setor primeiro, com quantos pedidos cada um tem.
             'tipos'     => FiltroDaLista::tiposFrequentes($base, [$setor->id]),
             // Tipo do ERP no filtro: o resumo do .txt (quantos pedidos e itens).
-            'erp'       => ArquivoDoErp::resumo($filtrada, $filtro->tipoEscolhido([$setor->id])),
+            'erp'       => ArquivoDoErp::resumo($filtrada, $tipoEscolhido, $filtro->loja),
+            // Tipo do ERP no filtro: o filtro por loja (o .txt sai de uma loja só).
+            'loja'      => $filtro->loja,
+            'lojasDoFiltro' => $tipoEscolhido?->temFormatoDoErp()
+                ? FiltroDaLista::lojasDoFiltro($this->daPessoa($filtro->semLoja()->aplicar(clone $base), $pessoa))
+                : null,
             'contagens' => FiltroDaLista::contagens($base),
             'solicitacoes' => [
                 'dados'   => collect($pagina->items())->map(fn (Solicitacao $s) => $s->setRelation('setor', $setor)->paraSetor())->all(),
@@ -77,10 +84,10 @@ class PainelDoSetorController extends Controller
     public function erp(Request $request): HttpResponse
     {
         $setor = $this->setor($request);
-        $filtro = FiltroDaLista::doPedido($request);
+        $filtro = FiltroDaLista::doPedido($request)->lojaSoNoErp([$setor->id]);
         $consulta = $this->daPessoa($filtro->aplicar(Solicitacao::where('setor_id', $setor->id)), FiltroDePessoa::escolhida($request, $setor));
 
-        return ArquivoDoErp::baixar($consulta, $filtro->tipoEscolhido([$setor->id]));
+        return ArquivoDoErp::baixar($consulta, $filtro->tipoEscolhido([$setor->id]), $filtro->loja);
     }
 
     /** Com uma pessoa no filtro, só os pedidos dela. */

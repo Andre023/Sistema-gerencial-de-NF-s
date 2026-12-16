@@ -48,7 +48,10 @@ class MinhasSolicitacoesController extends Controller
         $ver = $this->visao($request, $noSetor);
         $doSetor = $ver !== self::MEUS;
         // Os próprios pedidos: todos, do mais novo. As listas do setor: o que está em aberto.
+        $setores = $doSetor ? [$noSetor['setorId']] : [];
+        // A loja é filtro do .txt para o ERP, que só existe nas listas do setor.
         $filtro = FiltroDaLista::doPedido($request, $doSetor ? 'abertas' : 'todas');
+        $filtro = $doSetor ? $filtro->lojaSoNoErp($setores) : $filtro->semLoja();
 
         $base = $this->base($ver, $user, $noSetor);
         // Nas listas do setor vem também o histórico, para a janela "Ver detalhes".
@@ -57,7 +60,7 @@ class MinhasSolicitacoesController extends Controller
             ...($doSetor ? ['eventos.pessoa:id,nome'] : []),
         ]));
         $pagina = (clone $filtrada)->comResumoDaConversa()->paginate(20)->withQueryString();
-        $setores = $doSetor ? [$noSetor['setorId']] : [];
+        $tipoDoErp = $doSetor && $filtro->tipoEscolhido($setores)?->temFormatoDoErp();
 
         return Inertia::render('Solicitacoes/Index', [
             'setores'     => SolicitacaoSetor::where('ativo', true)->orderBy('nome')->get(['nome', 'slug'])
@@ -74,7 +77,9 @@ class MinhasSolicitacoesController extends Controller
             'filtros'     => $filtro->paraTela(),
             'contagens'   => FiltroDaLista::contagens($base),
             'tipos'       => FiltroDaLista::tiposFrequentes($base, $setores),
-            'erp'         => $doSetor ? ArquivoDoErp::resumo($filtrada, $filtro->tipoEscolhido($setores)) : null,
+            'erp'         => $doSetor ? ArquivoDoErp::resumo($filtrada, $filtro->tipoEscolhido($setores), $filtro->loja) : null,
+            // Tipo do ERP no filtro (listas do setor): o filtro por loja (o .txt sai de uma loja só).
+            'lojasDoFiltro' => $tipoDoErp ? FiltroDaLista::lojasDoFiltro($filtro->semLoja()->aplicar(clone $base)) : null,
             'pedidos'     => [
                 'dados'   => collect($pagina->items())->map(fn (Solicitacao $s) => $this->paraLista($s, $doSetor, $noSetor))->all(),
                 'pagina'  => $pagina->currentPage(),
@@ -91,11 +96,12 @@ class MinhasSolicitacoesController extends Controller
         $ver = $this->visao($request, $noSetor);
         abort_if($ver === self::MEUS, 404);
 
-        $filtro = FiltroDaLista::doPedido($request);
+        $filtro = FiltroDaLista::doPedido($request)->lojaSoNoErp([$noSetor['setorId']]);
 
         return ArquivoDoErp::baixar(
             $filtro->aplicar($this->base($ver, $request->user(), $noSetor)),
             $filtro->tipoEscolhido([$noSetor['setorId']]),
+            $filtro->loja,
         );
     }
 

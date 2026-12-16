@@ -43,10 +43,12 @@ class TodasAsSolicitacoesController extends Controller
 {
     public function index(Request $request): Response
     {
-        $filtro = FiltroDaLista::doPedido($request, 'todas');
         $setorId = $this->setorDoFiltro($request);
+        $setores = $setorId ? [$setorId] : [];
+        $filtro = FiltroDaLista::doPedido($request, 'todas')->lojaSoNoErp($setores);
         $base = Solicitacao::query()->when($setorId, fn ($q) => $q->where('setor_id', $setorId));
         $filtrada = $filtro->aplicar((clone $base)->with(['setor:id,nome,slug', 'pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas']));
+        $tipoEscolhido = $filtro->tipoEscolhido($setores);
 
         $pagina = (clone $filtrada)->comResumoDaConversa()->paginate(25)->withQueryString();
 
@@ -68,7 +70,9 @@ class TodasAsSolicitacoesController extends Controller
             'filtros' => [...$filtro->paraTela(), 'setor' => $setorId],
             // Os tipos mais pedidos (do setor escolhido, ou de todos).
             'tipos'   => FiltroDaLista::tiposFrequentes($base, $setorId ? [$setorId] : []),
-            'erp'     => ArquivoDoErp::resumo($filtrada, $filtro->tipoEscolhido($setorId ? [$setorId] : [])),
+            'erp'     => ArquivoDoErp::resumo($filtrada, $tipoEscolhido, $filtro->loja),
+            // Tipo do ERP no filtro: o filtro por loja (o .txt sai de uma loja só).
+            'lojasDoFiltro' => $tipoEscolhido?->temFormatoDoErp() ? FiltroDaLista::lojasDoFiltro($filtro->semLoja()->aplicar(clone $base)) : null,
             'solicitacoes' => [
                 'dados'   => collect($pagina->items())->map(fn (Solicitacao $s) => $s->paraSetor() + [
                     'setorId' => $s->setor_id,
@@ -83,11 +87,12 @@ class TodasAsSolicitacoesController extends Controller
     /** O .txt para o ERP com os pedidos da lista (os mesmos filtros da tela). */
     public function erp(Request $request): HttpResponse
     {
-        $filtro = FiltroDaLista::doPedido($request, 'todas');
         $setorId = $this->setorDoFiltro($request);
+        $setores = $setorId ? [$setorId] : [];
+        $filtro = FiltroDaLista::doPedido($request, 'todas')->lojaSoNoErp($setores);
         $filtrada = $filtro->aplicar(Solicitacao::query()->when($setorId, fn ($q) => $q->where('setor_id', $setorId)));
 
-        return ArquivoDoErp::baixar($filtrada, $filtro->tipoEscolhido($setorId ? [$setorId] : []));
+        return ArquivoDoErp::baixar($filtrada, $filtro->tipoEscolhido($setores), $filtro->loja);
     }
 
     private function setorDoFiltro(Request $request): ?int

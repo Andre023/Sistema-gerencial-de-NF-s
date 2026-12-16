@@ -273,8 +273,18 @@ export async function copiar(texto: string): Promise<boolean> {
 /** Um tipo no filtro das listas: os mais pedidos primeiro. `id` "outro" = pedidos sem tipo. */
 export interface TipoDoFiltro { id: number | 'outro'; nome: string; setor: string | null; n: number; erp: boolean }
 
-/** O .txt para o ERP da lista filtrada: quantos pedidos e itens vão, e quais ficaram de fora. */
-export interface ResumoDoErp { tipo: string; pedidos: number; linhas: number; foraDoFormato: string[]; totalForaDoFormato: number }
+/**
+ * O .txt para o ERP da lista filtrada: quantos pedidos e itens vão, e quais
+ * ficaram de fora. O arquivo sai de uma loja só (`exigeLoja`, quando há lojas
+ * no cadastro): `loja` é a escolhida no filtro, ou nula (ainda não escolheu).
+ */
+export interface ResumoDoErp {
+    tipo: string; pedidos: number; linhas: number; foraDoFormato: string[]; totalForaDoFormato: number;
+    loja?: number | null; exigeLoja?: boolean;
+}
+
+/** Uma loja no filtro do Acerto de estoque: o número e quantos pedidos da lista são dela (o "todas as lojas" conta em cada uma). */
+export interface LojaDoFiltro { numero: number; n: number }
 
 export const FORMATO_ERP = '00000000000000;0000000.000';
 
