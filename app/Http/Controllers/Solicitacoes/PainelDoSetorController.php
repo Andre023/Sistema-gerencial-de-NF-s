@@ -8,6 +8,7 @@ use App\Models\SolicitacaoSetor;
 use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisoDoSetor;
 use App\Support\Solicitacoes\AvisosDaConta;
+use App\Support\Solicitacoes\AvisosDePronto;
 use App\Support\Solicitacoes\FiltroDaLista;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -198,6 +199,10 @@ class PainelDoSetorController extends Controller
         }
 
         AvisoDoSetor::emitir($atual, $evento);
+        // Ficou pronto: avisa quem pediu, se pediu com a conta do sistema.
+        if ($evento === 'resolvida') {
+            AvisosDePronto::emitir($atual, auth()->id());
+        }
 
         return response()->json(['solicitacao' => $atual->paraSetor()]);
     }
