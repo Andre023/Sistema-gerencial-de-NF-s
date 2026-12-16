@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Events\AvisosDeSetorAlterados;
 use App\Models\Configuracao;
 use App\Models\Cotacao;
-use App\Models\CotacaoDestino;
+use App\Models\CotacaoDestinoOpcao;
 use App\Models\Fornecedor;
 use App\Models\FornecedorApelido;
 use App\Models\Nota;
@@ -16,8 +16,9 @@ use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 /**
- * O aviso de setor: o item da cotação que é da Padaria, do Sushi ou do
- * Restaurante, e a nota que vai trazê-lo.
+ * O aviso de setor: o item da cotação que é da Padaria, do Sushi, do
+ * Restaurante, do Açougue… (Configurações › Destinos da cotação), e a nota que
+ * vai trazê-lo.
  *
  * ── Quando o aviso some ───────────────────────────────────────────────────────
  * Cada fornecedor de cada loja tem o seu aviso, e a nota dele o baixa quando a
@@ -407,10 +408,10 @@ final class AvisosDeSetor
     // ─── O aviso na tela de Notas ──────────────────────────────────────────────
 
     /**
-     * Os cards Padaria / Sushi / Restaurante: só os fornecedores que ainda
-     * valem hoje, separados por loja.
+     * Os cards Padaria / Sushi / Restaurante / Açougue…: só os fornecedores
+     * que ainda valem hoje, separados por loja, na ordem das opções.
      *
-     * @return list<array{destino: string, nome: string, lojas: list<array>}>
+     * @return list<array{destino: string, nome: string, icone: string, lojas: list<array>}>
      */
     public static function paraNotas(?CarbonImmutable $hoje = null): array
     {
@@ -499,8 +500,15 @@ final class AvisosDeSetor
             }
         }
 
+        // Na ordem das opções. A desativada continua: o que já foi designado
+        // para ela ainda vale até a mercadoria chegar.
+        $destinos = array_unique(array_map('strval', [
+            ...CotacaoDestinoOpcao::todas()->keys()->all(),
+            ...array_map(fn($g) => $g['destino'], array_values($grupos)),
+        ]));
+
         $cards = [];
-        foreach (CotacaoDestino::DESTINOS as $destino => $nome) {
+        foreach ($destinos as $destino) {
             $lojas = [];
             foreach (Cotacao::LOJAS as $loja => $dadosDaLoja) {
                 $fornecedores = array_values(array_map(fn($g) => $g['grupo'], array_filter($grupos,
@@ -514,7 +522,12 @@ final class AvisosDeSetor
             }
 
             if ($lojas !== []) {
-                $cards[] = ['destino' => $destino, 'nome' => $nome, 'lojas' => $lojas];
+                $cards[] = [
+                    'destino' => $destino,
+                    'nome'    => CotacaoDestinoOpcao::nomeDe($destino),
+                    'icone'   => CotacaoDestinoOpcao::iconeDe($destino),
+                    'lojas'   => $lojas,
+                ];
             }
         }
 

@@ -7,9 +7,12 @@ import { Folha, Linha, lerNumero, mostrar } from '@/lib/cotacao';
 // O resumo e os fornecedores comprados saem das folhas que a tela já tem ao
 // vivo — o que o comprador escreve no passo 4 aparece aqui na hora. Do servidor
 // vem só o que depende do banco: os itens designados para Padaria / Sushi /
-// Restaurante, o vínculo de cada nome com o cadastro e a situação das notas.
+// Restaurante / Açougue… (as opções vêm de Configurações › Destinos da
+// cotação), o vínculo de cada nome com o cadastro e a situação das notas.
 
 interface Opcao { id: string; nome: string }
+/** Uma opção do passo 5. `id` é o slug gravado no item; a desativada não vira botão. */
+export interface OpcaoDestino extends Opcao { icone: string; ativo: boolean }
 interface Cadastro { id: number; nome: string }
 interface Resolucao { fornecedor: Cadastro | null; sugestao: Cadastro | null; ignorado?: boolean }
 
@@ -29,7 +32,7 @@ interface Props {
     compras: Folha[];
     lojas: Opcao[];
     setores: Opcao[];
-    destinosInternos: Opcao[];
+    destinosInternos: OpcaoDestino[];
     inicial: EstadoConsideracoes;
 }
 
@@ -75,7 +78,9 @@ const ESTADO: Record<Situacao['estado'], { rotulo: string; icone: string }> = {
     atrasado:    { rotulo: 'atrasado',        icone: '🔴' },
 };
 
-const ICONE_DESTINO: Record<string, string> = { padaria: '🥖', sushi: '🍣', restaurante: '🍽️' };
+/** "Padaria, Sushi, Restaurante e Açougue". */
+export const listaDeNomes = (nomes: string[]) =>
+    nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : (nomes[0] ?? '');
 
 const dataCurta = (iso: string) => {
     const [a, m, d] = iso.slice(0, 10).split('-').map(Number);
@@ -237,8 +242,11 @@ function ConsideracoesFinais({ p, cotacaoId, compras, lojas, setores, destinosIn
                 </div>
             </Bloco>
 
-            {/* ── Padaria / Sushi / Restaurante ── */}
-            <Bloco p={p} id="setores" titulo="Itens da Padaria, do Sushi e do Restaurante">
+            {/* ── Padaria / Sushi / Restaurante / Açougue… ── */}
+            <Bloco p={p} id="setores" titulo={(() => {
+                const ativos = destinosInternos.filter(d => d.ativo).map(d => d.nome);
+                return ativos.length && ativos.length <= 5 ? `Itens para ${listaDeNomes(ativos)}` : 'Itens para os setores';
+            })()}>
                 <p className="text-sm max-w-[85ch]" style={{ color: p.MUTED }}>
                     Cole a descrição, o GTIN ou o código interno, um por linha. Eu acho de qual fornecedor cada item foi pedido, e a tela de Notas
                     mostra o aviso para o pré-lote e o recebimento até a mercadoria chegar.
@@ -534,11 +542,12 @@ function BuscaFornecedor({ p, nome, onEscolher, onCancelar, onDesvincular, onIgn
     );
 }
 
-function Designar({ p, cotacaoId, lojas, destinos, onEstado, onErro }: {
-    p: Palette; cotacaoId: number; lojas: Opcao[]; destinos: Opcao[];
+function Designar({ p, cotacaoId, lojas, destinos: todos, onEstado, onErro }: {
+    p: Palette; cotacaoId: number; lojas: Opcao[]; destinos: OpcaoDestino[];
     onEstado: (e: EstadoConsideracoes) => void; onErro: (m: string) => void;
 }) {
-    const [destino, setDestino] = useState(destinos[0]?.id ?? 'padaria');
+    const destinos = todos.filter(d => d.ativo);
+    const [destino, setDestino] = useState(destinos[0]?.id ?? '');
     const [loja, setLoja] = useState('ambas');
     const [texto, setTexto] = useState('');
     const [enviando, setEnviando] = useState(false);
@@ -573,12 +582,16 @@ function Designar({ p, cotacaoId, lojas, destinos, onEstado, onErro }: {
 
     const nomeDestino = destinos.find(d => d.id === destino)?.nome ?? '';
 
+    if (!destinos.length) {
+        return <p className="text-sm" style={{ color: p.AMBER }}>Nenhuma opção ativa. O administrador cadastra em Configurações › Destinos da cotação.</p>;
+    }
+
     return (
         <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
                 {destinos.map(d => (
                     <button key={d.id} onClick={() => setDestino(d.id)} className="px-3 py-1.5 rounded-lg font-medium" style={botao(destino === d.id)}>
-                        {ICONE_DESTINO[d.id]} {d.nome}
+                        {d.icone} {d.nome}
                     </button>
                 ))}
                 <span className="mx-1.5 text-xs" style={{ color: p.MUTED }}>em</span>
@@ -591,9 +604,9 @@ function Designar({ p, cotacaoId, lojas, destinos, onEstado, onErro }: {
                     placeholder={'Um produto por linha: a descrição, o GTIN ou o código interno, como estão na planilha de compra'}
                     className="flex-1 min-w-[260px] text-sm font-mono rounded-lg px-3 py-2 outline-none"
                     style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
-                <button disabled={enviando || !texto.trim()} onClick={() => enviar({ texto })}
+                <button disabled={enviando || !texto.trim() || !nomeDestino} onClick={() => enviar({ texto })}
                     className="text-sm font-medium px-3.5 py-2 rounded-lg disabled:opacity-40" style={{ background: p.ACCENT, color: '#fff' }}>
-                    {enviando ? 'Procurando…' : `Adicionar à ${nomeDestino}`}
+                    {enviando ? 'Procurando…' : `Adicionar para ${nomeDestino || '…'}`}
                 </button>
             </div>
 
@@ -633,7 +646,7 @@ function Designar({ p, cotacaoId, lojas, destinos, onEstado, onErro }: {
 }
 
 function Designados({ p, cotacaoId, estado, lojas, destinos, linhaDe, situacao, ehIgnorado, onEstado, onErro }: {
-    p: Palette; cotacaoId: number; estado: EstadoConsideracoes; lojas: Opcao[]; destinos: Opcao[];
+    p: Palette; cotacaoId: number; estado: EstadoConsideracoes; lojas: Opcao[]; destinos: OpcaoDestino[];
     linhaDe: (loja: string, k: string) => Linha | undefined; situacao: (loja: string, f: string) => Situacao | undefined;
     ehIgnorado: (nome: string) => boolean;
     onEstado: (e: EstadoConsideracoes) => void; onErro: (m: string) => void;
@@ -647,16 +660,26 @@ function Designados({ p, cotacaoId, estado, lojas, destinos, linhaDe, situacao, 
 
     if (!estado.destinos.length) return null;
 
+    // Todas as opções, até as desativadas: o item já designado para uma delas
+    // continua aqui. Item com destino sem opção (não deveria haver) aparece
+    // com o próprio nome gravado.
+    const comItens = [
+        ...destinos,
+        ...[...new Set(estado.destinos.map(x => x.destino))]
+            .filter(id => !destinos.some(d => d.id === id))
+            .map((id): OpcaoDestino => ({ id, nome: id, icone: '📦', ativo: false })),
+    ];
+
     return (
         <div className="grid gap-3 lg:grid-cols-3">
-            {destinos.map(d => {
+            {comItens.map(d => {
                 const doDestino = estado.destinos.filter(x => x.destino === d.id);
                 if (!doDestino.length) return null;
 
                 return (
                     <div key={d.id} className="rounded-lg overflow-hidden" style={{ border: `1px solid ${p.BORDER}` }}>
                         <div className="px-3 py-2 text-sm font-semibold" style={{ background: p.BG, color: p.TEXT, borderBottom: `1px solid ${p.BORDER}` }}>
-                            {ICONE_DESTINO[d.id]} {d.nome} <span className="font-normal text-xs" style={{ color: p.MUTED }}>· {doDestino.length} {doDestino.length === 1 ? "item" : "itens"}</span>
+                            {d.icone} {d.nome} <span className="font-normal text-xs" style={{ color: p.MUTED }}>· {doDestino.length} {doDestino.length === 1 ? "item" : "itens"}{!d.ativo && ' · desativado'}</span>
                         </div>
                         <div className="px-3 py-2 space-y-3">
                             {lojas.map(l => {

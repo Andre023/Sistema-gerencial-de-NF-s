@@ -397,6 +397,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/tipos-card/{tipo}',   [\App\Http\Controllers\TipoCardController::class, 'update'])->name('tipos-card.update');
         Route::delete('/tipos-card/{tipo}',  [\App\Http\Controllers\TipoCardController::class, 'destroy'])->name('tipos-card.destroy');
 
+        // Destinos da cotação: as opções do passo 5 (Padaria, Sushi,
+        // Restaurante, Açougue…) e dos avisos na tela de Notas
+        Route::get('/destinos-cotacao',             [\App\Http\Controllers\DestinosDaCotacaoController::class, 'index'])->name('destinos-cotacao');
+        Route::post('/destinos-cotacao',            [\App\Http\Controllers\DestinosDaCotacaoController::class, 'store'])->name('destinos-cotacao.store');
+        Route::post('/destinos-cotacao/ordem',      [\App\Http\Controllers\DestinosDaCotacaoController::class, 'ordenar'])->name('destinos-cotacao.ordenar');
+        Route::patch('/destinos-cotacao/{opcao}',   [\App\Http\Controllers\DestinosDaCotacaoController::class, 'update'])->name('destinos-cotacao.update');
+        Route::delete('/destinos-cotacao/{opcao}',  [\App\Http\Controllers\DestinosDaCotacaoController::class, 'destroy'])->name('destinos-cotacao.destroy');
+
         // Novidades: o admin escreve, o Hipermon conta no chat para todo mundo
         Route::get('/novidades',  [NovidadeController::class, 'index'])->name('novidades');
         Route::post('/novidades', [NovidadeController::class, 'publicar'])->name('novidades.publicar');

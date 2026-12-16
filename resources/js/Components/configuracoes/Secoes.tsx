@@ -16,7 +16,7 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  * A tela abre para TODO MUNDO; o que muda por papel é a lista à esquerda:
  *
  *   • Usuários, Perfis de acesso, Pessoas dos setores, Campanha,
- *     Fornecedores, Novidades                                         — só admin
+ *     Fornecedores, Destinos da cotação, Novidades                    — só admin
  *   • Matriz/Filial                    — todos menos o visitante
  *   • Consignados, Feira, Uso e consumo — todos (o visitante só olha)
  *
@@ -24,7 +24,7 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  * Gate, e digitar o endereço de uma seção proibida dá 403.
  */
 
-type Secao = 'usuarios' | 'perfis' | 'pessoas-setores' | 'desempenho' | 'tipos-card' | 'campanha' | 'fornecedores' | 'novidades' | 'matriz-filial' | MarcaSlug;
+type Secao = 'usuarios' | 'perfis' | 'pessoas-setores' | 'desempenho' | 'tipos-card' | 'campanha' | 'fornecedores' | 'destinos-cotacao' | 'novidades' | 'matriz-filial' | MarcaSlug;
 
 interface ItemSecao {
     id: Secao;
@@ -57,6 +57,9 @@ const ICONE_DESEMPENHO = 'M3 12h4l3-8 4 16 3-8h4';
 
 // Cartões empilhados: os tipos de card das notas.
 const ICONE_TIPOS_CARD = 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10';
+
+// Alfinete de mapa: para onde vai o item da cotação (Padaria, Sushi, Açougue…).
+const ICONE_DESTINOS_COTACAO = 'M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z';
 
 // Função, e não constante: `route()` (Ziggy) só existe depois de a página carregar.
 const secoesDoSistema = (): ItemSecao[] => [
@@ -114,6 +117,14 @@ const secoesDoSistema = (): ItemSecao[] => [
         descricao: 'Corrige nomes das duas listas',
         href: route('configuracoes.fornecedores'),
         icone: ICONE_FORNECEDORES,
+        visivel: can => can.gerenciarConfiguracoes,
+    },
+    {
+        id: 'destinos-cotacao',
+        titulo: 'Destinos da cotação',
+        descricao: 'Padaria, Sushi, Açougue…: as opções do passo 5 e os avisos em Notas',
+        href: route('configuracoes.destinos-cotacao'),
+        icone: ICONE_DESTINOS_COTACAO,
         visivel: can => can.gerenciarConfiguracoes,
     },
     {

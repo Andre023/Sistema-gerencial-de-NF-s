@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Palette, hoje } from '@/lib/tema';
 
-// ─── Os cards Padaria / Sushi / Restaurante da tela de Notas ───────────────────
+// ─── Os cards Padaria / Sushi / Restaurante / Açougue… da tela de Notas ───────
 //
 // Vêm do passo 5 da cotação: o item que é de outro setor e o fornecedor que vai
 // entregá-lo. O pré-lote e o recebimento veem aqui qual nota designar. O
@@ -23,10 +23,15 @@ export interface FornecedorDoAviso {
 export interface CardDeSetor {
     destino: string;
     nome: string;
+    /** O emoji da opção (Configurações › Destinos da cotação). */
+    icone?: string;
     lojas: { loja: string; nome: string; fornecedores: FornecedorDoAviso[] }[];
 }
 
-const ICONE: Record<string, string> = { padaria: '🥖', sushi: '🍣', restaurante: '🍽️' };
+// Card sem `icone` (servidor ainda na versão anterior, nos segundos da
+// publicação): vale o emoji de antes.
+const ICONE_ANTIGO: Record<string, string> = { padaria: '🥖', sushi: '🍣', restaurante: '🍽️' };
+const icone = (c: CardDeSetor) => c.icone || ICONE_ANTIGO[c.destino] || '📦';
 
 const dataCurta = (iso: string) => {
     const [a, m, d] = iso.slice(0, 10).split('-').map(Number);
@@ -124,7 +129,7 @@ export default function AvisosDeSetor({ cards: iniciais, p }: { cards: CardDeSet
                         title={`${c.nome}: ${pendentes ? `${pendentes} fornecedor${pendentes > 1 ? 'es' : ''} a receber` : 'tudo recebido hoje'}`}
                         className="flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-lg transition"
                         style={{ background: ativo ? cor + '26' : cor + '14', border: `1px solid ${cor}${ativo ? '' : '66'}`, color: p.TEXT }}>
-                        <span>{ICONE[c.destino]}</span>
+                        <span>{icone(c)}</span>
                         {c.nome}
                         <span className="text-xs tabular-nums px-1.5 rounded-full" style={{ background: cor, color: '#fff' }}>
                             {pendentes || '✓'}
@@ -139,7 +144,7 @@ export default function AvisosDeSetor({ cards: iniciais, p }: { cards: CardDeSet
                     style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
                     <div className="px-4 py-2.5 text-sm font-semibold flex items-center justify-between sticky top-0"
                         style={{ background: p.SURFACE, color: p.TEXT, borderBottom: `1px solid ${p.BORDER}` }}>
-                        {ICONE[atual.destino]} Notas da {atual.nome}
+                        {icone(atual)} Notas para {atual.nome}
                         <button onClick={() => setAberto(null)} className="text-xs" style={{ color: p.MUTED }}>fechar ✕</button>
                     </div>
                     <div className="px-4 py-3 space-y-4">
