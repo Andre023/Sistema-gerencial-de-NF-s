@@ -4,8 +4,9 @@ import axios from 'axios';
 import Icone from '@/Components/painel/Icone';
 import { biparSolicitacao } from '@/lib/som';
 import { usePaleta } from '@/lib/tema';
-import { corDaPrioridade, corDaSolicitacao, INBOX, maisUrgentePrimeiro, Prioridade, prioridadeQueFica, ROTULO_PRIORIDADE } from '@/lib/solicitacoes';
+import { BALAO, corDaPrioridade, corDaSolicitacao, INBOX, maisUrgentePrimeiro, Prioridade, prioridadeQueFica, ROTULO_PRIORIDADE } from '@/lib/solicitacoes';
 import { ChipPrioridade } from './ui';
+import { avisarQueMudou } from './Conversa';
 
 /**
  * Os avisos de pedido novo para quem está logado como setor.
@@ -33,6 +34,12 @@ import { ChipPrioridade } from './ui';
  *
  * O cartão e a pilha também servem aos avisos da CONTA de quem está na lista
  * do setor (ver AvisosDaConta).
+ *
+ * Comentário novo de quem pediu (ou do administrador) num pedido do setor
+ * também avisa (pedido de 16/12/2026): o cartão "Comentário novo" com o texto,
+ * que fica até alguém fechar, o som e o aviso do Windows. "Responder" abre a
+ * fila já na conversa do pedido. A marca dos comentários é outra (o número do
+ * comentário), guardada à parte da marca dos pedidos.
  */
 
 export interface NovaSolicitacao {
@@ -42,7 +49,12 @@ export interface NovaSolicitacao {
     lojas?: string | null;
     /** Nos avisos da conta: quem pediu escolheu esta pessoa. */
     paraVoce?: boolean;
+    /** Aviso de comentário novo no pedido (de quem pediu ou do administrador). */
+    comentario?: ComentarioDoAviso | null;
+    codigoLegivel?: string;
 }
+
+export interface ComentarioDoAviso { id: number; lado: string; nome: string; detalhe: string | null; texto: string }
 interface SetorConectado { id: number; nome: string; abertas?: number }
 
 const INTERVALO = 45_000;
@@ -51,6 +63,8 @@ const CHAVE_SOM = 'solicitacoes:som';
 
 /** O último pedido que cada setor já conhecia. Fica no módulo: sobrevive à troca de página. */
 const ultimaPorSetor = new Map<number, number>();
+/** O último comentário que cada setor já conhecia (a marca dos comentários é à parte). */
+const ultimoComentarioPorSetor = new Map<number, number>();
 
 export { INBOX };
 
@@ -100,6 +114,38 @@ export function avisarNoWindows(setorNome: string, n: NovaSolicitacao, destino: 
     } catch { /* alguns navegadores só deixam avisar por service worker; o cartão na tela continua */ }
 }
 
+/** O aviso do Windows de comentário novo: quem escreveu, o texto e o pedido. */
+export function avisarComentarioNoWindows(setorNome: string, n: NovaSolicitacao, destino: string): void {
+    const c = n.comentario;
+    if (!c || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+        const aviso = new Notification(`Comentário novo · ${setorNome}`, {
+            body: `${c.nome}${c.detalhe ? ` (${c.detalhe})` : ''}: ${c.texto}\n${n.tipo ?? 'Pedido'} · ${n.codigoLegivel ?? n.codigo}`,
+            tag: `solicitacao-comentario-${c.id}`,
+            icon: '/favicon-32.png',
+        });
+        aviso.onclick = () => {
+            window.focus();
+            router.visit(destino);
+            aviso.close();
+        };
+    } catch { /* o cartão na tela continua */ }
+}
+
+/**
+ * Os cartões dos comentários novos: um por pedido, com o comentário mais novo
+ * (o servidor manda do mais novo para o mais antigo). `chave`: a marca do
+ * cartão na tela; `link`: onde "Responder" leva.
+ */
+export function cartoesDeComentario(comentarios: NovaSolicitacao[], prefixo: string, link: (codigo: string) => string): AvisoNaTela[] {
+    const vistos = new Set<number>();
+    return comentarios.filter(n => n.comentario && !vistos.has(n.id) && vistos.add(n.id))
+        .map(n => ({ ...n, chave: `${prefixo}${n.comentario!.id}`, link: { href: link(n.codigo), rotulo: 'Responder' } }));
+}
+
+/** Para os comentários: a fila do setor já com a conversa do pedido aberta. */
+export const conversaNaFila = (codigo: string) => route('solicitacoes.setor.painel', { aba: 'todas', busca: codigo, abrir: codigo });
+
 /** Junta os pedidos novos aos que já estão na tela: urgente por cima, no máximo 4. */
 export function juntarAvisos<T extends NovaSolicitacao>(naTela: T[], novos: T[]): T[] {
     const ids = new Set(novos.map(n => n.id));
@@ -115,7 +161,11 @@ interface ValorDoContexto {
 const Contexto = createContext<ValorDoContexto>({ setor: null, abertas: null, encerrado: false });
 export const useSetorConectado = () => useContext(Contexto);
 
-export interface AvisoNaTela extends NovaSolicitacao { chave: string }
+export interface AvisoNaTela extends NovaSolicitacao {
+    chave: string;
+    /** Só no cartão de comentário: "Responder" leva à conversa do pedido. */
+    link?: LinkDoAviso;
+}
 
 /**
  * Liga os avisos de um setor. Sem `setor`, usa o setor logado neste navegador
@@ -155,9 +205,28 @@ export function AvisosDoSetorProvider({ setor: setorDado, ultimaId, aoMudar, aoE
         emCurso.current = true;
         try {
             const anterior = ultimaPorSetor.get(setorId);
-            const { data } = await axios.get(route('solicitacoes.setor.avisos'), { params: anterior === undefined ? {} : { depois: anterior } });
+            const comentarioAnterior = ultimoComentarioPorSetor.get(setorId);
+            const { data } = await axios.get(route('solicitacoes.setor.avisos'), {
+                params: {
+                    ...(anterior === undefined ? {} : { depois: anterior }),
+                    ...(comentarioAnterior === undefined ? {} : { comentarioDepois: comentarioAnterior }),
+                },
+            });
             setAbertas(data.abertas);
             ultimaPorSetor.set(setorId, Math.max(anterior ?? 0, data.ultimaId ?? 0));
+            ultimoComentarioPorSetor.set(setorId, Math.max(comentarioAnterior ?? 0, data.ultimoComentario ?? 0));
+
+            // Comentário novo de quem pediu (ou do administrador): cartão, som e Windows, com a marca própria.
+            const comentarios: NovaSolicitacao[] = data.comentarios ?? [];
+            if (comentarioAnterior !== undefined && comentarios.length) {
+                const cartoes = cartoesDeComentario(comentarios, 'comentario-', conversaNaFila);
+                setAvisos(a => juntarAvisos(a, cartoes));
+                const anunciar = await aindaNaoAnunciados(`comentario:${setorId}`, cartoes.map(n => n.comentario!.id));
+                if (anunciar.length) {
+                    if (somLigado()) biparSolicitacao();
+                    cartoes.filter(n => anunciar.includes(n.comentario!.id)).forEach(n => avisarComentarioNoWindows(setorNome, n, conversaNaFila(n.codigo)));
+                }
+            }
 
             // A lista recarrega com qualquer pedido novo; o AVISO (cartão, som, Windows) só
             // vem dos que o servidor mandou: pedido para uma pessoa só avisa a conta dela.
@@ -193,8 +262,9 @@ export function AvisosDoSetorProvider({ setor: setorDado, ultimaId, aoMudar, aoE
         const canal = `solicitacoes.setor.${setorId}`;
         let inscrito = false;
         try {
-            window.Echo?.private(canal).listen('.SolicitacaoAtualizada', () => {
-                // Qualquer mudança na fila: a lista recarrega; pedido novo, avisa.
+            window.Echo?.private(canal).listen('.SolicitacaoAtualizada', (e: { id?: number } | undefined) => {
+                // Qualquer mudança na fila: a lista recarrega (e a conversa aberta do pedido confere); pedido novo ou comentário, avisa.
+                avisarQueMudou(e?.id);
                 aoMudarRef.current?.();
                 void verificar(false);
             });
@@ -238,11 +308,14 @@ export function PilhaDeSolicitacoes({ avisos, titulo, link, onFechar }: { avisos
     );
 }
 
-function CartaoDeSolicitacao({ aviso, titulo, link, onFechar }: { aviso: AvisoNaTela; titulo: string; link: LinkDoAviso; onFechar: () => void }) {
+function CartaoDeSolicitacao({ aviso, titulo, link: linkDaPilha, onFechar }: { aviso: AvisoNaTela; titulo: string; link: LinkDoAviso; onFechar: () => void }) {
     const { p } = usePaleta();
     const cor = corDaSolicitacao(p);
     const corPrioridade = corDaPrioridade(aviso.prioridade, p);
-    const fica = prioridadeQueFica(aviso.prioridade);
+    const comentario = aviso.comentario ?? null;
+    // Comentário é recado direto: fica até alguém fechar, como alta e urgente.
+    const fica = prioridadeQueFica(aviso.prioridade) || !!comentario;
+    const link = aviso.link ?? linkDaPilha;
     const [parado, setParado] = useState(false);
 
     // Alta e urgente não somem sozinhas: ficam até alguém fechar ou abrir.
@@ -262,10 +335,10 @@ function CartaoDeSolicitacao({ aviso, titulo, link, onFechar }: { aviso: AvisoNa
         >
             <div className="flex items-center gap-2 px-3 pt-2.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={{ background: cor + '22', color: cor }}>
-                    <Icone path={INBOX} className="h-4 w-4" />
+                    <Icone path={comentario ? BALAO : INBOX} className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide" style={{ color: cor }}>
-                    {titulo}
+                    {comentario ? titulo.replace(/^Solicitação/, 'Comentário novo') : titulo}
                 </span>
                 <ChipPrioridade prioridade={aviso.prioridade} compacto />
                 <button type="button" onClick={onFechar} aria-label="Fechar aviso"
@@ -273,21 +346,38 @@ function CartaoDeSolicitacao({ aviso, titulo, link, onFechar }: { aviso: AvisoNa
                     ×
                 </button>
             </div>
-            <div className="px-3 pb-3 pt-1.5">
-                <p className="text-sm font-medium" style={{ color: p.TEXT }}>
-                    {aviso.solicitante}{aviso.tipo ? <span style={{ color: p.MUTED }}> · {aviso.tipo}</span> : null}
-                </p>
-                {(aviso.paraVoce || aviso.paraQuem) && (
-                    <p className="text-xs font-medium" style={{ color: p.ACCENT }}>{aviso.paraVoce ? 'Para você' : `Para ${aviso.paraQuem}`}</p>
-                )}
-                {aviso.lojas && <p className="truncate text-xs" style={{ color: p.MUTED }} title={aviso.lojas}>{aviso.lojas}</p>}
-                <p className="mt-0.5 line-clamp-2 text-sm" style={{ color: p.MUTED }}>{aviso.resumo}</p>
-                <Link href={link.href} onClick={onFechar}
-                    className="mt-2 inline-flex rounded-md px-2.5 py-1 text-xs font-semibold"
-                    style={{ background: cor + '1f', color: cor }}>
-                    {link.rotulo}
-                </Link>
-            </div>
+            {comentario ? (
+                <div className="px-3 pb-3 pt-1.5">
+                    <p className="text-sm font-medium" style={{ color: p.TEXT }}>
+                        {comentario.nome}{comentario.detalhe && <span style={{ color: p.MUTED }}> · {comentario.detalhe}</span>}
+                    </p>
+                    <p className="truncate text-xs" style={{ color: p.MUTED }}>
+                        {aviso.tipo ?? 'Pedido'} · <span className="font-mono">{aviso.codigoLegivel ?? aviso.codigo}</span>
+                    </p>
+                    <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm" style={{ color: p.TEXT }}>{comentario.texto}</p>
+                    <Link href={link.href} onClick={onFechar}
+                        className="mt-2 inline-flex rounded-md px-2.5 py-1 text-xs font-semibold"
+                        style={{ background: cor + '1f', color: cor }}>
+                        {link.rotulo}
+                    </Link>
+                </div>
+            ) : (
+                <div className="px-3 pb-3 pt-1.5">
+                    <p className="text-sm font-medium" style={{ color: p.TEXT }}>
+                        {aviso.solicitante}{aviso.tipo ? <span style={{ color: p.MUTED }}> · {aviso.tipo}</span> : null}
+                    </p>
+                    {(aviso.paraVoce || aviso.paraQuem) && (
+                        <p className="text-xs font-medium" style={{ color: p.ACCENT }}>{aviso.paraVoce ? 'Para você' : `Para ${aviso.paraQuem}`}</p>
+                    )}
+                    {aviso.lojas && <p className="truncate text-xs" style={{ color: p.MUTED }} title={aviso.lojas}>{aviso.lojas}</p>}
+                    <p className="mt-0.5 line-clamp-2 text-sm" style={{ color: p.MUTED }}>{aviso.resumo}</p>
+                    <Link href={link.href} onClick={onFechar}
+                        className="mt-2 inline-flex rounded-md px-2.5 py-1 text-xs font-semibold"
+                        style={{ background: cor + '1f', color: cor }}>
+                        {link.rotulo}
+                    </Link>
+                </div>
+            )}
         </section>
     );
 }

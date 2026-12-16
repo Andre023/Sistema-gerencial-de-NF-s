@@ -3,6 +3,7 @@ import { Link, router } from '@inertiajs/react';
 import { classeEntrada, estiloEntrada, LinkBotao, Paginacao, usePaletas, Vazio } from '@/Components/padaria/ui';
 import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDoSetor';
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
+import { BotaoDaConversa, codigoParaAbrir } from '@/Components/solicitacoes/Conversa';
 import { FiltroDePessoas } from '@/Components/solicitacoes/FiltroDePessoas';
 import { ChipPrioridade, ChipStatus, estiloDoCartao, MAIS, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
 import { dataHora, PedidoFeitoPeloSetor, PessoaDoFiltro, StatusSolicitacao } from '@/lib/solicitacoes';
@@ -17,6 +18,9 @@ import { dataHora, PedidoFeitoPeloSetor, PessoaDoFiltro, StatusSolicitacao } fro
  * ligada a alguém do setor, inclusive os de antes desta tela. Como para quem
  * pediu, aparece a situação e a resposta, nunca quem está fazendo no outro
  * setor.
+ *
+ * Cada pedido tem os comentários: aqui o setor escreve como quem pediu,
+ * dizendo qual pessoa do setor está escrevendo.
  */
 
 type Aba = 'abertas' | 'resolvidas' | 'recusadas' | 'todas';
@@ -122,19 +126,19 @@ export default function Feitos({ setor, aba, busca, pessoa, pessoasDoFiltro, con
 function PedidoFeito({ s }: { s: PedidoFeitoPeloSetor }) {
     const { p } = usePaletas();
     const [inteiro, setInteiro] = useState(false);
-    const [vendo, setVendo] = useState(false);
+    const [vendo, setVendo] = useState<false | 'pedido' | 'conversa'>(() => (codigoParaAbrir() === s.codigo ? 'conversa' : false));
     const longo = s.descricao.length > 240 || s.descricao.split('\n').length > 3;
     const concluida = s.status === 'resolvida' || s.status === 'recusada';
     // A cor do cartão é a da demora (amarelo → laranja → vermelho); pronto fica verde.
     const agora = useRelogio();
 
     return (
-        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} onClick={cliqueNoCartao(() => setVendo(true))} style={estiloDoCartao(s, p, agora)}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} onClick={cliqueNoCartao(() => setVendo('pedido'))} style={estiloDoCartao(s, p, agora)}>
             <div className="space-y-2 px-4 py-3 sm:px-5">
                 <div className="flex flex-wrap items-center gap-2">
                     <ChipPrioridade prioridade={s.prioridade} compacto />
                     <ChipStatus status={s.status} visao="publica" />
-                    <TituloQueAbre onClick={() => setVendo(true)}>{`Para ${s.setor ?? 'outro setor'}${s.tipo ? ` · ${s.tipo}` : ''}`}</TituloQueAbre>
+                    <TituloQueAbre onClick={() => setVendo('pedido')}>{`Para ${s.setor ?? 'outro setor'}${s.tipo ? ` · ${s.tipo}` : ''}`}</TituloQueAbre>
                     <SeloDasLojas lojas={s.lojas} />
                     <span className="ml-auto"><SeloDaDemora criadaEm={s.criadaEm} status={s.status} agora={agora} /></span>
                 </div>
@@ -160,11 +164,15 @@ function PedidoFeito({ s }: { s: PedidoFeitoPeloSetor }) {
                     {s.paraQuem && <span>· para <strong className="font-medium" style={{ color: p.TEXT }}>{s.paraQuem}</strong></span>}
                     <span className="font-mono">{s.codigoLegivel}</span>
                     <span>{dataHora(s.criadaEm)}</span>
-                    <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="ml-auto font-medium" style={{ color: p.ACCENT }}>Acompanhar</Link>
+                    <span className="ml-auto flex flex-wrap items-center gap-3">
+                        <BotaoDaConversa resumo={s.conversa} lado="quem_pediu" onClick={() => setVendo('conversa')} />
+                        <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="font-medium" style={{ color: p.ACCENT }}>Acompanhar</Link>
+                    </span>
                 </p>
             </div>
             {vendo && (
                 <DetalhesDoPedido s={s} visao="publica" aoFechar={() => setVendo(false)}
+                    conversa={{ tipo: 'publico', codigo: s.codigo }} focarConversa={vendo === 'conversa'}
                     rodape={<LinkBotao href={route('solicitacoes.publico.acompanhar', s.codigo)}>Abrir a página do pedido</LinkBotao>} />
             )}
         </li>

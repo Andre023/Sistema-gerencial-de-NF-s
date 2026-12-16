@@ -8,6 +8,7 @@ use App\Models\SolicitacaoSetor;
 use App\Models\User;
 use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisosDaConta;
+use App\Support\Solicitacoes\ConversaDoPedido;
 use App\Support\Solicitacoes\FiltroDaLista;
 use App\Support\Solicitacoes\NovidadesDoPedido;
 use App\Support\Solicitacoes\SessaoDoSetor;
@@ -55,7 +56,7 @@ class MinhasSolicitacoesController extends Controller
             'setor:id,nome,slug', 'pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas',
             ...($doSetor ? ['eventos.pessoa:id,nome'] : []),
         ]));
-        $pagina = (clone $filtrada)->paginate(20)->withQueryString();
+        $pagina = (clone $filtrada)->comResumoDaConversa()->paginate(20)->withQueryString();
         $setores = $doSetor ? [$noSetor['setorId']] : [];
 
         return Inertia::render('Solicitacoes/Index', [
@@ -98,12 +99,23 @@ class MinhasSolicitacoesController extends Controller
         );
     }
 
-    /** Para os avisos na tela da conta: os pedidos novos depois do último que a tela conhecia. */
+    /**
+     * Para os avisos na tela da conta: os pedidos novos depois do último que a
+     * tela conhecia e, com a marca própria, os comentários de quem pediu nos
+     * pedidos desta pessoa (ver ConversaDoPedido::avisosDaConta).
+     */
     public function avisos(Request $request): JsonResponse
     {
         $depois = $request->filled('depois') ? max(0, (int) $request->query('depois')) : null;
+        $comentarioDepois = $request->filled('comentarioDepois') ? max(0, (int) $request->query('comentarioDepois')) : null;
+        $resumo = AvisosDaConta::resumo($request->user());
 
-        return response()->json(AvisosDaConta::avisos($request->user(), $depois));
+        return response()->json([
+            ...AvisosDaConta::avisos($request->user(), $depois),
+            ...($resumo
+                ? ConversaDoPedido::avisosDaConta($resumo, $request->user(), $comentarioDepois)
+                : ['ultimoComentario' => 0, 'comentarios' => []]),
+        ]);
     }
 
     /** Para o aviso na tela de quem pediu: os pedidos que mudaram depois da última mudança que a tela conhecia. */

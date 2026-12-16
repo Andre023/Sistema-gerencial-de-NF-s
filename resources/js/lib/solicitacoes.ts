@@ -68,7 +68,45 @@ export interface SolicitacaoPublica {
     criadaEm: string | null;
     assumidaEm: string | null;
     concluidaEm: string | null;
+    /** Só nas listas: quantos comentários o pedido tem e de que lado é o último. */
+    conversa?: ResumoDaConversa | null;
 }
+
+// ─── A conversa no pedido ────────────────────────────────────────────────────
+
+export type LadoDoComentario = 'quem_pediu' | 'setor' | 'admin';
+
+export interface ResumoDaConversa { total: number; ultimoLado: LadoDoComentario | null }
+
+/**
+ * Um comentário, como quem está vendo enxerga: para quem pediu, o do setor
+ * vem com o nome do setor (nunca o de quem escreveu). `detalhe`: "quem pediu",
+ * o nome do setor ou "administrador" (nulo quando o nome já diz).
+ */
+export interface Comentario { id: number; lado: LadoDoComentario; nome: string; detalhe: string | null; texto: string; em: string | null }
+
+/** Quem vai escrever nesta tela e o que perguntar antes (a pessoa do setor, ou o nome de quem não tem conta). */
+export interface VozDaConversa {
+    pode: boolean;
+    lado: LadoDoComentario;
+    /** Quando não pode: por quê, e onde responder. */
+    motivo?: string;
+    link?: string;
+    pergunta?: 'pessoa' | 'nome' | null;
+    /** Sem pergunta: o nome com que vai escrever. Com a pergunta do nome: o nome sugerido. */
+    nome?: string;
+    pessoas?: Pessoa[];
+    setorId?: number;
+    /** O setor de quem escreve (no setor que atende ou no que pediu). */
+    setor?: string | null;
+    /** A pessoa do setor ligada à conta aberta junto: já vem marcada. */
+    eu?: number | null;
+}
+
+export const MAX_COMENTARIO = 1000;
+
+/** O balão de conversa: o botão dos comentários e o aviso de comentário novo. */
+export const BALAO = 'M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z';
 
 export interface EventoSolicitacao { tipo: string; pessoa: string | null; texto: string | null; em: string | null }
 
@@ -111,13 +149,14 @@ export function textoDasLojas(l: LojasDoPedido | null | undefined): string | nul
 export const ROTULO_DO_EVENTO: Record<string, string> = {
     criada: 'Pedido feito', assumida: 'Começou a fazer', trocou: 'Passou a fazer', devolvida: 'Voltou para a fila',
     resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto', editada: 'Corrigido pelo administrador',
+    comentario: 'Comentou',
 };
 
 /**
  * O aviso para quem pediu, a cada mudança no pedido (o cartão na tela da
  * conta e o aviso do Windows; ver NovidadesDoPedido). Nunca diz quem fez.
  */
-export type MudancaDoPedido = 'assumida' | 'trocou' | 'devolvida' | 'resolvida' | 'recusada' | 'reaberta' | 'editada';
+export type MudancaDoPedido = 'assumida' | 'trocou' | 'devolvida' | 'resolvida' | 'recusada' | 'reaberta' | 'editada' | 'comentario';
 
 export const AVISO_DA_MUDANCA: Record<MudancaDoPedido, { titulo: string; frase: string }> = {
     assumida:  { titulo: 'Pedido em andamento', frase: 'O setor começou a fazer seu pedido' },
@@ -127,6 +166,7 @@ export const AVISO_DA_MUDANCA: Record<MudancaDoPedido, { titulo: string; frase: 
     recusada:  { titulo: 'Pedido recusado', frase: 'O setor não vai fazer seu pedido' },
     reaberta:  { titulo: 'Pedido reaberto', frase: 'Seu pedido foi reaberto e voltou para a fila do setor' },
     editada:   { titulo: 'Pedido corrigido', frase: 'O administrador corrigiu seu pedido' },
+    comentario: { titulo: 'Comentário novo', frase: 'O setor escreveu no seu pedido' },
 };
 
 /** Os nomes de cada situação: para quem pediu, e para o setor. */

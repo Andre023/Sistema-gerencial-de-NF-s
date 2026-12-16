@@ -4,6 +4,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Aviso, Botao, Campo, classeEntrada, estiloEntrada, Pagina, Paginacao, usePaletas, Vazio } from '@/Components/padaria/ui';
 import { CaminhoDaPagina } from '@/Components/solicitacoes/Caminho';
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
+import { BotaoDaConversa, codigoParaAbrir } from '@/Components/solicitacoes/Conversa';
 import { BarraDoErp, PreviaDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
 import { ChipPrioridade, ChipStatus, Contador, Dialogo, EscolhaDeLojas, EscolhaDePrioridade, estiloDoCartao, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
@@ -140,17 +141,17 @@ export default function Todas({ setores, lojas, filtros, tipos, erp, solicitacoe
 function CartaoDoPedido({ s, setorNome, doErp, aoEditar, aoExcluir }: { s: Pedido; setorNome: string; doErp: boolean; aoEditar: () => void; aoExcluir: () => void }) {
     const { p } = usePaletas();
     const [historico, setHistorico] = useState(false);
-    const [vendo, setVendo] = useState(false);
+    const [vendo, setVendo] = useState<false | 'pedido' | 'conversa'>(() => (codigoParaAbrir() === s.codigo ? 'conversa' : false));
     const agora = useRelogio();
 
     return (
-        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={estiloDoCartao(s, p, agora)} onClick={cliqueNoCartao(() => setVendo(true))}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={estiloDoCartao(s, p, agora)} onClick={cliqueNoCartao(() => setVendo('pedido'))}>
             <div className="space-y-2.5 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <ChipPrioridade prioridade={s.prioridade} />
                         <ChipStatus status={s.status} visao="setor">{s.status === 'em_andamento' && s.pessoa ? `Fazendo: ${s.pessoa.nome}` : undefined}</ChipStatus>
-                        <TituloQueAbre onClick={() => setVendo(true)}>{setorNome}</TituloQueAbre>
+                        <TituloQueAbre onClick={() => setVendo('pedido')}>{setorNome}</TituloQueAbre>
                         <span className="text-sm" style={{ color: p.MUTED }}>· {s.tipo ?? 'Pedido'}</span>
                         <span className="font-mono text-xs" style={{ color: p.MUTED }}>{s.codigoLegivel}</span>
                         <SeloDasLojas lojas={s.lojas} />
@@ -166,10 +167,13 @@ function CartaoDoPedido({ s, setorNome, doErp, aoEditar, aoExcluir }: { s: Pedid
                 <div className="flex flex-wrap items-center gap-2">
                     <Botao onClick={aoEditar}>Editar</Botao>
                     <Botao perigo onClick={aoExcluir}>Excluir</Botao>
-                    <button type="button" onClick={() => setHistorico(v => !v)} aria-expanded={historico}
-                        className="ml-auto text-xs font-medium" style={{ color: p.MUTED }}>
-                        {historico ? 'Esconder histórico' : 'Histórico'}
-                    </button>
+                    <span className="ml-auto flex flex-wrap items-center gap-3">
+                        <BotaoDaConversa resumo={s.conversa} lado="admin" onClick={() => setVendo('conversa')} />
+                        <button type="button" onClick={() => setHistorico(v => !v)} aria-expanded={historico}
+                            className="text-xs font-medium" style={{ color: p.MUTED }}>
+                            {historico ? 'Esconder histórico' : 'Histórico'}
+                        </button>
+                    </span>
                 </div>
                 {historico && (
                     <ol className="space-y-1.5 border-l pl-4 text-xs" style={{ borderColor: p.BORDER }}>
@@ -185,6 +189,7 @@ function CartaoDoPedido({ s, setorNome, doErp, aoEditar, aoExcluir }: { s: Pedid
             </div>
             {vendo && (
                 <DetalhesDoPedido s={{ ...s, setor: setorNome || s.setor }} visao="setor" doErp={doErp} aoFechar={() => setVendo(false)}
+                    conversa={{ tipo: 'admin', id: s.id }} focarConversa={vendo === 'conversa'}
                     rodape={<Botao onClick={() => { setVendo(false); aoEditar(); }}>Editar</Botao>} />
             )}
         </li>

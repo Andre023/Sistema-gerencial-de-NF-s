@@ -5,8 +5,9 @@ import Icone from '@/Components/painel/Icone';
 import { biparSolicitacao } from '@/lib/som';
 import { usePaleta } from '@/lib/tema';
 import type { Palette } from '@/lib/tema';
-import { AVISO_DA_MUDANCA, MudancaDoPedido } from '@/lib/solicitacoes';
+import { AVISO_DA_MUDANCA, BALAO, MudancaDoPedido } from '@/lib/solicitacoes';
 import { aindaNaoAnunciados, somLigado } from './AvisosDoSetor';
+import { avisarQueMudou } from './Conversa';
 
 /**
  * O aviso para QUEM PEDIU a cada mudança no pedido (pedido do Samuell,
@@ -29,6 +30,10 @@ import { aindaNaoAnunciados, somLigado } from './AvisosDoSetor';
  * toa). O que mudou com o sistema fechado aparece ao abrir de novo (até 3 dias,
  * ver NovidadesDoPedido no servidor), porque o navegador lembra o último aviso
  * que já mostrou.
+ *
+ * O comentário do setor (ou do administrador) no pedido também avisa: o
+ * cartão traz o texto, com o nome do setor (nunca o de quem escreveu), e
+ * "Responder" abre a página do pedido já na conversa.
  */
 
 interface Novidade {
@@ -39,6 +44,8 @@ interface Novidade {
     resposta: string | null; lojas: string | null; link: string;
     /** Na correção do administrador: o que mudou ("tipo, prioridade"). */
     mudou: string | null;
+    /** No comentário: quem escreveu (o setor ou "Administrador do sistema") e o texto. */
+    comentario?: { lado: string; nome: string; texto: string } | null;
 }
 
 interface EstadoDaConta { ultima?: number; conferida: number; esperando: boolean; naTela: Novidade[] }
@@ -55,7 +62,12 @@ const COMO: Record<MudancaDoPedido, { titulo: string; frase: string; cor: (p: Pa
     recusada:  { ...AVISO_DA_MUDANCA.recusada, cor: p => p.RED, icone: 'M6 18L18 6M6 6l12 12' },
     reaberta:  { ...AVISO_DA_MUDANCA.reaberta, cor: p => p.AMBER, icone: VOLTA },
     editada:   { ...AVISO_DA_MUDANCA.editada, cor: p => p.ACCENT, icone: 'M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487z' },
+    comentario: { ...AVISO_DA_MUDANCA.comentario, cor: p => p.TEAL, icone: BALAO },
 };
+
+/** A frase do cartão: no comentário do administrador, diz que foi ele. */
+const fraseDa = (x: Novidade): string =>
+    x.evento === 'comentario' && x.comentario?.lado === 'admin' ? 'O administrador escreveu no seu pedido' : COMO[x.evento].frase;
 
 /** Só pronto e recusado têm a resposta do setor (no recusado, é o motivo). */
 const rotuloDaResposta = (x: Novidade): string | null =>
@@ -83,7 +95,7 @@ function lerDaAba(userId: number): Novidade[] {
             ? lista
                 .filter(x => x && typeof x.id === 'number' && typeof x.link === 'string' && x.link.startsWith(`${window.location.origin}/`))
                 // Cartão da primeira versão: era sempre "pronto".
-                .map(x => ({ ...x, evento: x.evento in COMO ? x.evento : 'resolvida', mudou: x.mudou ?? null }))
+                .map(x => ({ ...x, evento: x.evento in COMO ? x.evento : 'resolvida', mudou: x.mudou ?? null, comentario: x.comentario ?? null }))
                 .slice(0, MAXIMO_NA_TELA)
             : [];
     } catch { return []; }
@@ -142,8 +154,10 @@ function avisarNovidades(lista: Novidade[]): void {
         const resposta = rotuloDaResposta(x);
         avisarNoWindows(
             `${COMO[x.evento].titulo} · ${x.setor ?? 'Solicitações'}`,
-            `${COMO[x.evento].frase}.${x.tipo ? `\n${x.tipo}` : ''}${x.lojas ? ` · ${x.lojas}` : ''}\n${x.resumo}`
-                + `${resposta && x.resposta ? `\n${resposta}: ${x.resposta}` : ''}${x.mudou ? `\nMudou: ${x.mudou}` : ''}`,
+            x.comentario
+                ? `${x.comentario.nome}: ${x.comentario.texto}${x.tipo ? `\n${x.tipo}` : ''}`
+                : `${fraseDa(x)}.${x.tipo ? `\n${x.tipo}` : ''}${x.lojas ? ` · ${x.lojas}` : ''}\n${x.resumo}`
+                    + `${resposta && x.resposta ? `\n${resposta}: ${x.resposta}` : ''}${x.mudou ? `\nMudou: ${x.mudou}` : ''}`,
             // Uma mudança nova no mesmo pedido troca o aviso dele.
             `solicitacao-novidade-${x.codigo}`, x.link);
     });
@@ -209,7 +223,7 @@ export default function NovidadesDoPedido() {
         const canal = `usuario.${userId}`;
         let ouvindo = false;
         try {
-            window.Echo?.private(canal).listen(EVENTO, () => void verificar());
+            window.Echo?.private(canal).listen(EVENTO, () => { avisarQueMudou(); void verificar(); });
             ouvindo = true;
         } catch { /* sem tempo real: a conferência periódica cobre */ }
 
@@ -265,9 +279,15 @@ function CartaoDaNovidade({ novidade: x, onFechar }: { novidade: Novidade; onFec
                 </button>
             </div>
             <div className="px-3 pb-3 pt-1.5">
-                <p className="text-sm font-medium" style={{ color: p.TEXT }}>{como.frase}</p>
+                <p className="text-sm font-medium" style={{ color: p.TEXT }}>{fraseDa(x)}</p>
                 {detalhe && <p className="truncate text-xs" style={{ color: p.MUTED }} title={detalhe}>{detalhe}</p>}
-                <p className="mt-0.5 line-clamp-2 text-sm" style={{ color: p.MUTED }}>{x.resumo}</p>
+                {x.comentario ? (
+                    <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm" style={{ color: p.TEXT }}>
+                        <span className="font-medium">{x.comentario.nome}: </span>{x.comentario.texto}
+                    </p>
+                ) : (
+                    <p className="mt-0.5 line-clamp-2 text-sm" style={{ color: p.MUTED }}>{x.resumo}</p>
+                )}
                 {resposta && x.resposta && (
                     <p className="mt-1 line-clamp-3 text-sm" style={{ color: p.TEXT }}>
                         <span className="font-medium">{resposta}: </span>{x.resposta}
@@ -281,7 +301,7 @@ function CartaoDaNovidade({ novidade: x, onFechar }: { novidade: Novidade; onFec
                 <Link href={x.link} onClick={onFechar}
                     className="mt-2 inline-flex rounded-md px-2.5 py-1 text-xs font-semibold"
                     style={{ background: cor + '1f', color: cor }}>
-                    Ver o pedido
+                    {x.evento === 'comentario' ? 'Responder' : 'Ver o pedido'}
                 </Link>
             </div>
         </section>

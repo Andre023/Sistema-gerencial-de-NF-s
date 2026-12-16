@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Solicitacoes\AcessoDoSetorController;
 use App\Http\Controllers\Solicitacoes\AjustesDoSetorController;
+use App\Http\Controllers\Solicitacoes\ConversaDoPedidoController;
 use App\Http\Controllers\Solicitacoes\EstatisticasDasSolicitacoesController;
 use App\Http\Controllers\Solicitacoes\FeitosPeloSetorController;
 use App\Http\Controllers\Solicitacoes\LojasDasSolicitacoesController;
@@ -35,6 +36,9 @@ Route::name('solicitacoes.publico.')->group(function () {
     Route::get('/acompanhar/{codigo}', [PublicoController::class, 'acompanhar'])->middleware('throttle:60,1')->name('acompanhar');
     // Quem pediu desfaz o pedido enquanto ninguém do setor começou a fazer.
     Route::post('/acompanhar/{codigo}/desfazer', [PublicoController::class, 'desfazer'])->middleware('throttle:20,1')->name('desfazer');
+    // Os comentários do pedido, do lado de quem pediu (o código é a chave).
+    Route::get('/acompanhar/{codigo}/conversa', [ConversaDoPedidoController::class, 'doPublico'])->middleware('throttle:60,1')->name('conversa');
+    Route::post('/acompanhar/{codigo}/conversa', [ConversaDoPedidoController::class, 'comentarDoPublico'])->middleware('throttle:20,1')->name('comentar');
 });
 
 Route::prefix('setor')->name('solicitacoes.setor.')->group(function () {
@@ -58,6 +62,10 @@ Route::prefix('setor')->name('solicitacoes.setor.')->group(function () {
             Route::post('/recusar', [PainelDoSetorController::class, 'recusar'])->name('recusar');
             Route::post('/reabrir', [PainelDoSetorController::class, 'reabrir'])->name('reabrir');
         });
+
+        // Os comentários do pedido, do lado do setor.
+        Route::get('/solicitacoes/{solicitacao}/conversa', [ConversaDoPedidoController::class, 'doSetor'])->middleware('throttle:60,1')->name('conversa');
+        Route::post('/solicitacoes/{solicitacao}/conversa', [ConversaDoPedidoController::class, 'comentarDoSetor'])->middleware('throttle:30,1')->name('comentar');
 
         // Os ajustes saíram do painel do setor: são só do administrador do sistema
         // (Solicitações › Setores e senhas › Ajustes). O endereço antigo leva o
@@ -83,6 +91,10 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
     Route::get('/novidades', [MinhasSolicitacoesController::class, 'novidades'])->middleware('throttle:120,1')->name('novidades');
     // O endereço de antes (só o "pedido pronto"), para as telas abertas antes da versão acima.
     Route::get('/prontas', [MinhasSolicitacoesController::class, 'prontas'])->middleware('throttle:120,1')->name('prontas');
+
+    // Os comentários do pedido, na conta de quem está no setor que atende ("Para mim" e "Fila do setor").
+    Route::get('/conversa/{solicitacao}', [ConversaDoPedidoController::class, 'daConta'])->middleware('throttle:60,1')->name('conversa');
+    Route::post('/conversa/{solicitacao}', [ConversaDoPedidoController::class, 'comentarDaConta'])->middleware('throttle:30,1')->name('comentar');
 
     Route::middleware('can:gerenciar-solicitacoes')->prefix('setores')->name('setores.')->group(function () {
         Route::get('/', [SetoresController::class, 'index'])->name('index');
@@ -110,6 +122,9 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
         Route::get('/', [TodasAsSolicitacoesController::class, 'index'])->name('index');
         Route::get('/arquivo-erp', [TodasAsSolicitacoesController::class, 'erp'])->middleware('throttle:30,1')->name('erp');
         Route::put('/{solicitacao}', [TodasAsSolicitacoesController::class, 'update'])->name('update');
+        // Os comentários do pedido, do lado do administrador.
+        Route::get('/{solicitacao}/conversa', [ConversaDoPedidoController::class, 'doAdmin'])->middleware('throttle:60,1')->name('conversa');
+        Route::post('/{solicitacao}/conversa', [ConversaDoPedidoController::class, 'comentarDoAdmin'])->middleware('throttle:30,1')->name('comentar');
         Route::delete('/{solicitacao}', [TodasAsSolicitacoesController::class, 'destroy'])->name('destroy');
     });
 });

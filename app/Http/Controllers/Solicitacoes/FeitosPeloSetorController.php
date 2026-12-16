@@ -33,7 +33,7 @@ class FeitosPeloSetorController extends Controller
         $base = FeitosPeloSetor::consulta($setor);
         $lista = $pessoa === null ? clone $base : FeitosPeloSetor::consulta($setor, $pessoa);
         $pagina = $filtro->aplicar($lista->with(['setor:id,nome,slug', 'detalhe.pessoa:id,nome', 'lojas', 'origem.pessoa:id,nome']))
-            ->paginate(25)->withQueryString();
+            ->comResumoDaConversa()->paginate(25)->withQueryString();
         $pessoaDaConta = FeitosPeloSetor::pessoaDaConta($setor);
 
         return Inertia::render('Solicitacoes/Setor/Feitos', [

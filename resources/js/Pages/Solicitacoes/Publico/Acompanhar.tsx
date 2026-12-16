@@ -5,10 +5,13 @@ import { BotaoCopiar, ChipPrioridade, ChipStatus, SeloDasLojas, useQuemEsta } fr
 import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
 import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
 import DesfazerPedido from '@/Components/solicitacoes/DesfazerPedido';
+import { ConversaDoPedido } from '@/Components/solicitacoes/Conversa';
 import { somLigado } from '@/Components/solicitacoes/AvisosDoSetor';
 import { biparSolicitacao } from '@/lib/som';
 
-import { AVISO_DA_MUDANCA, dataHora, guardarCodigo, MudancaDoPedido, SolicitacaoPublica, StatusSolicitacao, textoDasLojas } from '@/lib/solicitacoes';
+import {
+    AVISO_DA_MUDANCA, Comentario, dataHora, guardarCodigo, MudancaDoPedido, SolicitacaoPublica, StatusSolicitacao, textoDasLojas, VozDaConversa,
+} from '@/lib/solicitacoes';
 
 /**
  * A página do pedido, aberta pelo link que a pessoa recebeu. Mostra em que pé
@@ -20,6 +23,11 @@ import { AVISO_DA_MUDANCA, dataHora, guardarCodigo, MudancaDoPedido, Solicitacao
  * foi recusado, voltou para a fila, foi corrigido) toca o som e avisa no
  * Windows. Com a conta do sistema aberta quem avisa é o aviso da conta
  * (NovidadesDoPedido), em qualquer tela; aqui é para quem pediu sem conta.
+ *
+ * Embaixo, os comentários: quem pediu conversa com o setor pelo próprio
+ * pedido. Comentário novo do setor com a página aberta também toca o som e
+ * avisa no Windows (sem conta). O aviso de comentário abre a página já na
+ * conversa (`?comentar=1`).
  */
 
 const ATUALIZAR = 30_000;
@@ -33,11 +41,31 @@ function aMudanca(antes: StatusSolicitacao, agora: StatusSolicitacao): MudancaDo
     return agora === 'em_andamento' ? 'assumida' : agora;
 }
 
-export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: SolicitacaoPublica; nova: boolean }) {
+export default function Acompanhar({ solicitacao: s, nova, conversa }: {
+    solicitacao: SolicitacaoPublica; nova: boolean; conversa: { comentarios: Comentario[]; voz: VozDaConversa };
+}) {
     const { p } = usePaletas();
     const { temConta } = useQuemEsta();
     const link = route('solicitacoes.publico.acompanhar', s.codigo);
     const terminou = s.status === 'resolvida' || s.status === 'recusada';
+    // Veio pelo aviso de comentário: a página abre já na conversa.
+    const [focarConversa] = useState(() => { try { return new URLSearchParams(window.location.search).get('comentar') === '1'; } catch { return false; } });
+
+    // Comentário novo do setor com a página aberta: som e aviso do Windows (só sem conta; com conta, avisa o aviso da conta).
+    const chegouComentario = (novos: Comentario[]) => {
+        if (temConta) return;
+        if (somLigado()) biparSolicitacao();
+        if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+        const ultimo = novos[novos.length - 1];
+        try {
+            const aviso = new Notification(`${AVISO_DA_MUDANCA.comentario.titulo} · ${s.setor ?? 'Solicitações'}`, {
+                body: `${ultimo.nome}: ${ultimo.texto}${s.tipo ? `\n${s.tipo}` : ''}`,
+                tag: `solicitacao-novidade-${s.codigo}`,
+                icon: '/favicon-32.png',
+            });
+            aviso.onclick = () => { window.focus(); aviso.close(); };
+        } catch { /* a conversa mostra o comentário do mesmo jeito */ }
+    };
 
     useEffect(() => guardarCodigo(s.codigo), [s.codigo]);
 
@@ -67,7 +95,8 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
 
     useEffect(() => {
         const t = window.setInterval(() => {
-            if (document.visibilityState === 'visible') router.reload({ only: ['solicitacao'] });
+            // A conversa vem junto: uma consulta só (ver ConversaDoPedido, conferirSozinha).
+            if (document.visibilityState === 'visible') router.reload({ only: ['solicitacao', 'conversa'] });
         }, terminou ? ATUALIZAR_TERMINADO : ATUALIZAR);
         return () => window.clearInterval(t);
     }, [terminou]);
@@ -163,6 +192,11 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
                         {!temConta && <LigarAvisoDoWindows />}
                     </p>
                 )}
+            </Cartao>
+
+            <Cartao titulo="Comentários" detalhe={`Converse com ${s.setor ? `o setor ${s.setor}` : 'o setor'} pelo próprio pedido`}>
+                <ConversaDoPedido key={s.codigo} onde={{ tipo: 'publico', codigo: s.codigo }} inicial={conversa} conferirSozinha={false}
+                    comTitulo={false} focar={focarConversa} aoChegar={chegouComentario} />
             </Cartao>
 
             <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">

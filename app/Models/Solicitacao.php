@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -23,6 +24,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * E escolhe as lojas do pedido (uma, várias ou todas), que moram em
  * solicitacao_lojas (ver SolicitacaoLojas); pedido sem essa linha é pedido sem
  * loja escolhida.
+ *
+ * Quem pediu, o setor e o administrador conversam pelo pedido: os comentários
+ * moram em solicitacao_comentarios (ver SolicitacaoComentario e ConversaDoPedido).
  */
 class Solicitacao extends Model
 {
@@ -101,12 +105,31 @@ class Solicitacao extends Model
         return $this->hasOne(SolicitacaoOrigem::class, 'solicitacao_id');
     }
 
+    /** Os comentários do pedido, do mais antigo. */
+    public function comentarios(): HasMany
+    {
+        return $this->hasMany(SolicitacaoComentario::class, 'solicitacao_id')->orderBy('id');
+    }
+
+    /**
+     * Para os cartões das listas: quantos comentários o pedido tem e de que
+     * lado é o último (quem pediu, setor ou administrador). Vai em paraPublico().
+     */
+    public function scopeComResumoDaConversa(Builder $consulta): Builder
+    {
+        return $consulta->withCount('comentarios')->addSelect([
+            'ultimo_comentario_lado' => SolicitacaoComentario::select('lado')
+                ->whereColumn('solicitacao_id', 'solicitacoes.id')->orderByDesc('id')->limit(1),
+        ]);
+    }
+
     /** Apaga o pedido de vez, com o que mora nas tabelas ao lado (o histórico vai em cascata). */
     public function apagar(): void
     {
         $this->detalhe()->delete();
         $this->lojas()->delete();
         $this->origem()->delete();
+        $this->comentarios()->delete();
         $this->delete(); // o histórico (solicitacao_eventos) vai junto, em cascata
     }
 
@@ -180,6 +203,11 @@ class Solicitacao extends Model
             'criadaEm'    => $this->created_at?->toIso8601String(),
             'assumidaEm'  => $this->assumida_em?->toIso8601String(),
             'concluidaEm' => $this->concluida_em?->toIso8601String(),
+            // Só nas listas que pedem (scopeComResumoDaConversa): {total, ultimoLado}.
+            'conversa'    => $this->comentarios_count === null ? null : [
+                'total'      => (int) $this->comentarios_count,
+                'ultimoLado' => $this->ultimo_comentario_lado,
+            ],
         ];
     }
 
@@ -210,7 +238,9 @@ class Solicitacao extends Model
             'daConta'   => $this->solicitante_user_id !== null,
             'pessoa'    => $this->pessoa ? ['id' => $this->pessoa->id, 'nome' => $this->pessoa->nome] : null,
             'paraPessoaId' => $this->detalhe?->pessoa_id,
-            'eventos'   => $this->eventos->map(fn (SolicitacaoEvento $e) => [
+            // O comentário do setor deixa uma linha no histórico (para o aviso de quem
+            // pediu); a conversa já mostra o comentário, então o histórico não repete.
+            'eventos'   => $this->eventos->reject(fn (SolicitacaoEvento $e) => $e->tipo === 'comentario')->values()->map(fn (SolicitacaoEvento $e) => [
                 'tipo'   => $e->tipo,
                 'pessoa' => $e->pessoa?->nome,
                 'texto'  => $e->texto,
