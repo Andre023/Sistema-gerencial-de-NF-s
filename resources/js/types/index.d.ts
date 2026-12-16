@@ -26,6 +26,10 @@ export interface User {
 export interface Permissoes {
     /** Aba Cotação (cotação CEASA) — compras e admin */
     usarCotacao: boolean;
+    /** Tela Chegadas (planilha de chegada dos caminhões) — pelo perfil de acesso; no começo, só admin */
+    usarChegadas: boolean;
+    /** Marcar a Fase 2 das Chegadas (iniciar, recebida, desfazer, reabrir) — recebimento e admin */
+    marcarChegadas: boolean;
     lancarNota: boolean;
     gerirCards: boolean;
     corrigirCard: boolean;

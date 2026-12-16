@@ -1,0 +1,460 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Events\AvisosDeSetorAlterados;
+use App\Events\ChegadasAtualizadas;
+use App\Models\Card;
+use App\Models\ChegadaConferente;
+use App\Models\ChegadaRecebimento;
+use App\Models\ChegadaRecebimentoNota;
+use App\Models\Fornecedor;
+use App\Models\Nota;
+use App\Models\PerfilAcesso;
+use App\Models\User;
+use App\Support\Chegadas\ChegadasDoDia;
+use App\Support\Telas;
+use Carbon\Carbon;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Tests\TestCase;
+
+/**
+ * Chegadas: a planilha de chegada dos caminhões dentro do sistema.
+ *
+ * Fase 1 sai sozinha das notas (pendente, recusada/recolhida, aguardando
+ * recebimento); Fase 2 é marcada pelo recebimento (iniciado, recebida). Uma
+ * linha por caminhão: notas do mesmo fornecedor lançadas perto uma da outra.
+ */
+class ChegadasTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+    private User $recebimento;      // papel recebimento, com a tela Chegadas no perfil
+    private User $recebimentoSem;   // papel recebimento, perfil padrão (sem Chegadas)
+    private User $compras;          // vê Chegadas, mas não marca
+    private User $preLote;
+    private Fornecedor $a;
+    private Fornecedor $b;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Event::fake([ChegadasAtualizadas::class, AvisosDeSetorAlterados::class]);
+        $this->agora('2026-12-16 11:40:00');
+
+        $this->admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $this->recebimentoSem = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
+        $this->preLote = User::factory()->create(['role' => User::ROLE_PRE_LOTE]);
+
+        $comChegadas = PerfilAcesso::create(['nome' => 'Recebimento + Chegadas', 'telas' => [Telas::NOTAS, Telas::CHEGADAS]]);
+        $this->recebimento = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
+        $this->recebimento->perfisDeAcesso()->sync([$comChegadas->id]);
+        $this->compras = User::factory()->create(['role' => User::ROLE_COMPRAS]);
+        $this->compras->perfisDeAcesso()->sync([$comChegadas->id]);
+
+        $this->a = Fornecedor::create(['nome' => 'LATICINIOS TESTE']);
+        $this->b = Fornecedor::create(['nome' => 'BISCOITOS TESTE']);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        CarbonImmutable::setTestNow();
+        parent::tearDown();
+    }
+
+    private function agora(string $quando): void
+    {
+        Carbon::setTestNow($quando);
+        CarbonImmutable::setTestNow($quando);
+    }
+
+    /** Uma nota lançada como caminhão na porta, às $hora do dia de teste. */
+    private function nota(Fornecedor $f, string $hora, array $extra = []): Nota
+    {
+        $nota = Nota::create(array_merge([
+            'numero_nota'   => (string) random_int(10000, 99999),
+            'fornecedor_id' => $f->id,
+            'user_id'       => $this->recebimentoSem->id,
+            'loja'          => 1,
+            'origem'        => 'recebimento',
+        ], $extra));
+        $nota->forceFill(['created_at' => "2026-12-16 {$hora}:00", 'updated_at' => "2026-12-16 {$hora}:00"])->saveQuietly();
+
+        return $nota->fresh();
+    }
+
+    private function liberar(Nota $n, string $hora = '10:00'): void
+    {
+        $n->forceFill(['liberada_em' => "2026-12-16 {$hora}:00", 'liberada_por' => $this->preLote->id])->saveQuietly();
+    }
+
+    private function linhas(): array
+    {
+        return ChegadasDoDia::caminhoes('2026-12-16');
+    }
+
+    private function linhaDe(Fornecedor $f): array
+    {
+        $linhas = array_values(array_filter($this->linhas(), fn($c) => $c['fornecedor'] === $f->nome));
+        $this->assertCount(1, $linhas, 'Esperava uma linha só de ' . $f->nome);
+
+        return $linhas[0];
+    }
+
+    private function iniciar(User $quem, array $notas, ?ChegadaConferente $conferente = null)
+    {
+        return $this->actingAs($quem)->postJson(route('chegadas.iniciar'), [
+            'data' => '2026-12-16', 'notas' => array_map(fn(Nota $n) => $n->id, $notas), 'conferente_id' => $conferente?->id,
+        ]);
+    }
+
+    private function conferente(string $nome, bool $ativo = true): ChegadaConferente
+    {
+        return ChegadaConferente::create(['nome' => $nome, 'ativo' => $ativo]);
+    }
+
+    // ── Quem vê e quem marca ──────────────────────────────────────────────────
+
+    public function test_so_quem_tem_a_tela_no_perfil_ve_e_no_comeco_e_so_o_admin(): void
+    {
+        $this->actingAs($this->admin)->get(route('chegadas.index'))
+            ->assertOk()
+            ->assertInertia(fn($p) => $p->component('Chegadas/Index')->where('data', '2026-12-16'));
+
+        // Perfil padrão de cada papel não traz a tela nova.
+        foreach (PerfilAcesso::PADRAO_DOS_PAPEIS as [, $telas]) {
+            $this->assertNotContains(Telas::CHEGADAS, $telas);
+        }
+        $this->actingAs($this->recebimentoSem)->get(route('chegadas.index'))->assertRedirect();
+        $this->actingAs($this->recebimentoSem)->getJson(route('chegadas.dados'))->assertForbidden();
+        $this->assertFalse($this->recebimentoSem->podeUsarChegadas());
+
+        // Marcada no perfil, abre.
+        $this->actingAs($this->recebimento)->get(route('chegadas.index'))->assertOk();
+        $this->assertContains(Telas::CHEGADAS, Telas::chaves());
+    }
+
+    public function test_so_o_recebimento_e_o_admin_marcam_a_fase_2(): void
+    {
+        $n = $this->nota($this->a, '09:00');
+        $this->liberar($n);
+
+        $this->assertTrue($this->admin->podeMarcarChegadas());
+        $this->assertTrue($this->recebimento->podeMarcarChegadas());
+        $this->assertFalse($this->compras->podeMarcarChegadas());
+        $this->assertFalse($this->recebimentoSem->podeMarcarChegadas());
+
+        $this->iniciar($this->compras, [$n])->assertForbidden();
+        $this->iniciar($this->recebimentoSem, [$n])->assertForbidden();
+        $this->assertSame(0, ChegadaRecebimento::count());
+    }
+
+    // ── Fase 1: sozinha, pelas notas ──────────────────────────────────────────
+
+    public function test_fase_1_sai_das_notas_pendente_liberada_e_cancelada(): void
+    {
+        $pendente = $this->nota($this->a, '08:00');
+        $liberada = $this->nota($this->b, '08:10');
+        $this->liberar($liberada, '08:30');
+        $outro = Fornecedor::create(['nome' => 'RECOLHEU TESTE']);
+        $cancelada = $this->nota($outro, '08:20');
+        $cancelada->forceFill(['cancelada_em' => '2026-12-16 08:50:00', 'cancelada_por' => $this->preLote->id, 'motivo_cancelamento' => 'Recolhida pelo fornecedor'])->saveQuietly();
+
+        $this->assertSame('pendente', $this->linhaDe($this->a)['estado']);
+        $this->assertSame('aguardando', $this->linhaDe($this->b)['estado']);
+        $linha = $this->linhaDe($outro);
+        $this->assertSame('cancelada', $linha['estado']);
+        $this->assertSame('Recolhida pelo fornecedor', $linha['notas'][0]['motivo']);
+        $this->assertSame([1, 1, 1], array_column($this->linhas(), 'fase'));
+    }
+
+    public function test_divergencia_aberta_aparece_na_linha_pendente(): void
+    {
+        $n = $this->nota($this->a, '09:00');
+        Card::create(['nota_id' => $n->id, 'tipo' => 'custo', 'status' => Card::STATUS_ABERTO]);
+        Card::create(['nota_id' => $n->id, 'tipo' => 'cadastro', 'status' => Card::STATUS_RESOLVIDO]);
+
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame('pendente', $linha['estado']);
+        $this->assertSame(['custo'], array_column($linha['notas'][0]['cards'], 'tipo'));
+    }
+
+    public function test_antecipada_entra_quando_o_caminhao_chega_como_ja_e_hoje(): void
+    {
+        // Lançada e liberada no pré-lote ontem; o caminhão não veio ainda: fora.
+        $antecipada = Nota::create([
+            'numero_nota' => '777', 'fornecedor_id' => $this->a->id, 'user_id' => $this->preLote->id,
+            'loja' => 2, 'origem' => 'pre_lote',
+        ]);
+        $antecipada->forceFill(['created_at' => '2026-12-15 15:00:00', 'liberada_em' => '2026-12-15 16:00:00', 'liberada_por' => $this->preLote->id])->saveQuietly();
+        $this->assertSame([], $this->linhas());
+
+        // O caminhão chegou: o recebimento relança o número (recebida_em), como já é hoje.
+        $antecipada->forceFill(['recebida_em' => '2026-12-16 10:05:00'])->saveQuietly();
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame('aguardando', $linha['estado']);
+        $this->assertSame('10:05', CarbonImmutable::parse($linha['chegou_em'])->timezone(config('app.timezone'))->format('H:i'));
+        // Já vinha liberada de ontem: a espera pela doca conta da chegada, não da liberação.
+        $this->assertSame($linha['chegou_em'], $linha['pronta_em']);
+    }
+
+    public function test_lancar_pelo_caminho_de_sempre_entra_sozinho_como_pendente(): void
+    {
+        $this->actingAs($this->recebimentoSem)->postJson(route('notas.store'), [
+            'numero_nota' => '55501', 'fornecedor_id' => $this->a->id, 'loja' => 1, 'origem' => 'recebimento',
+        ])->assertSuccessful();
+
+        $this->assertSame('pendente', $this->linhaDe($this->a)['estado']);
+    }
+
+    // ── Uma linha por caminhão ────────────────────────────────────────────────
+
+    public function test_notas_do_mesmo_fornecedor_perto_uma_da_outra_sao_o_mesmo_caminhao(): void
+    {
+        $this->nota($this->a, '08:00', ['loja' => 2]);
+        $this->nota($this->a, '08:40', ['loja' => 3]);   // 40 min depois: mesmo caminhão
+        $this->nota($this->b, '08:10');                  // outro fornecedor: outra linha
+        $this->nota($this->a, '10:00');                  // 80 min depois da última: outro caminhão
+
+        $linhas = $this->linhas();
+        $this->assertSame(
+            [['LATICINIOS TESTE', 2], ['BISCOITOS TESTE', 1], ['LATICINIOS TESTE', 1]],
+            array_map(fn($c) => [$c['fornecedor'], count($c['notas'])], $linhas),
+        );
+        $this->assertSame([2, 3], $linhas[0]['lojas']);
+    }
+
+    public function test_caminhao_so_fica_azul_quando_todas_as_notas_foram_liberadas(): void
+    {
+        $n1 = $this->nota($this->a, '08:00');
+        $n2 = $this->nota($this->a, '08:05');
+        $this->liberar($n1);
+        $this->assertSame('pendente', $this->linhaDe($this->a)['estado']);
+
+        $this->liberar($n2);
+        $this->assertSame('aguardando', $this->linhaDe($this->a)['estado']);
+
+        // Uma das duas recusada: a outra, liberada, segue esperando a doca.
+        $n2->forceFill(['cancelada_em' => '2026-12-16 10:30:00'])->saveQuietly();
+        $this->assertSame('aguardando', $this->linhaDe($this->a)['estado']);
+    }
+
+    // ── Fase 2: marcada pelo recebimento ─────────────────────────────────────
+
+    public function test_iniciar_receber_reabrir_e_desfazer(): void
+    {
+        $n1 = $this->nota($this->a, '08:00');
+        $n2 = $this->nota($this->a, '08:05');
+        $this->liberar($n1);
+        $this->liberar($n2, '10:00');
+
+        $this->agora('2026-12-16 10:20:00');
+        $beatriz = $this->conferente('Beatriz');
+        $this->iniciar($this->recebimento, [$n2, $n1], $beatriz)->assertOk()->assertJsonPath('chegadas.0.estado', 'iniciado');
+
+        $r = ChegadaRecebimento::sole();
+        $this->assertSame(['Beatriz', $beatriz->id], [$r->conferente, $r->conferente_id]);
+        $this->assertSame($this->recebimento->id, $r->iniciado_por);
+        $this->assertSame([$n1->id, $n2->id], ChegadaRecebimentoNota::orderBy('nota_id')->pluck('nota_id')->all());
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame([2, 'iniciado', 'Beatriz'], [$linha['fase'], $linha['estado'], $linha['conferente']]);
+        Event::assertDispatched(ChegadasAtualizadas::class, fn($e) => $e->data === '2026-12-16');
+
+        $this->agora('2026-12-16 10:50:00');
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', $r))->assertOk();
+        $this->assertSame('recebida', $this->linhaDe($this->a)['estado']);
+        $this->assertSame('10:50', $r->fresh()->recebido_em->format('H:i'));
+
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.desfazer', $r))->assertStatus(409);
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.reabrir', $r))->assertOk();
+        $this->assertSame('iniciado', $this->linhaDe($this->a)['estado']);
+
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.desfazer', $r))->assertOk();
+        $this->assertSame(0, ChegadaRecebimento::count());
+        $this->assertSame(0, ChegadaRecebimentoNota::count());
+        $this->assertSame('aguardando', $this->linhaDe($this->a)['estado']);
+    }
+
+    public function test_conferente_vem_da_lista_e_so_os_ativos(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $desativado = $this->conferente('Saiu da Doca', false);
+        $this->iniciar($this->admin, [$n], $desativado)->assertStatus(422)->assertJsonValidationErrors('conferente_id');
+
+        // Sem conferente também vale (o nome é opcional).
+        $this->iniciar($this->admin, [$n])->assertOk();
+        $this->assertNull(ChegadaRecebimento::sole()->conferente);
+
+        // A tela oferece só os ativos, em ordem alfabética.
+        $this->conferente('Rafael');
+        $this->conferente('Carla');
+        $this->actingAs($this->admin)->get(route('chegadas.index'))->assertInertia(fn($p) => $p
+            ->where('conferentes', fn($l) => collect($l)->pluck('nome')->all() === ['Carla', 'Rafael']));
+    }
+
+    public function test_renomear_ou_apagar_conferente_nao_muda_o_que_ja_foi_recebido(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $carla = $this->conferente('Carla');
+        $this->iniciar($this->recebimento, [$n], $carla)->assertOk();
+
+        $this->actingAs($this->admin)->patch(route('configuracoes.conferentes.update', $carla), ['nome' => 'Carla Souza', 'ativo' => true])->assertRedirect();
+        $this->assertSame('Carla', $this->linhaDe($this->a)['conferente']);
+
+        $this->actingAs($this->admin)->delete(route('configuracoes.conferentes.destroy', $carla))->assertRedirect();
+        $r = ChegadaRecebimento::sole();
+        $this->assertSame(['Carla', null], [$r->conferente, $r->conferente_id]);
+    }
+
+    // ── Configurações › Conferentes ──────────────────────────────────────────
+
+    public function test_so_o_admin_cuida_da_lista_de_conferentes(): void
+    {
+        $this->actingAs($this->admin)->get(route('configuracoes.conferentes'))
+            ->assertOk()->assertInertia(fn($p) => $p->component('Configuracoes/Conferentes'));
+
+        foreach ([$this->recebimento, $this->compras, $this->preLote] as $outro) {
+            $this->actingAs($outro)->get(route('configuracoes.conferentes'))->assertForbidden();
+            $this->actingAs($outro)->post(route('configuracoes.conferentes.store'), ['nome' => 'Intruso'])->assertForbidden();
+        }
+        $this->assertSame(0, ChegadaConferente::count());
+    }
+
+    public function test_cadastrar_editar_desativar_e_apagar_conferente(): void
+    {
+        $this->actingAs($this->admin)->post(route('configuracoes.conferentes.store'), ['nome' => '  Beatriz   Souza '])->assertRedirect();
+        $c = ChegadaConferente::sole();
+        $this->assertSame(['Beatriz Souza', true], [$c->nome, $c->ativo]);
+
+        // Nome repetido não entra.
+        $this->actingAs($this->admin)->post(route('configuracoes.conferentes.store'), ['nome' => 'Beatriz Souza'])->assertSessionHasErrors('nome');
+        $this->actingAs($this->admin)->post(route('configuracoes.conferentes.store'), ['nome' => ' '])->assertSessionHasErrors('nome');
+
+        $this->actingAs($this->admin)->patch(route('configuracoes.conferentes.update', $c), ['nome' => 'Beatriz', 'ativo' => false])->assertRedirect();
+        $this->assertSame(['Beatriz', false], [$c->fresh()->nome, $c->fresh()->ativo]);
+        $this->assertSame([], ChegadaConferente::paraEscolher());
+
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $c = $c->fresh();
+        $c->update(['ativo' => true]);
+        $this->iniciar($this->recebimento, [$n], $c)->assertOk();
+        $this->actingAs($this->admin)->get(route('configuracoes.conferentes'))
+            ->assertInertia(fn($p) => $p->where('conferentes.0.usos', 1));
+
+        $this->actingAs($this->admin)->delete(route('configuracoes.conferentes.destroy', $c))->assertRedirect();
+        $this->assertSame(0, ChegadaConferente::count());
+    }
+
+    public function test_nao_inicia_pendente_nem_linha_que_mudou_nem_duas_vezes(): void
+    {
+        $n1 = $this->nota($this->a, '08:00');
+        $this->iniciar($this->recebimento, [$n1])->assertStatus(409)
+            ->assertJsonPath('erro', 'Só dá para iniciar o recebimento quando todas as notas do caminhão estão liberadas.');
+
+        $this->liberar($n1);
+        $n2 = $this->nota($this->a, '08:30');   // entrou nota nova no mesmo caminhão
+        $this->liberar($n2);
+        $this->iniciar($this->recebimento, [$n1])->assertStatus(409); // a tela viu uma linha só com a n1
+
+        $this->iniciar($this->recebimento, [$n1, $n2])->assertOk();
+        $this->iniciar($this->admin, [$n1, $n2])->assertStatus(409);  // já iniciado por outra pessoa
+        $this->assertSame(1, ChegadaRecebimento::count());
+    }
+
+    public function test_nota_que_chega_depois_do_inicio_vira_outra_linha(): void
+    {
+        $n1 = $this->nota($this->a, '08:00');
+        $this->liberar($n1);
+        $this->iniciar($this->recebimento, [$n1])->assertOk();
+
+        $this->nota($this->a, '08:20'); // mesmo fornecedor, mas o caminhão já está sendo recebido
+
+        $linhas = $this->linhas();
+        $this->assertSame(['iniciado', 'pendente'], array_column($linhas, 'estado'));
+    }
+
+    public function test_nota_devolvida_ao_recebimento_volta_a_linha_para_a_fase_1(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+
+        // Devolver ao recebimento (já existe na tela de Notas).
+        $this->actingAs($this->preLote)->postJson(route('notas.devolver', $n))->assertSuccessful();
+
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame([1, 'pendente'], [$linha['fase'], $linha['estado']]);
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', ChegadaRecebimento::sole()))->assertStatus(409);
+    }
+
+    public function test_recebimento_fica_no_dia_em_que_comecou(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+
+        $this->assertSame([], ChegadasDoDia::caminhoes('2026-12-17'));
+        $this->assertCount(1, $this->linhas());
+    }
+
+    // ── A planilha do dia ─────────────────────────────────────────────────────
+
+    public function test_baixar_planilha_do_dia_com_as_duas_fases_e_o_filtro_de_lojas(): void
+    {
+        $n = $this->nota($this->a, '08:00', ['loja' => 2]);
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n], $this->conferente('Beatriz'))->assertOk();
+        $this->nota($this->b, '09:00', ['loja' => 9]);
+
+        $resposta = $this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']));
+        $resposta->assertOk();
+        $this->assertStringContainsString('spreadsheetml', $resposta->headers->get('Content-Type'));
+        $xml = $this->planilha($resposta->getContent());
+        $this->assertStringContainsString('FASE 1', $xml);
+        $this->assertStringContainsString('FASE 2', $xml);
+        $this->assertStringContainsString('LATICINIOS TESTE', $xml);
+        $this->assertStringContainsString('BISCOITOS TESTE', $xml);
+        $this->assertStringContainsString('Recebimento iniciado', $xml);
+        $this->assertStringContainsString('Beatriz', $xml);
+
+        $soLoja9 = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16', 'lojas' => [9]]))->getContent());
+        $this->assertStringContainsString('BISCOITOS TESTE', $soLoja9);
+        $this->assertStringNotContainsString('LATICINIOS TESTE', $soLoja9);
+    }
+
+    private function planilha(string $bytes): string
+    {
+        $arquivo = tempnam(sys_get_temp_dir(), 'xlsx');
+        file_put_contents($arquivo, $bytes);
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($arquivo) === true);
+        $xml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        unlink($arquivo);
+
+        return html_entity_decode((string) $xml);
+    }
+
+    // ── Nada do que já existe muda ───────────────────────────────────────────
+
+    public function test_a_tela_de_notas_continua_igual(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+
+        // A nota não ganhou nem perdeu nada por entrar num recebimento.
+        $antes = $n->fresh()->getAttributes();
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', ChegadaRecebimento::sole()))->assertOk();
+        $this->assertSame($antes, $n->fresh()->getAttributes());
+
+        $this->actingAs($this->admin)->get(route('notas.index'))->assertOk();
+    }
+}

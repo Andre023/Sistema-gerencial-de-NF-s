@@ -16,7 +16,7 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  * A tela abre para TODO MUNDO; o que muda por papel é a lista à esquerda:
  *
  *   • Usuários, Perfis de acesso, Pessoas dos setores, Campanha,
- *     Fornecedores, Destinos da cotação, Novidades                    — só admin
+ *     Fornecedores, Destinos da cotação, Conferentes, Novidades       — só admin
  *   • Matriz/Filial                    — todos menos o visitante
  *   • Consignados, Feira, Uso e consumo — todos (o visitante só olha)
  *
@@ -24,7 +24,7 @@ import { MARCAS, MarcaSlug } from '@/lib/marcas';
  * Gate, e digitar o endereço de uma seção proibida dá 403.
  */
 
-type Secao = 'usuarios' | 'perfis' | 'pessoas-setores' | 'desempenho' | 'tipos-card' | 'campanha' | 'fornecedores' | 'destinos-cotacao' | 'novidades' | 'matriz-filial' | MarcaSlug;
+type Secao = 'usuarios' | 'perfis' | 'pessoas-setores' | 'desempenho' | 'tipos-card' | 'campanha' | 'fornecedores' | 'destinos-cotacao' | 'conferentes' | 'novidades' | 'matriz-filial' | MarcaSlug;
 
 interface ItemSecao {
     id: Secao;
@@ -60,6 +60,9 @@ const ICONE_TIPOS_CARD = 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-
 
 // Alfinete de mapa: para onde vai o item da cotação (Padaria, Sushi, Açougue…).
 const ICONE_DESTINOS_COTACAO = 'M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z';
+
+// Prancheta com visto: quem confere a mercadoria na doca (tela de Chegadas).
+const ICONE_CONFERENTES = 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4';
 
 // Função, e não constante: `route()` (Ziggy) só existe depois de a página carregar.
 const secoesDoSistema = (): ItemSecao[] => [
@@ -125,6 +128,14 @@ const secoesDoSistema = (): ItemSecao[] => [
         descricao: 'Padaria, Sushi, Açougue…: as opções do passo 5 e os avisos em Notas',
         href: route('configuracoes.destinos-cotacao'),
         icone: ICONE_DESTINOS_COTACAO,
+        visivel: can => can.gerenciarConfiguracoes,
+    },
+    {
+        id: 'conferentes',
+        titulo: 'Conferentes',
+        descricao: 'Quem recebe os caminhões: a lista do "Iniciar recebimento" em Chegadas',
+        href: route('configuracoes.conferentes'),
+        icone: ICONE_CONFERENTES,
         visivel: can => can.gerenciarConfiguracoes,
     },
     {

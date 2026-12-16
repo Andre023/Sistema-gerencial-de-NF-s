@@ -64,6 +64,8 @@ class HandleInertiaRequests extends Middleware
                     'usarDevolucoes'          => $user->podeUsarDevolucoes(),
                     'usarCampanha'            => $user->podeUsarCampanha(),
                     'usarCotacao'             => $user->podeUsarCotacao(),
+                    'usarChegadas'            => $user->podeUsarChegadas(),
+                    'marcarChegadas'          => $user->podeMarcarChegadas(),
                     'gerenciarConfiguracoes'  => $user->podeGerenciarConfiguracoes(),
                     'vincularFornecedores'    => $user->podeVincularFornecedores(),
                     'marcarFornecedores'      => $user->podeMarcarFornecedores(),
