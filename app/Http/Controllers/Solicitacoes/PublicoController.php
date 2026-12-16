@@ -8,6 +8,7 @@ use App\Models\SolicitacaoSetor;
 use App\Support\Solicitacoes\AvisoDoSetor;
 use App\Support\Solicitacoes\AvisosDaConta;
 use App\Support\Solicitacoes\EscolhasDoPedido;
+use App\Support\Solicitacoes\FeitosPeloSetor;
 use App\Support\Solicitacoes\FormatoDoErp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -58,6 +59,8 @@ class PublicoController extends Controller
             'pessoas' => $setor->pessoasAtivas(),
             'lojas' => EscolhasDoPedido::lojasAtivas(),
             'conta' => $conta ? ['nome' => $conta->name] : null,
+            // No computador conectado com a senha de um setor: "Quem está pedindo?".
+            'origem' => FeitosPeloSetor::paraOFormulario($request),
         ]);
     }
 
@@ -109,8 +112,10 @@ class PublicoController extends Controller
         // nova sempre manda o campo, mesmo vazio.
         $lojas = $request->exists('lojas_numeros') ? EscolhasDoPedido::lojas($request->input('lojas_numeros')) : null;
         $conta = $request->user();
+        // De que setor (e de quem dele) vem o pedido: a lista "Feitos pelo setor".
+        $origem = FeitosPeloSetor::origemAoPedir($request);
 
-        $solicitacao = DB::transaction(function () use ($setor, $tipoId, $tipoNome, $descricao, $nome, $conta, $prioridade, $pessoaId, $lojas) {
+        $solicitacao = DB::transaction(function () use ($setor, $tipoId, $tipoNome, $descricao, $nome, $conta, $prioridade, $pessoaId, $lojas, $origem) {
             $s = Solicitacao::create([
                 'codigo'              => Solicitacao::novoCodigo(),
                 'setor_id'            => $setor->id,
@@ -124,6 +129,9 @@ class PublicoController extends Controller
             $s->detalhe()->create(['prioridade' => $prioridade, 'pessoa_id' => $pessoaId]);
             if ($lojas !== null) {
                 $s->lojas()->create($lojas);
+            }
+            if ($origem !== null) {
+                $s->origem()->create($origem);
             }
             $s->registrar('criada');
 

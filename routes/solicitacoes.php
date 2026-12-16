@@ -3,6 +3,7 @@
 use App\Http\Controllers\Solicitacoes\AcessoDoSetorController;
 use App\Http\Controllers\Solicitacoes\AjustesDoSetorController;
 use App\Http\Controllers\Solicitacoes\EstatisticasDasSolicitacoesController;
+use App\Http\Controllers\Solicitacoes\FeitosPeloSetorController;
 use App\Http\Controllers\Solicitacoes\LojasDasSolicitacoesController;
 use App\Http\Controllers\Solicitacoes\MinhasSolicitacoesController;
 use App\Http\Controllers\Solicitacoes\PainelDoSetorController;
@@ -46,6 +47,8 @@ Route::prefix('setor')->name('solicitacoes.setor.')->group(function () {
         Route::get('/avisos', [PainelDoSetorController::class, 'avisos'])->name('avisos');
         // O .txt para o ERP: os itens dos pedidos da fila filtrada por um tipo do ERP.
         Route::get('/arquivo-erp', [PainelDoSetorController::class, 'erp'])->middleware('throttle:30,1')->name('erp');
+        // Os pedidos que o setor FEZ a outros setores, com o filtro por quem pediu.
+        Route::get('/feitos', [FeitosPeloSetorController::class, 'index'])->name('feitos');
 
         Route::prefix('solicitacoes/{solicitacao}')->name('acoes.')->group(function () {
             Route::post('/assumir', [PainelDoSetorController::class, 'assumir'])->name('assumir');

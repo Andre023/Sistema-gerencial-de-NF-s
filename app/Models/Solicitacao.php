@@ -95,11 +95,18 @@ class Solicitacao extends Model
         return $this->hasOne(SolicitacaoLojas::class, 'solicitacao_id');
     }
 
+    /** De que setor (e de quem do setor) veio o pedido. Pedido sem: ver FeitosPeloSetor. */
+    public function origem(): HasOne
+    {
+        return $this->hasOne(SolicitacaoOrigem::class, 'solicitacao_id');
+    }
+
     /** Apaga o pedido de vez, com o que mora nas tabelas ao lado (o histórico vai em cascata). */
     public function apagar(): void
     {
         $this->detalhe()->delete();
         $this->lojas()->delete();
+        $this->origem()->delete();
         $this->delete(); // o histórico (solicitacao_eventos) vai junto, em cascata
     }
 

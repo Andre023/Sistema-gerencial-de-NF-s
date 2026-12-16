@@ -6,8 +6,9 @@ import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDo
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
+import { FiltroDePessoas } from '@/Components/solicitacoes/FiltroDePessoas';
 import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, estiloDoCartao, MAIS, SeloDaDemora, SeloDasLojas, useQuemEsta, useRelogio } from '@/Components/solicitacoes/ui';
-import { dataHora, Pessoa, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
+import { dataHora, Pessoa, PessoaDoFiltro, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * A fila do setor: o que pediram, quem está fazendo, o que já foi resolvido.
@@ -18,8 +19,11 @@ import { dataHora, Pessoa, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, St
  * Cada pedido mostra a prioridade (na cor dela) e, se quem pediu escolheu,
  * para quem é; na fila, urgente vem primeiro.
  *
- * Filtros: situação, tipo (os mais pedidos primeiro) e busca. Filtrada por um
+ * Filtros: situação, tipo (os mais pedidos primeiro), pessoa do setor (o que
+ * ela está fazendo ou fez e o que pediram para ela) e busca. Filtrada por um
  * tipo com o formato do ERP, a fila baixa o .txt com os itens dos pedidos dela.
+ *
+ * O que o setor pediu a outros setores fica na aba "Feitos pelo setor".
  */
 
 type Aba = 'abertas' | 'resolvidas' | 'recusadas' | 'todas';
@@ -30,6 +34,8 @@ interface Props {
     aba: Aba;
     busca: string;
     tipo: ValorDoTipo;
+    pessoa: number | null;
+    pessoasDoFiltro: PessoaDoFiltro[];
     tipos: TipoDoFiltro[];
     erp: ResumoDoErp | null;
     contagens: Record<StatusSolicitacao, number>;
@@ -39,19 +45,21 @@ interface Props {
 
 // A aba e a busca vêm junto com a lista: se a recarga do aviso ao vivo chegar
 // depois do clique numa aba, a aba marcada e a lista continuam batendo.
-const RECARREGAR = ['solicitacoes', 'contagens', 'pessoas', 'ultimaId', 'aba', 'busca', 'tipo', 'tipos', 'erp'];
+const RECARREGAR = ['solicitacoes', 'contagens', 'pessoas', 'ultimaId', 'aba', 'busca', 'tipo', 'tipos', 'erp', 'pessoa', 'pessoasDoFiltro'];
 
-export default function Painel({ setor, pessoas, aba, busca, tipo, tipos, erp, contagens, solicitacoes, ultimaId }: Props) {
+export default function Painel({ setor, pessoas, aba, busca, tipo, pessoa, pessoasDoFiltro, tipos, erp, contagens, solicitacoes, ultimaId }: Props) {
     const { p } = usePaletas();
     const { admin } = useQuemEsta();
     const [termo, setTermo] = useState(busca);
     const primeira = useRef(true);
 
     const recarregar = useCallback(() => router.reload({ only: RECARREGAR }), []);
-    const irPara = (params: { aba?: Aba; busca?: string; tipo?: ValorDoTipo; page?: number }) => {
-        const dados = { aba, busca: termo || undefined, tipo, ...params };
-        router.get(route('solicitacoes.setor.painel'), { ...dados, tipo: dados.tipo ?? undefined }, { preserveState: true, preserveScroll: true, replace: true });
+    const irPara = (params: { aba?: Aba; busca?: string; tipo?: ValorDoTipo; pessoa?: number | null; page?: number }) => {
+        const dados = { aba, busca: termo || undefined, tipo, pessoa, ...params };
+        router.get(route('solicitacoes.setor.painel'), { ...dados, tipo: dados.tipo ?? undefined, pessoa: dados.pessoa ?? undefined },
+            { preserveState: true, preserveScroll: true, replace: true });
     };
+    const nomeDaPessoa = pessoasDoFiltro.find(x => x.id === pessoa)?.nome;
     // Os tipos do ERP: a descrição desses pedidos é a lista código;quantidade.
     const tiposDoErp = new Set(tipos.filter(t => t.erp).map(t => t.id));
 
@@ -73,6 +81,7 @@ export default function Painel({ setor, pessoas, aba, busca, tipo, tipos, erp, c
     const vazio = busca
         ? 'Nenhum pedido encontrado com essa busca.'
         : tipo !== null ? 'Nenhum pedido desse tipo aqui.'
+        : pessoa !== null ? `Nenhum pedido de ${nomeDaPessoa ?? 'dessa pessoa'} aqui.`
         : { abertas: 'Nenhum pedido em aberto. Os pedidos novos aparecem aqui sozinhos, com aviso e som.', resolvidas: 'Nenhum pedido resolvido ainda.', recusadas: 'Nenhum pedido recusado.', todas: 'O setor ainda não recebeu pedidos.' }[aba];
 
     return (
@@ -126,7 +135,10 @@ export default function Painel({ setor, pessoas, aba, busca, tipo, tipos, erp, c
 
             <FiltroDeTipos tipos={tipos} valor={tipo} onChange={v => irPara({ tipo: v, page: 1 })} />
 
-            {erp && <BarraDoErp erp={erp} href={route('solicitacoes.setor.erp', { aba, tipo: tipo ?? undefined, busca: busca || undefined })} />}
+            <FiltroDePessoas pessoas={pessoasDoFiltro} valor={pessoa} onChange={v => irPara({ pessoa: v, page: 1 })}
+                explicacao={nome => `Os pedidos que ${nome} está fazendo ou já fez, e os que quem pediu escolheu para ${nome}.`} />
+
+            {erp && <BarraDoErp erp={erp} href={route('solicitacoes.setor.erp', { aba, tipo: tipo ?? undefined, pessoa: pessoa ?? undefined, busca: busca || undefined })} />}
 
             {solicitacoes.dados.length === 0 ? (
                 <div className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}><Vazio>{vazio}</Vazio></div>

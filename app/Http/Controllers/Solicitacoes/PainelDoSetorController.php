@@ -9,7 +9,9 @@ use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisoDoSetor;
 use App\Support\Solicitacoes\AvisosDaConta;
 use App\Support\Solicitacoes\FiltroDaLista;
+use App\Support\Solicitacoes\FiltroDePessoa;
 use App\Support\Solicitacoes\NovidadesDoPedido;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,9 +28,13 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  * ("só assume se ainda estiver aberta"): duas pessoas clicando ao mesmo tempo,
  * a segunda fica sabendo quem já assumiu, em vez de passar por cima.
  *
- * Filtros da fila: situação, tipo (os mais pedidos primeiro) e busca. Com um
- * tipo do ERP no filtro (ex.: "Acerto de estoque"), os itens dos pedidos da
- * lista saem num .txt para mandar ao ERP (ver ArquivoDoErp).
+ * Filtros da fila: situação, tipo (os mais pedidos primeiro), pessoa do setor
+ * (o que ela está fazendo ou fez e o que pediram para ela; ver FiltroDePessoa)
+ * e busca. Com um tipo do ERP no filtro (ex.: "Acerto de estoque"), os itens
+ * dos pedidos da lista saem num .txt para mandar ao ERP (ver ArquivoDoErp).
+ *
+ * Os pedidos que o setor FEZ a outros setores ficam em outra lista do painel
+ * (FeitosPeloSetorController).
  */
 class PainelDoSetorController extends Controller
 {
@@ -36,8 +42,9 @@ class PainelDoSetorController extends Controller
     {
         $setor = $this->setor($request);
         $filtro = FiltroDaLista::doPedido($request);
+        $pessoa = FiltroDePessoa::escolhida($request, $setor);
         $base = Solicitacao::where('setor_id', $setor->id);
-        $filtrada = $filtro->aplicar((clone $base)->with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas']));
+        $filtrada = $this->daPessoa($filtro->aplicar((clone $base)->with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas'])), $pessoa);
 
         $pagina = (clone $filtrada)->paginate(25)->withQueryString();
 
@@ -47,6 +54,9 @@ class PainelDoSetorController extends Controller
             'aba'       => $filtro->aba,
             'busca'     => $filtro->busca,
             'tipo'      => $filtro->tipo,
+            'pessoa'    => $pessoa,
+            // As pessoas do setor, com quantos pedidos cada uma tem (fazendo, feitos ou pedidos para ela).
+            'pessoasDoFiltro' => FiltroDePessoa::opcoesDaFila($setor),
             // Os tipos mais pedidos ao setor primeiro, com quantos pedidos cada um tem.
             'tipos'     => FiltroDaLista::tiposFrequentes($base, [$setor->id]),
             // Tipo do ERP no filtro: o resumo do .txt (quantos pedidos e itens).
@@ -67,8 +77,15 @@ class PainelDoSetorController extends Controller
     {
         $setor = $this->setor($request);
         $filtro = FiltroDaLista::doPedido($request);
+        $consulta = $this->daPessoa($filtro->aplicar(Solicitacao::where('setor_id', $setor->id)), FiltroDePessoa::escolhida($request, $setor));
 
-        return ArquivoDoErp::baixar($filtro->aplicar(Solicitacao::where('setor_id', $setor->id)), $filtro->tipoEscolhido([$setor->id]));
+        return ArquivoDoErp::baixar($consulta, $filtro->tipoEscolhido([$setor->id]));
+    }
+
+    /** Com uma pessoa no filtro, só os pedidos dela. */
+    private function daPessoa(Builder $consulta, ?int $pessoa): Builder
+    {
+        return $pessoa === null ? $consulta : FiltroDePessoa::naFila($consulta, $pessoa);
     }
 
     /**
