@@ -11,6 +11,7 @@ use App\Support\Solicitacoes\AvisoDoSetor;
 use App\Support\Solicitacoes\EscolhasDoPedido;
 use App\Support\Solicitacoes\FiltroDaLista;
 use App\Support\Solicitacoes\FormatoDoErp;
+use App\Support\Solicitacoes\NovidadesDoPedido;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -168,6 +169,7 @@ class TodasAsSolicitacoesController extends Controller
         });
 
         AvisoDoSetor::emitir($solicitacao, 'editada');
+        NovidadesDoPedido::emitir($solicitacao, $request->user()->id);
 
         return back()->with('sucesso', 'Pedido ' . Solicitacao::codigoLegivel($solicitacao->codigo) . ' corrigido.');
     }

@@ -9,7 +9,7 @@ import AtalhosDaFila, { atalhosDaFila, irParaSecao } from '@/Components/painel/A
 import MenuCompras, { AreaDeCompras, areasDeCompras, areasDeEstatisticas, MenuDeAreas } from '@/Components/painel/MenuCompras';
 import { AvisosDoSetorProvider, PilulaDoSetor } from '@/Components/solicitacoes/AvisosDoSetor';
 import AvisosDaConta from '@/Components/solicitacoes/AvisosDaConta';
-import AvisosDePronto from '@/Components/solicitacoes/AvisosDePronto';
+import NovidadesDoPedido from '@/Components/solicitacoes/NovidadesDoPedido';
 import Avatar from '@/Components/painel/Avatar';
 import Icone from '@/Components/painel/Icone';
 import usePendentesCadastro from '@/Components/cadastro/usePendentesCadastro';
@@ -168,10 +168,11 @@ export default function AuthenticatedLayout({
             pedido novo chegam em qualquer tela (cartão à esquerda, som próprio).
             Quem está na lista de um setor com a conta ligada recebe os pedidos
             para ela (AvisosDaConta), mesmo sem a senha do setor. E quem pediu fica
-            sabendo quando o pedido fica pronto (AvisosDePronto). */}
+            sabendo de cada mudança no pedido: alguém começou a fazer, ficou pronto,
+            foi recusado... (NovidadesDoPedido). */}
         <AvisosDoSetorProvider>
         <AvisosDaConta />
-        <AvisosDePronto />
+        <NovidadesDoPedido />
         <div className={`min-h-screen flex flex-col transition-colors duration-200 ${pageBg}`}>
 
             {/* ── NAVBAR ──

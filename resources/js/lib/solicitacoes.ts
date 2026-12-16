@@ -107,6 +107,22 @@ export const ROTULO_DO_EVENTO: Record<string, string> = {
     resolvida: 'Resolvido', recusada: 'Recusado', reaberta: 'Reaberto', editada: 'Corrigido pelo administrador',
 };
 
+/**
+ * O aviso para quem pediu, a cada mudança no pedido (o cartão na tela da
+ * conta e o aviso do Windows; ver NovidadesDoPedido). Nunca diz quem fez.
+ */
+export type MudancaDoPedido = 'assumida' | 'trocou' | 'devolvida' | 'resolvida' | 'recusada' | 'reaberta' | 'editada';
+
+export const AVISO_DA_MUDANCA: Record<MudancaDoPedido, { titulo: string; frase: string }> = {
+    assumida:  { titulo: 'Pedido em andamento', frase: 'O setor começou a fazer seu pedido' },
+    trocou:    { titulo: 'Pedido em andamento', frase: 'Outra pessoa do setor passou a fazer seu pedido' },
+    devolvida: { titulo: 'Pedido de volta na fila', frase: 'Seu pedido voltou para a fila do setor' },
+    resolvida: { titulo: 'Pedido pronto', frase: 'Seu pedido foi resolvido' },
+    recusada:  { titulo: 'Pedido recusado', frase: 'O setor não vai fazer seu pedido' },
+    reaberta:  { titulo: 'Pedido reaberto', frase: 'Seu pedido foi reaberto e voltou para a fila do setor' },
+    editada:   { titulo: 'Pedido corrigido', frase: 'O administrador corrigiu seu pedido' },
+};
+
 /** Os nomes de cada situação: para quem pediu, e para o setor. */
 export const STATUS_PUBLICO: Record<StatusSolicitacao, string> = {
     aberta: 'Recebido, esperando o setor',

@@ -8,20 +8,30 @@ import DesfazerPedido from '@/Components/solicitacoes/DesfazerPedido';
 import { somLigado } from '@/Components/solicitacoes/AvisosDoSetor';
 import { biparSolicitacao } from '@/lib/som';
 
-import { dataHora, guardarCodigo, SolicitacaoPublica } from '@/lib/solicitacoes';
+import { AVISO_DA_MUDANCA, dataHora, guardarCodigo, MudancaDoPedido, SolicitacaoPublica, StatusSolicitacao, textoDasLojas } from '@/lib/solicitacoes';
 
 /**
  * A página do pedido, aberta pelo link que a pessoa recebeu. Mostra em que pé
- * está, nunca quem está fazendo. Enquanto o pedido não termina, a página se
- * atualiza sozinha.
+ * está, nunca quem está fazendo. A página se atualiza sozinha (devagar depois
+ * que o pedido termina, para ver se foi reaberto).
  *
- * Ficou pronto (resolvido): a página ganha o quadro verde "Pedido pronto" e,
- * se o pedido terminou com a página aberta, toca o som e avisa no Windows.
- * Com a conta do sistema aberta quem avisa é o aviso da conta (AvisosDePronto),
- * em qualquer tela; aqui é para quem pediu sem conta.
+ * Ficou pronto (resolvido): a página ganha o quadro verde "Pedido pronto".
+ * Qualquer mudança com a página aberta (alguém começou a fazer, ficou pronto,
+ * foi recusado, voltou para a fila, foi corrigido) toca o som e avisa no
+ * Windows. Com a conta do sistema aberta quem avisa é o aviso da conta
+ * (NovidadesDoPedido), em qualquer tela; aqui é para quem pediu sem conta.
  */
 
 const ATUALIZAR = 30_000;
+/** Pedido terminado: confere de vez em quando, só para ver se foi reaberto. */
+const ATUALIZAR_TERMINADO = 120_000;
+
+/** O que mudou entre duas atualizações da página (a página não sabe quem fez nem vê a troca de pessoa). */
+function aMudanca(antes: StatusSolicitacao, agora: StatusSolicitacao): MudancaDoPedido {
+    if (antes === agora) return 'editada';
+    if (agora === 'aberta') return antes === 'em_andamento' ? 'devolvida' : 'reaberta';
+    return agora === 'em_andamento' ? 'assumida' : agora;
+}
 
 export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: SolicitacaoPublica; nova: boolean }) {
     const { p } = usePaletas();
@@ -31,30 +41,34 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
 
     useEffect(() => guardarCodigo(s.codigo), [s.codigo]);
 
-    // Ficou pronto com a página aberta: som e aviso do Windows (só sem conta).
-    const statusAntes = useRef(s.status);
+    // Mudou com a página aberta: som e aviso do Windows (só sem conta).
+    const assinatura = JSON.stringify([s.status, s.tipo, s.descricao, s.prioridade, s.paraQuem, textoDasLojas(s.lojas), s.resposta]);
+    const antes = useRef({ codigo: s.codigo, status: s.status, assinatura });
     useEffect(() => {
-        const antes = statusAntes.current;
-        statusAntes.current = s.status;
-        if (antes === s.status || s.status !== 'resolvida' || temConta) return;
+        const anterior = antes.current;
+        antes.current = { codigo: s.codigo, status: s.status, assinatura };
+        // Abriu outro pedido na mesma página: não é mudança.
+        if (anterior.codigo !== s.codigo || anterior.assinatura === assinatura || temConta) return;
         if (somLigado()) biparSolicitacao();
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            const { titulo, frase } = AVISO_DA_MUDANCA[aMudanca(anterior.status, s.status)];
+            const rotulo = s.status === 'recusada' ? 'Motivo' : 'Resposta';
             try {
-                const aviso = new Notification(`Pedido pronto · ${s.setor ?? 'Solicitações'}`, {
-                    body: `${s.tipo ?? 'Seu pedido'} foi resolvido.${s.resposta ? `\nResposta: ${s.resposta}` : ''}`,
-                    tag: `solicitacao-pronta-${s.codigo}`,
+                const aviso = new Notification(`${titulo} · ${s.setor ?? 'Solicitações'}`, {
+                    body: `${frase}.${s.tipo ? `\n${s.tipo}` : ''}${s.resposta ? `\n${rotulo}: ${s.resposta}` : ''}`,
+                    // O mesmo do aviso da conta: uma mudança nova no pedido troca o aviso dele.
+                    tag: `solicitacao-novidade-${s.codigo}`,
                     icon: '/favicon-32.png',
                 });
                 aviso.onclick = () => { window.focus(); aviso.close(); };
-            } catch { /* o quadro verde na página continua */ }
+            } catch { /* a página mostra a mudança do mesmo jeito */ }
         }
-    }, [s.status, s.setor, s.tipo, s.resposta, s.codigo, temConta]);
+    }, [assinatura, s.status, s.setor, s.tipo, s.resposta, s.codigo, temConta]);
 
     useEffect(() => {
-        if (terminou) return;
         const t = window.setInterval(() => {
             if (document.visibilityState === 'visible') router.reload({ only: ['solicitacao'] });
-        }, ATUALIZAR);
+        }, terminou ? ATUALIZAR_TERMINADO : ATUALIZAR);
         return () => window.clearInterval(t);
     }, [terminou]);
 
@@ -161,8 +175,7 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
 
 /**
  * Para quem pediu sem conta: o navegador avisa no Windows quando o pedido
- * ficar pronto (com esta página aberta). Some quando já está ligado ou
- * bloqueado.
+ * mudar (com esta página aberta). Some quando já está ligado ou bloqueado.
  */
 function LigarAvisoDoWindows() {
     const { p } = usePaletas();
@@ -173,7 +186,7 @@ function LigarAvisoDoWindows() {
     return (
         <button type="button" onClick={async () => { try { setPermissao(await Notification.requestPermission()); } catch { /* */ } }}
             className="font-semibold underline" style={{ color: p.ACCENT }}>
-            Avisar no Windows quando ficar pronto
+            Avisar no Windows quando o pedido mudar
         </button>
     );
 }

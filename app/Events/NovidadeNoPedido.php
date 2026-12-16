@@ -8,11 +8,12 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 
 /**
- * O setor marcou como resolvido um pedido que esta conta fez: vai para o canal
- * pessoal da conta (`usuario.{id}`, que a tela já escuta). Leva só o número
- * do pedido; a tela busca o resto (ver AvisosDePronto).
+ * Um pedido que esta conta fez mudou (alguém começou a fazer, ficou pronto,
+ * foi recusado, voltou para a fila...): vai para o canal pessoal da conta
+ * (`usuario.{id}`, que a tela já escuta). Leva só o número do pedido; a tela
+ * busca o resto (ver NovidadesDoPedido).
  */
-class SolicitacaoPronta implements ShouldBroadcastNow
+class NovidadeNoPedido implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets;
 
@@ -25,7 +26,7 @@ class SolicitacaoPronta implements ShouldBroadcastNow
 
     public function broadcastAs(): string
     {
-        return 'SolicitacaoPronta';
+        return 'NovidadeNoPedido';
     }
 
     public function broadcastWith(): array

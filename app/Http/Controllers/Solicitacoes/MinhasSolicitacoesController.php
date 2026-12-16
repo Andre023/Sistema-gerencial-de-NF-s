@@ -8,8 +8,8 @@ use App\Models\SolicitacaoSetor;
 use App\Models\User;
 use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisosDaConta;
-use App\Support\Solicitacoes\AvisosDePronto;
 use App\Support\Solicitacoes\FiltroDaLista;
+use App\Support\Solicitacoes\NovidadesDoPedido;
 use App\Support\Solicitacoes\SessaoDoSetor;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -106,12 +106,20 @@ class MinhasSolicitacoesController extends Controller
         return response()->json(AvisosDaConta::avisos($request->user(), $depois));
     }
 
-    /** Para o aviso de "pedido pronto" na tela de quem pediu: os resolvidos depois do último que a tela conhecia. */
+    /** Para o aviso na tela de quem pediu: os pedidos que mudaram depois da última mudança que a tela conhecia. */
+    public function novidades(Request $request): JsonResponse
+    {
+        $depois = $request->filled('depois') ? max(0, (int) $request->query('depois')) : null;
+
+        return response()->json(NovidadesDoPedido::novidades($request->user(), $depois));
+    }
+
+    /** O endereço de antes (só o "pedido pronto"), para as telas abertas antes desta versão. */
     public function prontas(Request $request): JsonResponse
     {
         $depois = $request->filled('depois') ? max(0, (int) $request->query('depois')) : null;
 
-        return response()->json(AvisosDePronto::avisos($request->user(), $depois));
+        return response()->json(NovidadesDoPedido::prontas($request->user(), $depois));
     }
 
     /** A lista pedida; fora de um setor, só "Feitos por mim". */
