@@ -1,10 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import { Cartao, usePaletas } from '@/Components/padaria/ui';
 import { BotaoCopiar, ChipPrioridade, ChipStatus, SeloDasLojas, useQuemEsta } from '@/Components/solicitacoes/ui';
 import LayoutPublico from '@/Components/solicitacoes/LayoutPublico';
 import { inicioDoCaminho } from '@/Components/solicitacoes/Caminho';
 import DesfazerPedido from '@/Components/solicitacoes/DesfazerPedido';
+import { somLigado } from '@/Components/solicitacoes/AvisosDoSetor';
+import { biparSolicitacao } from '@/lib/som';
 
 import { dataHora, guardarCodigo, SolicitacaoPublica } from '@/lib/solicitacoes';
 
@@ -12,6 +14,11 @@ import { dataHora, guardarCodigo, SolicitacaoPublica } from '@/lib/solicitacoes'
  * A página do pedido, aberta pelo link que a pessoa recebeu. Mostra em que pé
  * está, nunca quem está fazendo. Enquanto o pedido não termina, a página se
  * atualiza sozinha.
+ *
+ * Ficou pronto (resolvido): a página ganha o quadro verde "Pedido pronto" e,
+ * se o pedido terminou com a página aberta, toca o som e avisa no Windows.
+ * Com a conta do sistema aberta quem avisa é o aviso da conta (AvisosDePronto),
+ * em qualquer tela; aqui é para quem pediu sem conta.
  */
 
 const ATUALIZAR = 30_000;
@@ -23,6 +30,25 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
     const terminou = s.status === 'resolvida' || s.status === 'recusada';
 
     useEffect(() => guardarCodigo(s.codigo), [s.codigo]);
+
+    // Ficou pronto com a página aberta: som e aviso do Windows (só sem conta).
+    const statusAntes = useRef(s.status);
+    useEffect(() => {
+        const antes = statusAntes.current;
+        statusAntes.current = s.status;
+        if (antes === s.status || s.status !== 'resolvida' || temConta) return;
+        if (somLigado()) biparSolicitacao();
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+                const aviso = new Notification(`Pedido pronto · ${s.setor ?? 'Solicitações'}`, {
+                    body: `${s.tipo ?? 'Seu pedido'} foi resolvido.${s.resposta ? `\nResposta: ${s.resposta}` : ''}`,
+                    tag: `solicitacao-pronta-${s.codigo}`,
+                    icon: '/favicon-32.png',
+                });
+                aviso.onclick = () => { window.focus(); aviso.close(); };
+            } catch { /* o quadro verde na página continua */ }
+        }
+    }, [s.status, s.setor, s.tipo, s.resposta, s.codigo, temConta]);
 
     useEffect(() => {
         if (terminou) return;
@@ -54,6 +80,16 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
                         <code className="min-w-0 flex-1 truncate rounded-md px-3 py-2 text-sm" style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>{link}</code>
                         <BotaoCopiar texto={link} primario />
                     </div>
+                </section>
+            )}
+
+            {s.status === 'resolvida' && (
+                <section className="rounded-xl px-4 py-3 sm:px-5" role="status"
+                    style={{ backgroundColor: p.SURFACE, backgroundImage: `linear-gradient(${p.GREEN}1f, ${p.GREEN}1f)`, border: `1px solid ${p.GREEN}`, borderLeft: `4px solid ${p.GREEN}` }}>
+                    <h1 className="text-base font-semibold" style={{ color: p.GREEN }}>✓ Pedido pronto</h1>
+                    <p className="mt-0.5 text-sm" style={{ color: p.TEXT }}>
+                        {s.setor ? `O setor ${s.setor}` : 'O setor'} marcou este pedido como resolvido{s.concluidaEm ? ` em ${dataHora(s.concluidaEm)}` : ''}.
+                    </p>
                 </section>
             )}
 
@@ -107,7 +143,12 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
                         </div>
                     )} />
 
-                {!terminou && <p className="mt-5 text-xs" style={{ color: p.MUTED }}>Esta página se atualiza sozinha enquanto estiver aberta.</p>}
+                {!terminou && (
+                    <p className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" style={{ color: p.MUTED }}>
+                        Esta página se atualiza sozinha enquanto estiver aberta.
+                        {!temConta && <LigarAvisoDoWindows />}
+                    </p>
+                )}
             </Cartao>
 
             <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
@@ -115,5 +156,24 @@ export default function Acompanhar({ solicitacao: s, nova }: { solicitacao: Soli
                 <Link href={route('solicitacoes.publico.buscar')} className="font-medium" style={{ color: p.ACCENT }}>Meus pedidos neste aparelho</Link>
             </div>
         </LayoutPublico>
+    );
+}
+
+/**
+ * Para quem pediu sem conta: o navegador avisa no Windows quando o pedido
+ * ficar pronto (com esta página aberta). Some quando já está ligado ou
+ * bloqueado.
+ */
+function LigarAvisoDoWindows() {
+    const { p } = usePaletas();
+    const suportado = typeof Notification !== 'undefined';
+    const [permissao, setPermissao] = useState<NotificationPermission>(suportado ? Notification.permission : 'denied');
+    if (!suportado || permissao !== 'default') return null;
+
+    return (
+        <button type="button" onClick={async () => { try { setPermissao(await Notification.requestPermission()); } catch { /* */ } }}
+            className="font-semibold underline" style={{ color: p.ACCENT }}>
+            Avisar no Windows quando ficar pronto
+        </button>
     );
 }

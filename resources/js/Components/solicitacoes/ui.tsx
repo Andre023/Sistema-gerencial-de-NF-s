@@ -247,11 +247,15 @@ const LEGENDA_DA_DEMORA = `Amarelo: menos de ${DEMORA.laranja / 24} dia. Laranja
 /**
  * O cartão de um pedido na lista. Em aberto (na fila ou sendo feito), a borda
  * e o fundo ganham a cor da demora: amarelo, laranja e vermelho conforme os
- * dias passam, para saltar aos olhos o que está demorando. Resolvido ou
- * recusado fica neutro. O vermelho ganha um contorno a mais (outline, que não
- * empurra o layout nem apaga a sombra do passar do mouse).
+ * dias passam, para saltar aos olhos o que está demorando. Resolvido fica
+ * VERDE (pedido de 16/12/2026); recusado fica neutro. O vermelho ganha um
+ * contorno a mais (outline, que não empurra o layout nem apaga a sombra do
+ * passar do mouse).
  */
 export function estiloDoCartao(s: { criadaEm: string | null; status: StatusSolicitacao }, p: Palette, agora: number): CSSProperties {
+    if (s.status === 'resolvida') {
+        return { backgroundColor: p.SURFACE, backgroundImage: `linear-gradient(${p.GREEN}14, ${p.GREEN}14)`, border: `1px solid ${p.GREEN}99` };
+    }
     const nivel = nivelDaDemora(s.criadaEm, s.status, agora);
     if (!nivel) return { background: p.SURFACE, border: `1px solid ${p.BORDER}` };
     const cor = corDaDemora(nivel, p);

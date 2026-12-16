@@ -59,7 +59,11 @@ export default function Buscar({ naoEncontrado }: { naoEncontrado: string | null
                 ) : (
                     <ul>
                         {lista.map((s, i) => (
-                            <li key={s.codigo} className="flex items-start gap-3 px-4 py-3" style={{ borderTop: i ? `1px solid ${p.BORDER}` : undefined }}>
+                            <li key={s.codigo} className="flex items-start gap-3 px-4 py-3" style={{
+                                borderTop: i ? `1px solid ${p.BORDER}` : undefined,
+                                // Pronto (resolvido): a linha fica verde, como os cartões das listas.
+                                ...(s.status === 'resolvida' ? { background: p.GREEN + '14', boxShadow: `inset 4px 0 0 ${p.GREEN}` } : {}),
+                            }}>
                                 <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="min-w-0 flex-1">
                                     <span className="flex flex-wrap items-center gap-2">
                                         <ChipStatus status={s.status} visao="publica" />

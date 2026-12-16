@@ -8,6 +8,7 @@ use App\Models\SolicitacaoSetor;
 use App\Models\User;
 use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisosDaConta;
+use App\Support\Solicitacoes\AvisosDePronto;
 use App\Support\Solicitacoes\FiltroDaLista;
 use App\Support\Solicitacoes\SessaoDoSetor;
 use Illuminate\Database\Eloquent\Builder;
@@ -103,6 +104,14 @@ class MinhasSolicitacoesController extends Controller
         $depois = $request->filled('depois') ? max(0, (int) $request->query('depois')) : null;
 
         return response()->json(AvisosDaConta::avisos($request->user(), $depois));
+    }
+
+    /** Para o aviso de "pedido pronto" na tela de quem pediu: os resolvidos depois do último que a tela conhecia. */
+    public function prontas(Request $request): JsonResponse
+    {
+        $depois = $request->filled('depois') ? max(0, (int) $request->query('depois')) : null;
+
+        return response()->json(AvisosDePronto::avisos($request->user(), $depois));
     }
 
     /** A lista pedida; fora de um setor, só "Feitos por mim". */

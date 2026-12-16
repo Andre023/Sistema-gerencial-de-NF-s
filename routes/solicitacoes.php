@@ -76,6 +76,8 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
     // Os avisos de pedido novo na tela de quem está na lista de um setor. Sem a
     // trava da tela: o aviso chega em qualquer tela do sistema.
     Route::get('/avisos', [MinhasSolicitacoesController::class, 'avisos'])->middleware('throttle:120,1')->name('avisos');
+    // O aviso de "pedido pronto" para quem pediu: também em qualquer tela do sistema.
+    Route::get('/prontas', [MinhasSolicitacoesController::class, 'prontas'])->middleware('throttle:120,1')->name('prontas');
 
     Route::middleware('can:gerenciar-solicitacoes')->prefix('setores')->name('setores.')->group(function () {
         Route::get('/', [SetoresController::class, 'index'])->name('index');
