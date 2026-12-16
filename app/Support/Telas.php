@@ -39,7 +39,8 @@ final class Telas
         self::COTACAO      => ['Cotação', 'A cotação CEASA de Mercearia, Bebidas e Frios.'],
         // Nova em 16/12/2026: nenhum perfil nasce com ela, então no começo só
         // o administrador vê. Quem marca o recebimento continua vindo do papel.
-        self::CHEGADAS     => ['Chegadas', 'A planilha de chegada dos caminhões: a fase da nota (sozinha, pela fila) e a do recebimento.'],
+        // O menu chama de "Caminhões" (pedido de 16/12/2026); a chave continua 'chegadas'.
+        self::CHEGADAS     => ['Caminhões', 'A planilha de chegada dos caminhões: a fase da nota (sozinha, pela fila) e a do recebimento.'],
     ];
 
     /**

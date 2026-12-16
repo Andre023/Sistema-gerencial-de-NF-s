@@ -421,6 +421,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/destinos-cotacao/{opcao}',   [\App\Http\Controllers\DestinosDaCotacaoController::class, 'update'])->name('destinos-cotacao.update');
         Route::delete('/destinos-cotacao/{opcao}',  [\App\Http\Controllers\DestinosDaCotacaoController::class, 'destroy'])->name('destinos-cotacao.destroy');
 
+        // Caminhões: as opções da tela (notas no "Iniciar recebimento", número das notas, começar do zero)
+        Route::get('/caminhoes',          [\App\Http\Controllers\CaminhoesController::class, 'index'])->name('caminhoes');
+        Route::patch('/caminhoes',        [\App\Http\Controllers\CaminhoesController::class, 'update'])->name('caminhoes.update');
+        Route::post('/caminhoes/comeco',  [\App\Http\Controllers\CaminhoesController::class, 'comeco'])->name('caminhoes.comeco');
+
         // Conferentes: quem recebe os caminhões (o "Iniciar recebimento" de Chegadas escolhe daqui)
         Route::get('/conferentes',                  [\App\Http\Controllers\ConferentesController::class, 'index'])->name('conferentes');
         Route::post('/conferentes',                 [\App\Http\Controllers\ConferentesController::class, 'store'])->name('conferentes.store');

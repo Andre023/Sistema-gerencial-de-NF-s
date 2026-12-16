@@ -26,7 +26,9 @@ type Estado = 'pendente' | 'cancelada' | 'aguardando' | 'iniciado' | 'recebida';
 
 interface NotaDaChegada {
     id: number;
-    numero: string;
+    /** null com a opção "não mostrar o número das notas" (Configurações › Caminhões). */
+    numero: string | null;
+    fornecedor: string;
     loja: number;
     chegou_em: string;
     liberada_em: string | null;
@@ -64,6 +66,16 @@ interface Props {
     /** Os conferentes ativos (Configurações › Conferentes), para os botões do "Iniciar recebimento". */
     conferentes: { id: number; nome: string }[];
     janela: number;
+    opcoes: Opcoes;
+}
+
+/** Configurações › Caminhões. */
+interface Opcoes {
+    /** O "Iniciar recebimento" mostra as notas com caixinhas (confirmar, tirar, juntar). */
+    notasNoInicio: boolean;
+    esconderNumeros: boolean;
+    /** "Começar do zero": só entra o que chegou a partir daqui. */
+    comecaEm: string | null;
 }
 
 interface Cor { fundo: string; texto: string; borda: string; ponto: string }
@@ -133,7 +145,7 @@ function lerLojas(): number[] {
     }
 }
 
-export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, janela }: Props) {
+export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, janela, opcoes: opcoesIniciais }: Props) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const { can } = usePage().props.auth;
@@ -141,6 +153,10 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
 
     const [lista, setLista] = useState<Caminhao[]>(chegadas);
     useEffect(() => setLista(chegadas), [chegadas]);
+
+    // As opções vêm junto com cada lista nova: mudou em Configurações, vale aqui na hora.
+    const [opcoes, setOpcoes] = useState<Opcoes>(opcoesIniciais);
+    useEffect(() => setOpcoes(opcoesIniciais), [opcoesIniciais]);
 
     const [lojasSel, setLojasSel] = useState<number[]>(() => lerLojas().filter(l => lojas.includes(l)));
     useEffect(() => { localStorage.setItem(CHAVE_LOJAS, JSON.stringify(lojasSel)); }, [lojasSel]);
@@ -150,6 +166,8 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     const [ocupado, setOcupado] = useState<string | null>(null);
     const [iniciando, setIniciando] = useState<Caminhao | null>(null);
     const [conferenteId, setConferenteId] = useState<number | null>(null);
+    /** As notas marcadas no "Iniciar recebimento" (com a opção de mostrar as notas). */
+    const [marcadas, setMarcadas] = useState<number[]>([]);
 
     const ehHoje = data === hoje;
 
@@ -173,6 +191,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         try {
             const { data: r } = await window.axios.get(route('chegadas.dados', { data: dataRef.current }));
             setLista(r.chegadas ?? []);
+            if (r.opcoes) setOpcoes(r.opcoes);
         } catch { /* fica o que está na tela */ }
     }, []);
 
@@ -229,11 +248,13 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         try {
             const { data: r } = await window.axios.post(url, corpo);
             setLista(r.chegadas ?? []);
+            if (r.opcoes) setOpcoes(r.opcoes);
             avisar({ sucesso: r.mensagem });
             return true;
         } catch (e: any) {
             const r = e?.response?.data;
             if (r?.chegadas) setLista(r.chegadas);
+            if (r?.opcoes) setOpcoes(r.opcoes);
             avisar({ erro: r?.erro ?? r?.message ?? 'Não foi possível salvar. Tente de novo.' });
             return false;
         } finally {
@@ -243,9 +264,8 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
 
     const confirmarInicio = async () => {
         if (!iniciando) return;
-        const ok = await agir(iniciando.chave, route('chegadas.iniciar'), {
-            data, notas: iniciando.notas.map(n => n.id), conferente_id: conferenteId,
-        });
+        const notas = opcoes.notasNoInicio ? marcadas : iniciando.notas.map(n => n.id);
+        const ok = await agir(iniciando.chave, route('chegadas.iniciar'), { data, notas, conferente_id: conferenteId });
         if (ok) setIniciando(null);
         // Recusado: a lista de conferentes pode ter mudado (alguém desativou
         // ou apagou em Configurações). Busca a lista nova sem recarregar a tela.
@@ -257,7 +277,13 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         if (conferenteId !== null && !conferentes.some(c => c.id === conferenteId)) setConferenteId(null);
     }, [conferentes, conferenteId]);
 
-    const abrirInicio = (c: Caminhao) => { setConferenteId(null); setIniciando(c); };
+    const abrirInicio = (c: Caminhao) => { setConferenteId(null); setMarcadas(c.notas.map(n => n.id)); setIniciando(c); };
+    const alternarNota = (id: number) => setMarcadas(m => (m.includes(id) ? m.filter(x => x !== id) : [...m, id]));
+
+    // Outras linhas azuis, para juntar notas de outro fornecedor que veio no mesmo caminhão.
+    const outrasAzuis = iniciando ? lista.filter(c => c.estado === 'aguardando' && c.recebimento_id === null && c.chave !== iniciando.chave) : [];
+    const todasAsNotas = iniciando ? [...iniciando.notas, ...outrasAzuis.flatMap(c => c.notas)] : [];
+    const ativasMarcadas = todasAsNotas.filter(n => marcadas.includes(n.id) && !n.cancelada_em).length;
 
     const irParaDia = (d: string) => router.get(route('chegadas.index'), d === hoje ? {} : { data: d }, { preserveScroll: false });
 
@@ -310,8 +336,32 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         return { texto: '', cards: [] };
     };
 
-    const notasTexto = (c: Caminhao) =>
-        c.notas.map(n => `NF ${n.numero} · Loja ${loja2(n.loja)}${n.cancelada_em ? ' (cancelada)' : ''}`).join(', ');
+    // Com "não mostrar o número das notas", a linha diz só quantas notas e de quais lojas.
+    const notasTexto = (c: Caminhao) => {
+        if (c.notas.some(n => n.numero === null)) {
+            const canceladas = c.notas.filter(n => n.cancelada_em).length;
+            return `${c.notas.length} ${c.notas.length === 1 ? 'nota' : 'notas'} · ${c.lojas.length === 1 ? 'Loja' : 'Lojas'} ${c.lojas.map(loja2).join(', ')}`
+                + (canceladas ? ` (${canceladas} ${canceladas === 1 ? 'cancelada' : 'canceladas'})` : '');
+        }
+        return c.notas.map(n => `NF ${n.numero} · Loja ${loja2(n.loja)}${n.cancelada_em ? ' (cancelada)' : ''}`).join(', ');
+    };
+
+    /** Uma nota na lista de caixinhas do "Iniciar recebimento". */
+    const notaNaLista = (n: NotaDaChegada, comFornecedor: boolean) => {
+        const on = marcadas.includes(n.id);
+        return (
+            <label key={n.id} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm cursor-pointer"
+                style={{ background: on ? p.ACCENT + '14' : p.SURFACE, border: `1px solid ${on ? p.ACCENT : p.BORDER}`, color: p.TEXT }}>
+                <input type="checkbox" checked={on} onChange={() => alternarNota(n.id)} className="rounded" />
+                <span className="min-w-0 flex-1">
+                    {comFornecedor && <span className="font-medium">{n.fornecedor} · </span>}
+                    {n.numero !== null && <>NF {n.numero} · </>}Loja {loja2(n.loja)}
+                    <span style={{ color: p.MUTED }}> · chegou {hora(n.chegou_em)}</span>
+                    {n.cancelada_em && <span style={{ color: p.MUTED }}> (cancelada)</span>}
+                </span>
+            </label>
+        );
+    };
 
     // ── Peças de tela ────────────────────────────────────────────────────────
     const pilula = (estado: Estado, texto?: string) => {
@@ -398,15 +448,35 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
 
     return (
         <AuthenticatedLayout header={null}>
-            <Head title="Chegadas" />
+            <Head title="Caminhões" />
 
             <Modal aberto={!!iniciando} onFechar={() => setIniciando(null)} titulo="Iniciar recebimento" p={p}>
                 {iniciando && (
                     <form className="space-y-4" onSubmit={e => { e.preventDefault(); confirmarInicio(); }}>
                         <div>
                             <div className="text-sm font-semibold" style={{ color: p.TEXT }}>{iniciando.fornecedor}</div>
-                            <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>{notasTexto(iniciando)}</div>
+                            {!opcoes.notasNoInicio && <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>{notasTexto(iniciando)}</div>}
                         </div>
+                        {opcoes.notasNoInicio && (
+                            <fieldset className="space-y-2">
+                                <legend className="text-sm font-medium mb-1" style={{ color: p.TEXT }}>Notas deste caminhão</legend>
+                                <p className="text-xs" style={{ color: p.MUTED }}>
+                                    Deixe marcadas só as que vieram neste caminhão. A que você desmarcar volta a ser outra linha.
+                                </p>
+                                <div className="space-y-1.5">{iniciando.notas.map(n => notaNaLista(n, false))}</div>
+                                {outrasAzuis.length > 0 && (
+                                    <details className="rounded-lg" open={outrasAzuis.some(c => c.notas.some(n => marcadas.includes(n.id)))}
+                                        style={{ border: `1px dashed ${p.BORDER}` }}>
+                                        <summary className="cursor-pointer px-3 py-2 text-sm font-medium" style={{ color: p.ACCENT }}>
+                                            Veio nota de outro fornecedor neste caminhão? Juntar de outra linha azul ({outrasAzuis.length})
+                                        </summary>
+                                        <div className="space-y-1.5 px-2 pb-2 max-h-60 overflow-y-auto">
+                                            {outrasAzuis.flatMap(c => c.notas.map(n => notaNaLista(n, true)))}
+                                        </div>
+                                    </details>
+                                )}
+                            </fieldset>
+                        )}
                         <fieldset className="space-y-2">
                             <legend className="text-sm font-medium mb-2" style={{ color: p.TEXT }}>
                                 Quem vai conferir? <span className="font-normal" style={{ color: p.MUTED }}>(opcional)</span>
@@ -447,10 +517,12 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                 style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
                                 Cancelar
                             </button>
-                            <button type="submit" disabled={ocupado === iniciando.chave}
+                            <button type="submit" disabled={ocupado === iniciando.chave || (opcoes.notasNoInicio && ativasMarcadas === 0)}
+                                title={opcoes.notasNoInicio && ativasMarcadas === 0 ? 'Marque pelo menos uma nota' : undefined}
                                 className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
                                 style={{ background: p.ACCENT }}>
-                                {ocupado === iniciando.chave ? 'Iniciando…' : 'Iniciar recebimento'}
+                                {ocupado === iniciando.chave ? 'Iniciando…'
+                                    : opcoes.notasNoInicio ? `Iniciar recebimento (${ativasMarcadas} ${ativasMarcadas === 1 ? 'nota' : 'notas'})` : 'Iniciar recebimento'}
                             </button>
                         </div>
                     </form>
@@ -524,6 +596,16 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                         {lojasSel.length ? `Mostrando ${lojasSel.length === 1 ? 'a loja' : 'as lojas'} ${lojasSel.map(loja2).join(', ')}.` : 'Nenhuma marcada: mostrando todas.'}
                     </span>
                 </div>
+
+                {/* ── "Começar do zero" (Configurações › Caminhões) ────────────── */}
+                {opcoes.comecaEm && format(parseISO(opcoes.comecaEm), 'yyyy-MM-dd') >= data && (
+                    <p className="text-[13px] rounded-lg px-3 py-2" style={{ color: p.MUTED, background: p.SURFACE, border: `1px dashed ${p.BORDER}` }}>
+                        {format(parseISO(opcoes.comecaEm), 'yyyy-MM-dd') === data
+                            ? <>A tela começou do zero às <strong>{hora(opcoes.comecaEm)}</strong>: mostra só o que chegou a partir daí.</>
+                            : <>A tela começou do zero em <strong>{format(parseISO(opcoes.comecaEm), 'dd/MM')} às {hora(opcoes.comecaEm)}</strong>: este dia não aparece.</>}
+                        {can.gerenciarConfiguracoes && <> Dá para mudar em <a href={route('configuracoes.caminhoes')} className="underline" style={{ color: p.ACCENT }}>Configurações › Caminhões</a>.</>}
+                    </p>
+                )}
 
                 {/* ── Números do dia ────────────────────────────────────────── */}
                 <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">

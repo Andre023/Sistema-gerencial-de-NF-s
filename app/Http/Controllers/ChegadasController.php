@@ -8,6 +8,7 @@ use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
 use App\Models\Nota;
 use App\Support\Chegadas\ChegadasDoDia;
+use App\Support\Chegadas\OpcoesDosCaminhoes;
 use App\Support\Chegadas\PlanilhaDasChegadas;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -43,13 +44,17 @@ class ChegadasController extends Controller
             'chegadas'    => ChegadasDoDia::caminhoes($data),
             'conferentes' => ChegadaConferente::paraEscolher(),
             'janela'      => ChegadasDoDia::JANELA_MINUTOS,
+            'opcoes'      => OpcoesDosCaminhoes::paraTela(),
         ]);
     }
 
     /** A lista do dia, para a tela se atualizar sem recarregar a página. */
     public function dados(Request $request): JsonResponse
     {
-        return response()->json(['chegadas' => ChegadasDoDia::caminhoes($this->dia($request))]);
+        return response()->json([
+            'chegadas' => ChegadasDoDia::caminhoes($this->dia($request)),
+            'opcoes'   => OpcoesDosCaminhoes::paraTela(),
+        ]);
     }
 
     public function excel(Request $request): RespostaHttp
@@ -71,10 +76,15 @@ class ChegadasController extends Controller
     }
 
     /**
-     * "Iniciar recebimento" numa linha azul.
+     * "Iniciar recebimento".
      *
-     * A tela manda as notas da linha que a pessoa viu. O servidor monta o dia
-     * de novo e só aceita se essa linha ainda existe igual e está azul: se
+     * A tela manda as notas do caminhão. Com a opção "mostrar as notas no
+     * Iniciar recebimento" (Configurações › Caminhões), são as que a doca
+     * marcou: dá para tirar nota que não veio e juntar notas de outras linhas
+     * azuis (outro fornecedor no mesmo caminhão). Cada nota tem que estar no
+     * dia, livre (fora de outro recebimento) e, se não foi cancelada, liberada.
+     *
+     * Com a opção desligada, vale a linha inteira que o sistema montou: se
      * entrou nota nova no caminhão, ou alguém já iniciou, a tela é atualizada
      * e a pessoa vê o que mudou.
      */
@@ -94,19 +104,45 @@ class ChegadasController extends Controller
 
         $data = $dados['data'];
         $pedidas = collect($dados['notas'])->map(fn($id) => (int) $id)->unique()->sort()->values()->all();
+        $grupos = ChegadasDoDia::montar($data);
 
-        $grupo = collect(ChegadasDoDia::montar($data))->first(function (array $g) use ($pedidas) {
-            $ids = collect($g['notas'])->map(fn($x) => $x['nota']->id)->sort()->values()->all();
+        if (OpcoesDosCaminhoes::notasNoInicio()) {
+            // As notas livres do dia (linhas que ainda não começaram).
+            $livres = collect($grupos)->filter(fn(array $g) => $g['recebimento'] === null)
+                ->flatMap(fn(array $g) => $g['notas'])
+                ->keyBy(fn(array $x) => $x['nota']->id);
 
-            return $g['recebimento'] === null && $ids === $pedidas;
-        });
+            if (collect($pedidas)->contains(fn($id) => ! $livres->has($id))) {
+                return $this->recusar($data, 'Alguma dessas notas mudou enquanto você olhava (já entrou em outro recebimento ou saiu do dia). A tela foi atualizada.');
+            }
 
-        if (! $grupo) {
-            return $this->recusar($data, 'Esta linha mudou enquanto você olhava (entrou nota nova ou alguém já iniciou). A tela foi atualizada.');
-        }
+            $escolhidas = array_map(fn($id) => $livres[$id], $pedidas);
+            $ativas = array_filter($escolhidas, fn(array $x) => $x['nota']->cancelada_em === null);
 
-        if (ChegadasDoDia::estado($grupo) !== ChegadasDoDia::AGUARDANDO) {
-            return $this->recusar($data, 'Só dá para iniciar o recebimento quando todas as notas do caminhão estão liberadas.');
+            if ($ativas === []) {
+                return $this->recusar($data, 'Escolha pelo menos uma nota que não foi cancelada.');
+            }
+            foreach ($ativas as $x) {
+                if ($x['nota']->liberada_em === null) {
+                    return $this->recusar($data, 'Só dá para iniciar o recebimento com todas as notas liberadas pelo pré-lote.');
+                }
+            }
+
+            $grupo = ['chave' => 'novo', 'recebimento' => null, 'notas' => array_values($escolhidas)];
+        } else {
+            $grupo = collect($grupos)->first(function (array $g) use ($pedidas) {
+                $ids = collect($g['notas'])->map(fn($x) => $x['nota']->id)->sort()->values()->all();
+
+                return $g['recebimento'] === null && $ids === $pedidas;
+            });
+
+            if (! $grupo) {
+                return $this->recusar($data, 'Esta linha mudou enquanto você olhava (entrou nota nova ou alguém já iniciou). A tela foi atualizada.');
+            }
+
+            if (ChegadasDoDia::estado($grupo) !== ChegadasDoDia::AGUARDANDO) {
+                return $this->recusar($data, 'Só dá para iniciar o recebimento quando todas as notas do caminhão estão liberadas.');
+            }
         }
 
         $conferente = isset($dados['conferente_id']) ? ChegadaConferente::find($dados['conferente_id']) : null;
@@ -216,12 +252,12 @@ class ChegadasController extends Controller
         // nesta resposta, e as outras telas pegam na próxima busca.
         rescue(fn() => event(new ChegadasAtualizadas($data)), report: true);
 
-        return response()->json(['mensagem' => $mensagem, 'chegadas' => ChegadasDoDia::caminhoes($data)]);
+        return response()->json(['mensagem' => $mensagem, 'chegadas' => ChegadasDoDia::caminhoes($data), 'opcoes' => OpcoesDosCaminhoes::paraTela()]);
     }
 
     private function recusar(string $data, string $motivo): JsonResponse
     {
-        return response()->json(['erro' => $motivo, 'chegadas' => ChegadasDoDia::caminhoes($data)], 409);
+        return response()->json(['erro' => $motivo, 'chegadas' => ChegadasDoDia::caminhoes($data), 'opcoes' => OpcoesDosCaminhoes::paraTela()], 409);
     }
 
     /** O dia pedido (?data=AAAA-MM-DD), ou hoje. */

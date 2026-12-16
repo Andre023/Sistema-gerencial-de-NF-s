@@ -13,6 +13,7 @@ use App\Models\Nota;
 use App\Models\PerfilAcesso;
 use App\Models\User;
 use App\Support\Chegadas\ChegadasDoDia;
+use App\Support\Chegadas\OpcoesDosCaminhoes;
 use App\Support\Telas;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -352,8 +353,10 @@ class ChegadasTest extends TestCase
         $this->assertSame(0, ChegadaConferente::count());
     }
 
-    public function test_nao_inicia_pendente_nem_linha_que_mudou_nem_duas_vezes(): void
+    public function test_sem_as_notas_no_inicio_vale_a_linha_inteira(): void
     {
+        OpcoesDosCaminhoes::definir(notasNoInicio: false, esconderNumeros: false);
+
         $n1 = $this->nota($this->a, '08:00');
         $this->iniciar($this->recebimento, [$n1])->assertStatus(409)
             ->assertJsonPath('erro', 'Só dá para iniciar o recebimento quando todas as notas do caminhão estão liberadas.');
@@ -366,6 +369,128 @@ class ChegadasTest extends TestCase
         $this->iniciar($this->recebimento, [$n1, $n2])->assertOk();
         $this->iniciar($this->admin, [$n1, $n2])->assertStatus(409);  // já iniciado por outra pessoa
         $this->assertSame(1, ChegadaRecebimento::count());
+    }
+
+    // ── "Iniciar recebimento" com as notas (Configurações › Caminhões) ─────────
+
+    public function test_a_doca_tira_a_nota_que_nao_veio_e_ela_vira_outra_linha(): void
+    {
+        $this->assertTrue(OpcoesDosCaminhoes::notasNoInicio()); // ligada de fábrica
+        $n1 = $this->nota($this->a, '08:00');
+        $n2 = $this->nota($this->a, '08:30'); // a dedução junta as duas
+        $this->liberar($n1);
+        $this->liberar($n2);
+        $this->assertCount(1, $this->linhas());
+
+        $this->iniciar($this->recebimento, [$n1])->assertOk();
+
+        $linhas = $this->linhas();
+        $this->assertSame(['iniciado', 'aguardando'], array_column($linhas, 'estado'));
+        $this->assertSame([[$n1->id], [$n2->id]], array_map(fn($c) => array_column($c['notas'], 'id'), $linhas));
+    }
+
+    public function test_junta_nota_de_outro_fornecedor_no_mesmo_caminhao(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $m = $this->nota($this->b, '08:05', ['loja' => 3]);
+        $this->liberar($n);
+        $this->liberar($m);
+        $this->assertCount(2, $this->linhas());
+
+        $this->iniciar($this->recebimento, [$n, $m])->assertOk();
+
+        $linhas = $this->linhas();
+        $this->assertCount(1, $linhas);
+        $this->assertSame('LATICINIOS TESTE / BISCOITOS TESTE', $linhas[0]['fornecedor']);
+        $this->assertSame([1, 3], $linhas[0]['lojas']);
+        $this->assertSame(['LATICINIOS TESTE', 'BISCOITOS TESTE'], array_column($linhas[0]['notas'], 'fornecedor'));
+    }
+
+    public function test_cada_nota_escolhida_e_conferida(): void
+    {
+        $pendente = $this->nota($this->a, '08:00');
+        $this->iniciar($this->recebimento, [$pendente])->assertStatus(409)
+            ->assertJsonPath('erro', 'Só dá para iniciar o recebimento com todas as notas liberadas pelo pré-lote.');
+
+        $cancelada = $this->nota($this->b, '08:10');
+        $cancelada->forceFill(['cancelada_em' => '2026-12-16 08:20:00', 'motivo_cancelamento' => 'Recolhida'])->saveQuietly();
+        $this->iniciar($this->recebimento, [$cancelada])->assertStatus(409)
+            ->assertJsonPath('erro', 'Escolha pelo menos uma nota que não foi cancelada.');
+
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.iniciar'), ['data' => '2026-12-16', 'notas' => [999999]])
+            ->assertStatus(409);
+
+        // A cancelada vai junto com uma liberada (estava no caminhão).
+        $this->liberar($pendente);
+        $this->iniciar($this->recebimento, [$pendente, $cancelada])->assertOk()->assertJsonPath('opcoes.notasNoInicio', true);
+        $this->iniciar($this->admin, [$pendente])->assertStatus(409); // já está num recebimento
+        $this->assertSame(1, ChegadaRecebimento::count());
+        $this->assertSame(2, ChegadaRecebimentoNota::count());
+    }
+
+    // ── Configurações › Caminhões ─────────────────────────────────────────────
+
+    public function test_so_o_admin_mexe_nas_opcoes_dos_caminhoes(): void
+    {
+        $this->actingAs($this->admin)->get(route('configuracoes.caminhoes'))->assertOk()
+            ->assertInertia(fn($p) => $p->component('Configuracoes/Caminhoes')
+                ->where('opcoes', ['notasNoInicio' => true, 'esconderNumeros' => false, 'comecaEm' => null]));
+
+        $this->actingAs($this->recebimento)->get(route('configuracoes.caminhoes'))->assertForbidden();
+        $this->actingAs($this->recebimento)->patch(route('configuracoes.caminhoes.update'), ['notasNoInicio' => false, 'esconderNumeros' => true])->assertForbidden();
+        $this->actingAs($this->recebimento)->post(route('configuracoes.caminhoes.comeco'), ['acao' => 'agora'])->assertForbidden();
+        $this->assertSame([true, false, null], [OpcoesDosCaminhoes::notasNoInicio(), OpcoesDosCaminhoes::esconderNumeros(), OpcoesDosCaminhoes::comecaEm()]);
+    }
+
+    public function test_nao_mostrar_o_numero_das_notas(): void
+    {
+        $n = $this->nota($this->a, '08:00', ['numero_nota' => '777111', 'loja' => 2]);
+        $this->liberar($n);
+
+        $this->actingAs($this->admin)->patch(route('configuracoes.caminhoes.update'), ['notasNoInicio' => true, 'esconderNumeros' => true])->assertRedirect();
+
+        $this->actingAs($this->recebimento)->get(route('chegadas.index'))->assertOk()->assertInertia(fn($p) => $p
+            ->where('opcoes.esconderNumeros', true)
+            ->where('chegadas.0.notas.0.numero', null)
+            ->where('chegadas.0.notas.0.loja', 2));
+        $this->actingAs($this->recebimento)->getJson(route('chegadas.dados'))->assertOk()
+            ->assertJsonPath('chegadas.0.notas.0.numero', null)->assertJsonPath('opcoes.esconderNumeros', true);
+        $this->assertStringNotContainsString('777111', $this->actingAs($this->admin)->get(route('chegadas.index'))->getContent());
+
+        $xml = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']))->getContent());
+        $this->assertStringNotContainsString('777111', $xml);
+        $this->assertStringContainsString('1 nota', $xml);
+
+        // Desligada, o número volta.
+        $this->actingAs($this->admin)->patch(route('configuracoes.caminhoes.update'), ['notasNoInicio' => true, 'esconderNumeros' => false]);
+        $this->assertSame('777111', $this->linhaDe($this->a)['notas'][0]['numero']);
+    }
+
+    public function test_comecar_do_zero_esconde_o_que_veio_antes_e_mostrar_tudo_desfaz(): void
+    {
+        $antes = $this->nota($this->a, '08:00');
+        $this->liberar($antes, '08:30');
+        $this->agora('2026-12-16 09:00:00');
+        $outra = $this->nota($this->b, '08:40');
+        $this->liberar($outra, '08:50');
+        $this->iniciar($this->recebimento, [$outra])->assertOk();
+        $this->assertCount(2, $this->linhas());
+
+        $this->agora('2026-12-16 10:00:00');
+        $this->actingAs($this->admin)->post(route('configuracoes.caminhoes.comeco'), ['acao' => 'agora'])->assertRedirect();
+        $this->assertSame([], $this->linhas());
+        $this->assertSame('2026-12-16 10:00', OpcoesDosCaminhoes::comecaEm()->timezone(config('app.timezone'))->format('Y-m-d H:i'));
+        $this->iniciar($this->recebimento, [$antes])->assertStatus(409); // sumiu da tela, não dá para iniciar
+
+        $depois = $this->nota($this->a, '10:30');
+        $this->assertSame([$depois->id], array_column($this->linhaDe($this->a)['notas'], 'id'));
+        $this->assertStringNotContainsString('BISCOITOS TESTE', $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']))->getContent()));
+
+        // Nada foi apagado: "mostrar tudo de novo" traz de volta.
+        $this->actingAs($this->admin)->post(route('configuracoes.caminhoes.comeco'), ['acao' => 'tudo'])->assertRedirect();
+        $this->assertNull(OpcoesDosCaminhoes::comecaEm());
+        // O recebimento do BISCOITOS e duas linhas do LATICINIOS (08:00 e 10:30: mais de 60 min de diferença).
+        $this->assertSame(['aguardando', 'iniciado', 'pendente'], array_column($this->linhas(), 'estado'));
     }
 
     public function test_nota_que_chega_depois_do_inicio_vira_outra_linha(): void
