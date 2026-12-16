@@ -93,7 +93,12 @@ final class PlanilhaDasChegadas
         $hora = fn(?string $iso) => $iso ? CarbonImmutable::parse($iso)->timezone(config('app.timezone'))->format('H:i') : '';
         $minutos = fn(?string $de, ?string $ate) => ($de && $ate) ? self::duracao(CarbonImmutable::parse($de)->diffInMinutes(CarbonImmutable::parse($ate), true)) : '';
 
-        $notas = implode(', ', array_map(fn($n) => $n['numero'] . ($n['cancelada_em'] ? ' (cancelada)' : ''), $c['notas']));
+        // Com "não mostrar o número das notas" (Configurações › Caminhões), o
+        // número vem vazio: a planilha diz só quantas notas.
+        $canceladas = count(array_filter($c['notas'], fn($n) => $n['cancelada_em']));
+        $notas = $c['notas'] && $c['notas'][0]['numero'] === null
+            ? count($c['notas']) . (count($c['notas']) === 1 ? ' nota' : ' notas') . ($canceladas ? " ({$canceladas} cancelada" . ($canceladas === 1 ? ')' : 's)') : '')
+            : implode(', ', array_map(fn($n) => $n['numero'] . ($n['cancelada_em'] ? ' (cancelada)' : ''), $c['notas']));
         $lojas = implode(', ', array_map(fn($l) => str_pad((string) $l, 2, '0', STR_PAD_LEFT), $c['lojas']));
 
         $detalhe = '';

@@ -58,7 +58,7 @@ class ConferentesController extends Controller
         $nome = $conferente->nome;
         $conferente->delete(); // os recebimentos dele ficam com o nome guardado
 
-        return back()->with('success', "\"{$nome}\" apagado. Os recebimentos antigos continuam com o nome.");
+        return back()->with('success', "\"{$nome}\" excluído. Os recebimentos antigos continuam com o nome.");
     }
 
     private function validar(Request $request, ?ChegadaConferente $conferente = null): array

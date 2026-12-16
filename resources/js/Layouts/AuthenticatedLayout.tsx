@@ -205,7 +205,7 @@ export default function AuthenticatedLayout({
                                     engrenagem, do lado direito. */}
                                 {can.usarChegadas && (
                                     <NavLink href={route('chegadas.index')} active={route().current('chegadas.*')}>
-                                        Chegadas
+                                        Caminhões
                                     </NavLink>
                                 )}
                                 <MenuCompras areas={compras} />
@@ -320,7 +320,7 @@ export default function AuthenticatedLayout({
                     <div className="space-y-0.5 px-2 py-2">
                         {can.usarChegadas && (
                             <ResponsiveNavLink href={route('chegadas.index')} active={route().current('chegadas.*')}>
-                                Chegadas
+                                Caminhões
                             </ResponsiveNavLink>
                         )}
                         <GavetaNoCelular titulo="Compras" areas={compras} e={e} />

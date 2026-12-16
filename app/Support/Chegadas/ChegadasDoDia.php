@@ -20,6 +20,15 @@ use Illuminate\Support\Collection;
  * notas daquela linha ficam presas a ele (ChegadaRecebimentoNota): nota do
  * mesmo fornecedor que chegar depois vira outra linha.
  *
+ * O agrupamento é uma DEDUÇÃO (ninguém informa o caminhão ao lançar a nota).
+ * Com a opção "mostrar as notas no Iniciar recebimento" (Configurações ›
+ * Caminhões), quem está na doca confirma as notas do caminhão: tira as que não
+ * vieram (voltam a ser outra linha) e junta notas de outras linhas azuis
+ * (vários fornecedores no mesmo caminhão).
+ *
+ * "Começar do zero" (OpcoesDosCaminhoes::comecaEm): só entra o que chegou a
+ * partir daquele momento e os recebimentos iniciados depois dele.
+ *
  * ── Quais notas entram no dia ──────────────────────────────────────────────
  *   • lançada como "Caminhão na porta" no dia (ou movida do pré-lote para lá);
  *   • antecipada (pré-lote) cujo caminhão chegou no dia: o recebimento relança
@@ -81,7 +90,9 @@ final class ChegadasDoDia
      */
     public static function caminhoes(string $data): array
     {
-        return array_map(fn(array $c) => self::paraTela($c), self::montar($data));
+        $esconderNumeros = OpcoesDosCaminhoes::esconderNumeros();
+
+        return array_map(fn(array $c) => self::paraTela($c, $esconderNumeros), self::montar($data));
     }
 
     /**
@@ -94,6 +105,7 @@ final class ChegadasDoDia
     {
         $inicio = CarbonImmutable::parse($data)->startOfDay();
         $fim = $inicio->addDay();
+        $desde = OpcoesDosCaminhoes::comecaEm(); // "começar do zero"
 
         $recebimentos = ChegadaRecebimento::with(['notas', 'iniciadoPor:id,name', 'recebidoPor:id,name'])
             ->whereDate('data', $inicio->toDateString())
@@ -133,6 +145,10 @@ final class ChegadasDoDia
 
         // Caminhões que já começaram a ser recebidos: as notas presas a eles.
         foreach ($recebimentos as $recebimento) {
+            if ($desde && $recebimento->iniciado_em->lt($desde)) {
+                continue; // de antes do "começar do zero": some da tela (nada é apagado)
+            }
+
             $doCaminhao = $recebimento->notas
                 ->filter(fn(ChegadaRecebimentoNota $l) => $notas->has($l->nota_id))
                 ->map(fn(ChegadaRecebimentoNota $l) => ['nota' => $notas[$l->nota_id], 'chegou_em' => $l->chegou_em])
@@ -148,6 +164,7 @@ final class ChegadasDoDia
         $soltas = $notas
             ->reject(fn(Nota $n) => $ligacoesDoDia->has($n->id))
             ->map(fn(Nota $n) => ['nota' => $n, 'chegou_em' => self::chegada($n, $inicio, $fim)])
+            ->reject(fn(array $x) => $desde && $x['chegou_em']->lt($desde))
             ->sortBy(fn(array $x) => sprintf('%012d-%012d', $x['chegou_em']->getTimestamp(), $x['nota']->id))
             ->values();
 
@@ -217,15 +234,22 @@ final class ChegadasDoDia
         return collect($grupo['notas'])->min(fn($x) => $x['chegou_em']);
     }
 
-    private static function paraTela(array $grupo): array
+    private static function paraTela(array $grupo, bool $esconderNumeros = false): array
     {
         $estado = self::estado($grupo);
         $recebimento = $grupo['recebimento'];
-        $primeira = $grupo['notas'][0]['nota'];
+
+        // Um caminhão pode trazer vários fornecedores (juntados no "Iniciar
+        // recebimento"): os nomes na ordem em que as notas chegaram, como na
+        // planilha ("CRISTAL / YOGUE / ZIZO").
+        $porChegada = collect($grupo['notas'])->sortBy(fn($x) => $x['chegou_em']->getTimestamp())->values();
+        $fornecedores = $porChegada->map(fn($x) => $x['nota']->fornecedor?->nome ?? '—')->unique()->values()->all();
 
         $notas = array_map(fn($x) => [
             'id'            => $x['nota']->id,
-            'numero'        => $x['nota']->numero_nota,
+            // Com a opção "não mostrar o número das notas", o número nem sai do servidor.
+            'numero'        => $esconderNumeros ? null : $x['nota']->numero_nota,
+            'fornecedor'    => $x['nota']->fornecedor?->nome ?? '—',
             'loja'          => (int) $x['nota']->loja,
             'chegou_em'     => $x['chegou_em']->toIso8601String(),
             'liberada_em'   => $x['nota']->liberada_em?->toIso8601String(),
@@ -251,7 +275,7 @@ final class ChegadasDoDia
         return [
             'chave'          => $grupo['chave'],
             'recebimento_id' => $recebimento?->id,
-            'fornecedor'     => $primeira->fornecedor?->nome ?? '—',
+            'fornecedor'     => implode(' / ', $fornecedores),
             'chegou_em'      => $chegouEm->toIso8601String(),
             'estado'         => $estado,
             'fase'           => self::FASE[$estado],

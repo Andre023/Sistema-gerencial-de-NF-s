@@ -29,6 +29,7 @@ export default function Conferentes({ conferentes }: Props) {
     const [novo, setNovo] = useState('');
     const [salvandoNovo, setSalvandoNovo] = useState(false);
     const [editando, setEditando] = useState<number | null>(null);
+    const [excluindo, setExcluindo] = useState<number | null>(null);
 
     const cadastrar = () => {
         if (!novo.trim()) return;
@@ -39,6 +40,9 @@ export default function Conferentes({ conferentes }: Props) {
             onFinish: () => setSalvandoNovo(false),
         });
     };
+
+    const excluir = (c: Conferente) =>
+        router.delete(route('configuracoes.conferentes.destroy', c.id), { preserveScroll: true, onFinish: () => setExcluindo(null) });
 
     const alternarAtivo = (c: Conferente) =>
         router.patch(route('configuracoes.conferentes.update', c.id), { nome: c.nome, ativo: !c.ativo }, { preserveScroll: true });
@@ -52,7 +56,7 @@ export default function Conferentes({ conferentes }: Props) {
 
             <div className="space-y-5">
                 <Cartao titulo="Conferentes"
-                    descricao={'Quem recebe os caminhões na doca. Na tela de Chegadas, o "Iniciar recebimento" mostra os conferentes ativos como botões para escolher. Cada recebimento guarda o nome daquele momento: renomear, desativar ou apagar daqui não muda o que já foi recebido.'}
+                    descricao={'Quem recebe os caminhões na doca. Na tela de Chegadas, o "Iniciar recebimento" mostra os conferentes ativos como botões para escolher. Cada recebimento guarda o nome daquele momento: renomear, desativar ou excluir daqui não muda o que já foi recebido.'}
                     p={p}>
 
                     <form className="flex flex-wrap items-start gap-2 mb-4" onSubmit={e => { e.preventDefault(); cadastrar(); }}>
@@ -84,6 +88,19 @@ export default function Conferentes({ conferentes }: Props) {
                                     style={{ color: p.MUTED, border: `1px solid ${p.BORDER}` }}>{c.ativo ? 'Desativar' : 'Ativar'}</button>
                                 <button type="button" onClick={() => setEditando(c.id)} className="text-xs px-2.5 py-1 rounded-md"
                                     style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>Editar</button>
+                                {excluindo === c.id ? (
+                                    <span className="basis-full sm:basis-auto flex flex-wrap items-center gap-2 text-xs" style={{ color: p.MUTED }}>
+                                        Excluir {c.nome}?{c.usos > 0 && ' Os recebimentos antigos continuam com o nome.'}
+                                        <button type="button" onClick={() => excluir(c)} className="px-2 py-1 rounded-md font-medium"
+                                            style={{ color: '#fff', background: p.RED, border: `1px solid ${p.RED}` }}>Sim, excluir</button>
+                                        <button type="button" onClick={() => setExcluindo(null)} className="px-2 py-1 rounded-md"
+                                            style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>Não</button>
+                                    </span>
+                                ) : (
+                                    <button type="button" onClick={() => setExcluindo(c.id)} className="text-xs px-2.5 py-1 rounded-md"
+                                        aria-label={`Excluir ${c.nome}`}
+                                        style={{ color: p.RED, border: `1px solid ${p.RED}55` }}>Excluir</button>
+                                )}
                             </div>
                         ))}
                         {!conferentes.length && (
@@ -151,13 +168,13 @@ function Editor({ p, conferente, erro, onFechar }: { p: Palette; conferente: Con
                 <button type="button" onClick={onFechar} className="text-sm px-3 py-2" style={{ color: p.MUTED }}>Cancelar</button>
                 {confirmandoApagar ? (
                     <span className="ml-auto flex flex-wrap items-center gap-2 text-xs" style={{ color: p.MUTED }}>
-                        Apagar {conferente.nome}? {conferente.usos > 0 && 'Os recebimentos antigos continuam com o nome.'}
-                        <button type="button" onClick={apagar} className="px-2 py-1 rounded-md" style={{ color: p.RED, border: `1px solid ${p.RED}55` }}>Sim, apagar</button>
+                        Excluir {conferente.nome}? {conferente.usos > 0 && 'Os recebimentos antigos continuam com o nome.'}
+                        <button type="button" onClick={apagar} className="px-2 py-1 rounded-md" style={{ color: p.RED, border: `1px solid ${p.RED}55` }}>Sim, excluir</button>
                         <button type="button" onClick={() => setConfirmandoApagar(false)} className="px-2 py-1 rounded-md" style={{ border: `1px solid ${p.BORDER}` }}>Não</button>
                     </span>
                 ) : (
                     <button type="button" onClick={() => setConfirmandoApagar(true)} className="ml-auto text-xs px-2.5 py-1.5 rounded-md"
-                        style={{ color: p.RED, border: `1px solid ${p.RED}44` }}>Apagar</button>
+                        style={{ color: p.RED, border: `1px solid ${p.RED}44` }}>Excluir</button>
                 )}
             </div>
         </div>
