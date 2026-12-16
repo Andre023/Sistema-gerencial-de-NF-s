@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Cotacao;
 use App\Models\CotacaoDestino;
+use App\Models\CotacaoDestinoOpcao;
 use App\Models\Fornecedor;
 use App\Models\FornecedorApelido;
 use App\Services\AvisosDeSetor;
@@ -14,7 +15,8 @@ use Illuminate\Validation\Rule;
 /**
  * O passo 5 da cotação — Considerações finais.
  *
- * O comprador diz qual item é da Padaria, do Sushi ou do Restaurante; o
+ * O comprador diz qual item é da Padaria, do Sushi, do Restaurante, do
+ * Açougue (as opções vêm de Configurações › Destinos da cotação); o
  * sistema acha de qual fornecedor ele foi pedido e avisa a tela de Notas, onde
  * o pré-lote e o recebimento veem qual nota é de cada setor (ver AvisosDeSetor).
  *
@@ -48,7 +50,9 @@ class ConsideracoesFinaisController extends Controller
     public function designar(Request $request, Cotacao $cotacao): JsonResponse
     {
         $dados = $request->validate([
-            'destino'  => ['required', Rule::in(array_keys(CotacaoDestino::DESTINOS))],
+            // Só as opções ativas: a desativada some dos botões e não recebe
+            // item novo, mas o que já foi designado para ela continua.
+            'destino'  => ['required', Rule::in(CotacaoDestinoOpcao::slugsAtivos())],
             'loja'     => ['required', Rule::in(['ambas', ...array_keys(Cotacao::LOJAS)])],
             'texto'    => ['nullable', 'string', 'max:20000'],
             'chaves'   => ['nullable', 'array', 'max:200'],

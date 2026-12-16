@@ -7,7 +7,7 @@ import { Coluna, Folha, Linha, TipoFolha, corDoColega, mostrar } from '@/lib/cot
 import Planilha, { FocoNaFolha } from '@/Components/cotacao/Planilha';
 import { useCotacaoAoVivo } from '@/Components/cotacao/useCotacaoAoVivo';
 import Avatar from '@/Components/painel/Avatar';
-import ConsideracoesFinais, { EstadoConsideracoes } from '@/Components/cotacao/ConsideracoesFinais';
+import ConsideracoesFinais, { EstadoConsideracoes, OpcaoDestino, listaDeNomes } from '@/Components/cotacao/ConsideracoesFinais';
 
 interface Opcao { id: string; nome: string }
 
@@ -16,7 +16,7 @@ interface Props {
     folhas: Folha[];
     lojas: Opcao[];
     setores: Opcao[];
-    destinosInternos: Opcao[];
+    destinosInternos: OpcaoDestino[];
     consideracoes: EstadoConsideracoes;
 }
 
@@ -380,7 +380,7 @@ export default function Mostrar({ cotacao, folhas: iniciais, lojas, setores, des
 
                 {/* ── 5. Considerações finais ── */}
                 <Passo id="passo-5" n={5} recolhido={!!recolhidos['passo-5']} onAlternar={() => alternar('passo-5')} titulo="Considerações finais" p={p}
-                    explicacao="O resumo da compra de cada loja, os fornecedores de quem se comprou e os itens que vão para a Padaria, o Sushi e o Restaurante. Esses itens aparecem num aviso na tela de Notas até a mercadoria chegar.">
+                    explicacao={`O resumo da compra de cada loja, os fornecedores de quem se comprou e os itens que vão para ${listaDeNomes(destinosInternos.filter(d => d.ativo).map(d => d.nome)) || 'os setores'}. Esses itens aparecem num aviso na tela de Notas até a mercadoria chegar.`}>
                     <ConsideracoesFinais p={p} cotacaoId={cotacao.id} compras={comprasEstaveis} lojas={lojas} setores={setores}
                         destinosInternos={destinosInternos} inicial={consideracoes} />
                 </Passo>

@@ -96,7 +96,9 @@ class CotacaoController extends Controller
             'folhas'  => $cotacao->folhas()->get()->map->paraTela(),
             'lojas'   => collect(Cotacao::LOJAS)->map(fn($l, $id) => ['id' => $id, 'nome' => $l['nome']])->values(),
             'setores' => collect(Cotacao::SETORES)->map(fn($nome, $id) => ['id' => $id, 'nome' => $nome])->values(),
-            'destinosInternos' => collect(\App\Models\CotacaoDestino::DESTINOS)->map(fn($nome, $id) => ['id' => $id, 'nome' => $nome])->values(),
+            // Todas, até as desativadas: o item já designado para uma delas
+            // continua aparecendo com o nome; os botões mostram só as ativas.
+            'destinosInternos' => \App\Models\CotacaoDestinoOpcao::paraTelaTodas(),
             'consideracoes'    => ConsideracoesFinaisController::estado($cotacao),
         ]);
     }
