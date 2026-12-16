@@ -24,6 +24,7 @@ final class Telas
     public const ESTATISTICAS = 'estatisticas';
     public const DOSSIE       = 'dossie';
     public const COTACAO      = 'cotacao';
+    public const CHEGADAS     = 'chegadas';
 
     /** chave => [rótulo, explicação curta] */
     public const LISTA = [
@@ -36,6 +37,9 @@ final class Telas
         self::ESTATISTICAS => ['Estatísticas', 'Os números da fila de notas.'],
         self::DOSSIE       => ['Fornecedores', 'O dossiê de cada fornecedor.'],
         self::COTACAO      => ['Cotação', 'A cotação CEASA de Mercearia, Bebidas e Frios.'],
+        // Nova em 16/12/2026: nenhum perfil nasce com ela, então no começo só
+        // o administrador vê. Quem marca o recebimento continua vindo do papel.
+        self::CHEGADAS     => ['Chegadas', 'A planilha de chegada dos caminhões: a fase da nota (sozinha, pela fila) e a do recebimento.'],
     ];
 
     /**

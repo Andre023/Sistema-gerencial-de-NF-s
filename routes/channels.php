@@ -20,6 +20,11 @@ Broadcast::channel('notas', function (User $user) {
     return $user->podeVerFila();
 });
 
+// Chegadas: quem enxerga a tela acompanha a Fase 2 (a Fase 1 vem do canal `notas`).
+Broadcast::channel('chegadas', function (User $user) {
+    return $user->podeUsarChegadas();
+});
+
 // Quadro de devoluções: quem enxerga o quadro acompanha o que muda nele.
 Broadcast::channel('devolucoes', function (User $user) {
     return $user->podeUsarDevolucoes();

@@ -3,6 +3,7 @@
 use App\Http\Controllers\AnexoController;
 use App\Http\Controllers\CampanhaController;
 use App\Http\Controllers\CardController;
+use App\Http\Controllers\ChegadasController;
 use App\Http\Controllers\ComentarioController;
 use App\Http\Controllers\ConfiguracaoController;
 use App\Http\Controllers\MarcaFornecedorController;
@@ -115,6 +116,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // O arquivo mora fora de public/ e só sai por aqui, com sessão na frente
         Route::get('/{devolucao}/anexos/{anexo}',    [DevolucaoController::class, 'arquivo'])->name('arquivo');
         Route::delete('/{devolucao}/anexos/{anexo}', [DevolucaoController::class, 'removerAnexo'])->name('anexos.destroy');
+    });
+
+    // ── Chegadas (a planilha de chegada dos caminhões) ─────────────────────────
+    // Ver: quem tem a tela no perfil de acesso (no começo, só o admin). As
+    // ações da Fase 2 conferem 'marcar-chegadas' (o recebimento) no controller.
+    Route::middleware(TelaLiberada::class . ':usar-chegadas')->prefix('chegadas')->name('chegadas.')->group(function () {
+        Route::get('/',       [ChegadasController::class, 'index'])->name('index');
+        Route::get('/dados',  [ChegadasController::class, 'dados'])->name('dados');
+        // Sem ".xlsx" no caminho de propósito: o nginx da produção trata
+        // extensões de arquivo como estáticos.
+        Route::get('/excel',  [ChegadasController::class, 'excel'])->name('excel');
+        Route::post('/iniciar', [ChegadasController::class, 'iniciar'])->middleware('throttle:60,1')->name('iniciar');
+        Route::post('/{recebimento}/receber',  [ChegadasController::class, 'receber'])->name('receber');
+        Route::post('/{recebimento}/desfazer', [ChegadasController::class, 'desfazer'])->name('desfazer');
+        Route::post('/{recebimento}/reabrir',  [ChegadasController::class, 'reabrir'])->name('reabrir');
     });
 
     // ── Notas (a fila do dia) ──────────────────────────────────────────────────
@@ -404,6 +420,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/destinos-cotacao/ordem',      [\App\Http\Controllers\DestinosDaCotacaoController::class, 'ordenar'])->name('destinos-cotacao.ordenar');
         Route::patch('/destinos-cotacao/{opcao}',   [\App\Http\Controllers\DestinosDaCotacaoController::class, 'update'])->name('destinos-cotacao.update');
         Route::delete('/destinos-cotacao/{opcao}',  [\App\Http\Controllers\DestinosDaCotacaoController::class, 'destroy'])->name('destinos-cotacao.destroy');
+
+        // Conferentes: quem recebe os caminhões (o "Iniciar recebimento" de Chegadas escolhe daqui)
+        Route::get('/conferentes',                  [\App\Http\Controllers\ConferentesController::class, 'index'])->name('conferentes');
+        Route::post('/conferentes',                 [\App\Http\Controllers\ConferentesController::class, 'store'])->name('conferentes.store');
+        Route::patch('/conferentes/{conferente}',   [\App\Http\Controllers\ConferentesController::class, 'update'])->name('conferentes.update');
+        Route::delete('/conferentes/{conferente}',  [\App\Http\Controllers\ConferentesController::class, 'destroy'])->name('conferentes.destroy');
 
         // Novidades: o admin escreve, o Hipermon conta no chat para todo mundo
         Route::get('/novidades',  [NovidadeController::class, 'index'])->name('novidades');

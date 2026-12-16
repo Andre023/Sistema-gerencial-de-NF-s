@@ -203,6 +203,11 @@ export default function AuthenticatedLayout({
                                     Perfis de acesso). Compras e Estatísticas são gavetas:
                                     abrem um menu com as telas delas. Configurações é a
                                     engrenagem, do lado direito. */}
+                                {can.usarChegadas && (
+                                    <NavLink href={route('chegadas.index')} active={route().current('chegadas.*')}>
+                                        Chegadas
+                                    </NavLink>
+                                )}
                                 <MenuCompras areas={compras} />
                                 {can.usarCotacao && (
                                     <NavLink href={route('cotacao.index')} active={route().current('cotacao.*')}>
@@ -313,6 +318,11 @@ export default function AuthenticatedLayout({
                 <div className={`${showingNavDropdown ? 'block' : 'hidden'} lg:hidden border-t ${e.barra} max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain`}>
                     {/* A mesma ordem da barra: alfabética, com as gavetas abertas em lista. */}
                     <div className="space-y-0.5 px-2 py-2">
+                        {can.usarChegadas && (
+                            <ResponsiveNavLink href={route('chegadas.index')} active={route().current('chegadas.*')}>
+                                Chegadas
+                            </ResponsiveNavLink>
+                        )}
                         <GavetaNoCelular titulo="Compras" areas={compras} e={e} />
                         {can.verFila && (
                             <ResponsiveNavLink href={route('configuracoes.index')} active={emConfiguracoes()}>

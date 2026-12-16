@@ -467,6 +467,32 @@ class User extends Authenticatable
     }
 
     /**
+     * Ver a tela de Chegadas (a planilha de chegada dos caminhões).
+     *
+     * Vem do perfil de acesso como as outras telas. Nenhum perfil nasce com
+     * ela: no começo só o administrador vê (decisão de 16/12/2026).
+     */
+    public function podeUsarChegadas(): bool
+    {
+        return $this->pelaTela(Telas::CHEGADAS);
+    }
+
+    /**
+     * Marcar a Fase 2 das Chegadas (iniciar recebimento, marcar como recebida,
+     * desfazer, reabrir): quem está no recebimento — o papel recebimento, a
+     * conta do pré-lote que também recebe (acumula_recebimento) e o admin.
+     */
+    public function podeMarcarChegadas(): bool
+    {
+        if (! $this->podeUsarChegadas()) {
+            return false;
+        }
+
+        return $this->ehUmDe(self::ROLE_RECEBIMENTO)
+            || ($this->role === self::ROLE_PRE_LOTE && $this->acumula_recebimento);
+    }
+
+    /**
      * As seções ADMINISTRATIVAS de Configurações — Usuários, Campanha de
      * aniversário e Fornecedores (renomear/apagar) — só admin.
      *
@@ -642,6 +668,7 @@ class User extends Authenticatable
             'estatisticas.index' => fn() => $this->podeVerEstatisticas(),
             'dossie.index'       => fn() => $this->podeVerDossie(),
             'cotacao.index'      => fn() => $this->podeUsarCotacao(),
+            'chegadas.index'     => fn() => $this->podeUsarChegadas(),
         ];
 
         foreach ($telas as $rota => $pode) {
