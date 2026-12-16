@@ -15,24 +15,39 @@ import { formatarParaErp, lembrarNome, Loja, MAX_TEXTO_ERP, nomeLembrado, Pessoa
  * há lojas no cadastro de Solicitações › Lojas. Depois de enviar, a pessoa vai para a página do pedido, com o
  * link para acompanhar.
  *
+ * No computador conectado com a senha de um setor, o formulário pergunta
+ * primeiro "Quem está pedindo?" (as pessoas desse setor): o pedido entra em
+ * "Feitos pelo setor", no painel do setor, com o nome de quem pediu. Escolher
+ * a pessoa preenche "Seu nome". Quem pediu da última vez neste computador vem
+ * primeiro, mas ninguém vem marcado: o computador é dividido.
+ *
  * Tipo com o formato do ERP (ex.: "Acerto de estoque"): a descrição vira a
  * lista de itens, um por linha, código;quantidade. A prévia mostra como cada
  * linha vai para o setor, completada com zeros (00000000000000;0000000.000),
  * e o que precisa de correção. Quem confere de verdade é o servidor.
  */
-export default function Formulario({ setor, tipos, pessoas, lojas, conta }: {
+export default function Formulario({ setor, tipos, pessoas, lojas, conta, origem = null }: {
     setor: { nome: string; slug: string };
     tipos: { id: number; nome: string; erp: boolean }[];
     pessoas: Pessoa[];
     lojas: Loja[];
     conta: { nome: string } | null;
+    /** O setor deste computador (conectado com a senha dele) e as pessoas dele. */
+    origem?: { setor: string; setorId: number; pessoas: Pessoa[] } | null;
 }) {
     const { p } = usePaletas();
     const { temConta } = useQuemEsta();
     // As lojas vão pelo número (lojas_numeros), do cadastro de Solicitações › Lojas.
-    const form = useForm<{ nome: string; tipo: string; lojas_numeros: number[]; pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
-        nome: conta?.nome ?? '', tipo: '', lojas_numeros: [], pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
+    const form = useForm<{ nome: string; tipo: string; lojas_numeros: number[]; pessoa_id: string; origem_pessoa_id: string; descricao: string; prioridade: Prioridade; website: string }>({
+        nome: conta?.nome ?? '', tipo: '', lojas_numeros: [], pessoa_id: '', origem_pessoa_id: '', descricao: '', prioridade: 'normal', website: '',
     });
+    // Quem pediu da última vez neste computador vem primeiro (sem vir marcado).
+    const chaveQuemPede = origem ? `solicitacoes:quem-pede:${origem.setorId}` : null;
+    const ultimoQuePediu = useMemo(() => {
+        try { return chaveQuemPede ? Number(localStorage.getItem(chaveQuemPede)) || 0 : 0; } catch { return 0; }
+    }, [chaveQuemPede]);
+    const quemPode = useMemo(() => [...(origem?.pessoas ?? [])].sort((a, b) => (b.id === ultimoQuePediu ? 1 : 0) - (a.id === ultimoQuePediu ? 1 : 0)),
+        [origem, ultimoQuePediu]);
 
     const tipoEscolhido = tipos.find(t => String(t.id) === form.data.tipo);
     const doErp = !!tipoEscolhido?.erp;
@@ -47,6 +62,11 @@ export default function Formulario({ setor, tipos, pessoas, lojas, conta }: {
     const enviar = (e: FormEvent) => {
         e.preventDefault();
         lembrarNome(form.data.nome);
+        if (chaveQuemPede && form.data.origem_pessoa_id) {
+            try { localStorage.setItem(chaveQuemPede, form.data.origem_pessoa_id); } catch { /* */ }
+        }
+        // "Quem está pedindo?" só vai do computador do setor (sem ele, o servidor nem pergunta).
+        form.transform(({ origem_pessoa_id, ...resto }) => (origem ? { ...resto, origem_pessoa_id } : resto));
         form.post(route('solicitacoes.publico.enviar', setor.slug));
     };
 
@@ -57,6 +77,30 @@ export default function Formulario({ setor, tipos, pessoas, lojas, conta }: {
                 <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>{setor.nome}</h1>
 
                 <form onSubmit={enviar} className="mt-5 space-y-4" noValidate>
+                    {origem && quemPode.length > 0 && (
+                        <Grupo rotulo="Quem está pedindo?" erro={form.errors.origem_pessoa_id}
+                            dica={`Este computador está conectado como o setor ${origem.setor}: o pedido aparece em “Feitos pelo setor”, com o nome de quem pediu.`}>
+                            <div role="radiogroup" aria-label="Quem está pedindo" className="flex flex-wrap gap-2">
+                                {quemPode.map(x => {
+                                    const marcada = form.data.origem_pessoa_id === String(x.id);
+                                    return (
+                                        <button key={x.id} type="button" role="radio" aria-checked={marcada}
+                                            onClick={() => {
+                                                form.setData(d => ({ ...d, origem_pessoa_id: String(x.id), nome: x.nome }));
+                                                form.clearErrors('origem_pessoa_id', 'nome');
+                                            }}
+                                            className="rounded-full px-3 py-1.5 text-sm font-medium transition focus-visible:outline focus-visible:outline-2"
+                                            style={marcada
+                                                ? { background: p.ACCENT, color: '#fff', border: `1px solid ${p.ACCENT}`, outlineColor: p.ACCENT }
+                                                : { background: p.SURFACE, color: p.TEXT, border: `1px solid ${x.id === ultimoQuePediu ? p.ACCENT : p.BORDER}`, outlineColor: p.ACCENT }}>
+                                            {x.nome}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </Grupo>
+                    )}
+
                     <Campo rotulo="Seu nome" erro={form.errors.nome}
                         dica={conta ? 'Você está conectado no sistema: o pedido também fica em “Meus pedidos”.' : undefined}>
                         <input value={form.data.nome} onChange={e => form.setData('nome', e.target.value)} autoComplete="name" maxLength={80}

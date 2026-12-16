@@ -84,6 +84,12 @@ export interface SolicitacaoDoSetor extends SolicitacaoPublica {
 
 export interface Pessoa { id: number; nome: string }
 
+/** Uma pessoa no filtro do painel do setor, com quantos pedidos tem. `ativo`: ainda está na lista do setor. */
+export interface PessoaDoFiltro extends Pessoa { ativo: boolean; n: number }
+
+/** Um pedido da lista "Feitos pelo setor": o que quem pediu vê, e quem do setor pediu. */
+export interface PedidoFeitoPeloSetor extends SolicitacaoPublica { quemPediu: string | null }
+
 /** Uma loja do cadastro (Compras › Padaria › Lojas). `rotulo`: o que o botão mostra, se não for só o número. */
 export interface Loja { id: number; codigo: number | null; nome: string; rotulo?: string }
 

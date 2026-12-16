@@ -13,10 +13,14 @@ import Caminho, { inicioDoCaminho } from './Caminho';
  * No cabeçalho, o caminho ("Solicitações › Setor X › Fila") com o Voltar; com
  * a conta também conectada, "Tela inicial" leva ao resto do sistema.
  *
- * Os ajustes do setor (pessoas e tipos de pedido) são só do administrador do
- * sistema: a aba "Ajustes" aparece só com a conta de administrador aberta no
- * mesmo navegador, e leva à tela dele em Solicitações › Setores e senhas.
+ * As abas: "Fila" (o que o setor recebeu) e "Feitos pelo setor" (o que as
+ * pessoas do setor pediram a outros setores). Os ajustes do setor (pessoas e
+ * tipos de pedido) são só do administrador do sistema: a aba "Ajustes" aparece
+ * só com a conta de administrador aberta no mesmo navegador, e leva à tela
+ * dele em Solicitações › Setores e senhas.
  */
+
+export type PaginaDoSetor = 'fila' | 'feitos';
 
 export interface SetorDoPainel { id: number; nome: string; slug: string; link: string }
 
@@ -24,9 +28,10 @@ const TITULO_AJUSTES = 'Pessoas e tipos de pedido do setor (só o administrador 
 const SOM_LIGADO = 'M15.536 8.464a5 5 0 010 7.072M18.364 5.636a9 9 0 010 12.728M11 5L6 9H2v6h4l5 4V5z';
 const SOM_DESLIGADO = 'M11 5L6 9H2v6h4l5 4V5zM17 9l4 4m0-4l-4 4';
 
-export default function LayoutDoSetor({ setor, titulo, ultimaId, aoMudar, children }: {
+export default function LayoutDoSetor({ setor, titulo, pagina = 'fila', ultimaId, aoMudar, children }: {
     setor: SetorDoPainel;
     titulo: string;
+    pagina?: PaginaDoSetor;
     ultimaId?: number;
     aoMudar?: () => void;
     children: ReactNode;
@@ -34,19 +39,27 @@ export default function LayoutDoSetor({ setor, titulo, ultimaId, aoMudar, childr
     return (
         <AvisosDoSetorProvider setor={setor} ultimaId={ultimaId} aoMudar={aoMudar}
             aoEncerrar={() => router.visit(route('solicitacoes.setor.entrar'))}>
-            <Moldura setor={setor} titulo={titulo}>{children}</Moldura>
+            <Moldura setor={setor} titulo={titulo} pagina={pagina}>{children}</Moldura>
         </AvisosDoSetorProvider>
     );
 }
 
-function Moldura({ setor, titulo, children }: { setor: SetorDoPainel; titulo: string; children: ReactNode }) {
+function Moldura({ setor, titulo, pagina, children }: { setor: SetorDoPainel; titulo: string; pagina: PaginaDoSetor; children: ReactNode }) {
     const { p } = usePaletas();
     const { abertas } = useSetorConectado();
     const { temConta, admin } = useQuemEsta();
     const aba = (ativa: boolean) => ({
-        className: 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+        className: 'whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
         style: ativa ? { background: p.ACCENT + '1a', color: p.ACCENT } : { color: p.MUTED },
+        ...(ativa ? { 'aria-current': 'page' as const } : {}),
     });
+    const abas = (
+        <>
+            <Link href={route('solicitacoes.setor.painel')} {...aba(pagina === 'fila')}>Fila</Link>
+            <Link href={route('solicitacoes.setor.feitos')} {...aba(pagina === 'feitos')}>Feitos pelo setor</Link>
+            {admin && <Link href={route('solicitacoes.setores.ajustes', setor.id)} {...aba(false)} title={TITULO_AJUSTES}>Ajustes</Link>}
+        </>
+    );
 
     return (
         <div className="min-h-screen" style={{ background: p.BG }}>
@@ -60,12 +73,7 @@ function Moldura({ setor, titulo, children }: { setor: SetorDoPainel; titulo: st
                             { rotulo: `Setor ${setor.nome}` },
                             { rotulo: titulo },
                         ]} />
-                        {admin && (
-                            <nav className="ml-2 hidden items-center gap-1 sm:flex" aria-label="Painel do setor">
-                                <Link href={route('solicitacoes.setor.painel')} {...aba(true)} aria-current="page">Fila</Link>
-                                <Link href={route('solicitacoes.setores.ajustes', setor.id)} {...aba(false)} title={TITULO_AJUSTES}>Ajustes</Link>
-                            </nav>
-                        )}
+                        <nav className="ml-2 hidden items-center gap-1 md:flex" aria-label="Painel do setor">{abas}</nav>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                         {temConta && <LinkTelaInicial compacto />}
@@ -78,12 +86,7 @@ function Moldura({ setor, titulo, children }: { setor: SetorDoPainel; titulo: st
                         </Link>
                     </div>
                 </div>
-                {admin && (
-                    <nav className="flex gap-1 px-4 pb-2 sm:hidden" aria-label="Painel do setor">
-                        <Link href={route('solicitacoes.setor.painel')} {...aba(true)} aria-current="page">Fila</Link>
-                        <Link href={route('solicitacoes.setores.ajustes', setor.id)} {...aba(false)} title={TITULO_AJUSTES}>Ajustes</Link>
-                    </nav>
-                )}
+                <nav className="flex gap-1 overflow-x-auto px-4 pb-2 md:hidden" aria-label="Painel do setor">{abas}</nav>
             </header>
             <div className="mx-auto w-full max-w-screen-2xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">{children}</div>
         </div>
