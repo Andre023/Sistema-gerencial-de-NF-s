@@ -7,6 +7,7 @@ use App\Models\Solicitacao;
 use App\Models\SolicitacaoSetor;
 use App\Support\Solicitacoes\AvisoDoSetor;
 use App\Support\Solicitacoes\AvisosDaConta;
+use App\Support\Solicitacoes\ConversaDoPedido;
 use App\Support\Solicitacoes\EscolhasDoPedido;
 use App\Support\Solicitacoes\FeitosPeloSetor;
 use App\Support\Solicitacoes\FormatoDoErp;
@@ -158,6 +159,11 @@ class PublicoController extends Controller
         return Inertia::render('Solicitacoes/Publico/Acompanhar', [
             'solicitacao' => $solicitacao->paraPublico(),
             'nova'        => $request->session()->get('solicitacao_nova') === $solicitacao->codigo,
+            // Os comentários e quem vai escrever (a tela também confere sozinha, ver ConversaDoPedido).
+            'conversa'    => [
+                'comentarios' => ConversaDoPedido::lista($solicitacao, 'publica'),
+                'voz'         => ConversaDoPedido::vozDeQuemPediu($request, $solicitacao),
+            ],
         ])->toResponse($request);
     }
 

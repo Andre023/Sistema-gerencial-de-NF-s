@@ -4,6 +4,7 @@ import axios from 'axios';
 import { Aviso, Botao, Campo, classeEntrada, estiloEntrada, LinkBotao, Paginacao, usePaletas, Vazio } from '@/Components/padaria/ui';
 import LayoutDoSetor, { SetorDoPainel } from '@/Components/solicitacoes/LayoutDoSetor';
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
+import { BotaoDaConversa, codigoParaAbrir } from '@/Components/solicitacoes/Conversa';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
 import { FiltroDePessoas } from '@/Components/solicitacoes/FiltroDePessoas';
@@ -24,6 +25,9 @@ import { dataHora, Pessoa, PessoaDoFiltro, ResumoDoErp, ROTULO_DO_EVENTO, Solici
  * tipo com o formato do ERP, a fila baixa o .txt com os itens dos pedidos dela.
  *
  * O que o setor pediu a outros setores fica na aba "Feitos pelo setor".
+ *
+ * Cada pedido tem os comentários (o botão do balão abre a conversa com quem
+ * pediu). O aviso de comentário novo abre a fila já no pedido (`?abrir=`).
  */
 
 type Aba = 'abertas' | 'resolvidas' | 'recusadas' | 'todas';
@@ -173,7 +177,8 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
     const [erro, setErro] = useState('');
     const [historico, setHistorico] = useState(false);
     const [inteiro, setInteiro] = useState(false);
-    const [vendo, setVendo] = useState(false);
+    // O aviso de comentário novo abre a fila já com a conversa deste pedido aberta.
+    const [vendo, setVendo] = useState<false | 'pedido' | 'conversa'>(() => (codigoParaAbrir() === inicial.codigo ? 'conversa' : false));
 
     useEffect(() => setS(inicial), [inicial]);
 
@@ -222,7 +227,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
     };
 
     return (
-        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={estiloDoCartao(s, p, agora)} onClick={cliqueNoCartao(() => setVendo(true))}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} style={estiloDoCartao(s, p, agora)} onClick={cliqueNoCartao(() => setVendo('pedido'))}>
             <div className="space-y-3 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -230,7 +235,7 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
                         <ChipStatus status={s.status} visao="setor">
                             {s.status === 'em_andamento' && s.pessoa ? `Fazendo: ${s.pessoa.nome}` : undefined}
                         </ChipStatus>
-                        <h2><TituloQueAbre onClick={() => setVendo(true)}>{s.tipo ?? 'Pedido'}</TituloQueAbre></h2>
+                        <h2><TituloQueAbre onClick={() => setVendo('pedido')}>{s.tipo ?? 'Pedido'}</TituloQueAbre></h2>
                         <span className="font-mono text-xs" style={{ color: p.MUTED }}>{s.codigoLegivel}</span>
                         <SeloDasLojas lojas={s.lojas} />
                     </div>
@@ -280,10 +285,13 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
                     {(s.status === 'resolvida' || s.status === 'recusada') && (
                         <Botao disabled={enviando} onClick={() => fazer('reabrir')}>Reabrir</Botao>
                     )}
-                    <button type="button" onClick={() => setHistorico(v => !v)} aria-expanded={historico}
-                        className="ml-auto text-xs font-medium" style={{ color: p.MUTED }}>
-                        {historico ? 'Esconder histórico' : 'Histórico'}
-                    </button>
+                    <span className="ml-auto flex flex-wrap items-center gap-3">
+                        <BotaoDaConversa resumo={s.conversa} lado="setor" onClick={() => setVendo('conversa')} />
+                        <button type="button" onClick={() => setHistorico(v => !v)} aria-expanded={historico}
+                            className="text-xs font-medium" style={{ color: p.MUTED }}>
+                            {historico ? 'Esconder histórico' : 'Histórico'}
+                        </button>
+                    </span>
                 </div>
 
                 {escolhendo && (
@@ -308,7 +316,10 @@ function CartaoDoPedido({ s: inicial, pessoas, setorId, aoMudar, doErp }: { s: S
                 {historico && <Historico s={s} />}
             </div>
 
-            {vendo && <DetalhesDoPedido s={s} visao="setor" doErp={doErp} aoFechar={() => setVendo(false)} />}
+            {vendo && (
+                <DetalhesDoPedido s={s} visao="setor" doErp={doErp} aoFechar={() => setVendo(false)}
+                    conversa={{ tipo: 'setor', id: s.id }} focarConversa={vendo === 'conversa'} />
+            )}
 
             {dialogo && (
                 <DialogoDeConclusao modo={dialogo} s={s} aoFechar={() => setDialogo(null)}

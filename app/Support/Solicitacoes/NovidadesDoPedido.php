@@ -4,6 +4,7 @@ namespace App\Support\Solicitacoes;
 
 use App\Events\NovidadeNoPedido;
 use App\Models\Solicitacao;
+use App\Models\SolicitacaoComentario;
 use App\Models\SolicitacaoEvento;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,10 @@ use Throwable;
  *
  * Quem pediu sem conta vê na página do pedido (/acompanhar/…), que se
  * atualiza sozinha enquanto está aberta.
+ *
+ * O comentário do setor ou do administrador no pedido também avisa (a linha
+ * "comentario" do histórico; ver ConversaDoPedido): o cartão traz o texto,
+ * com o nome do setor, nunca o de quem escreveu.
  */
 class NovidadesDoPedido
 {
@@ -35,8 +40,8 @@ class NovidadesDoPedido
     /** No máximo tantos pedidos por conferência (a tela mostra 4 cartões). */
     public const MAXIMO = 10;
 
-    /** As mudanças que avisam quem pediu: tudo o que o setor ou o administrador faz no pedido. */
-    public const EVENTOS = ['assumida', 'trocou', 'devolvida', 'resolvida', 'recusada', 'reaberta', 'editada'];
+    /** As mudanças que avisam quem pediu: tudo o que o setor ou o administrador faz no pedido, e o que escrevem nele. */
+    public const EVENTOS = ['assumida', 'trocou', 'devolvida', 'resolvida', 'recusada', 'reaberta', 'editada', 'comentario'];
 
     /**
      * Os pedidos desta conta que mudaram depois da última mudança que a tela
@@ -118,9 +123,25 @@ class NovidadesDoPedido
             // Como na página do pedido: a resposta do setor só com o pedido terminado.
             'resposta' => $s->concluida() && $s->resposta !== null ? Str::limit($s->resposta, 200) : null,
             'mudou'    => $e->tipo === 'editada' ? self::oQueMudou($e->texto) : null,
+            'comentario' => $e->tipo === 'comentario' ? self::oComentario($s) : null,
             'lojas'    => $s->lojas?->texto(),
-            'link'     => route('solicitacoes.publico.acompanhar', $s->codigo),
+            'link'     => $e->tipo === 'comentario'
+                ? route('solicitacoes.publico.acompanhar', ['codigo' => $s->codigo, 'comentar' => 1])
+                : route('solicitacoes.publico.acompanhar', $s->codigo),
         ];
+    }
+
+    /** O último comentário do setor ou do administrador, como quem pediu vê (com o nome do setor). */
+    private static function oComentario(Solicitacao $s): ?array
+    {
+        $c = SolicitacaoComentario::where('solicitacao_id', $s->id)
+            ->where('lado', '!=', SolicitacaoComentario::QUEM_PEDIU)->orderByDesc('id')->first();
+        if (! $c) {
+            return null;
+        }
+        $tela = $c->paraTela('publica', $s->setor?->nome);
+
+        return ['lado' => $tela['lado'], 'nome' => $tela['nome'], 'texto' => Str::limit($c->texto, 200)];
     }
 
     /** "Fulano mudou: tipo, prioridade." vira "tipo, prioridade": o nome de quem corrigiu fica de fora. */

@@ -8,6 +8,7 @@ use App\Models\SolicitacaoSetor;
 use App\Support\Solicitacoes\ArquivoDoErp;
 use App\Support\Solicitacoes\AvisoDoSetor;
 use App\Support\Solicitacoes\AvisosDaConta;
+use App\Support\Solicitacoes\ConversaDoPedido;
 use App\Support\Solicitacoes\FiltroDaLista;
 use App\Support\Solicitacoes\FiltroDePessoa;
 use App\Support\Solicitacoes\NovidadesDoPedido;
@@ -46,7 +47,7 @@ class PainelDoSetorController extends Controller
         $base = Solicitacao::where('setor_id', $setor->id);
         $filtrada = $this->daPessoa($filtro->aplicar((clone $base)->with(['pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas'])), $pessoa);
 
-        $pagina = (clone $filtrada)->paginate(25)->withQueryString();
+        $pagina = (clone $filtrada)->comResumoDaConversa()->paginate(25)->withQueryString();
 
         return Inertia::render('Solicitacoes/Setor/Painel', [
             'setor'     => $this->dadosDoSetor($setor),
@@ -118,11 +119,15 @@ class PainelDoSetorController extends Controller
             ->map(fn (Solicitacao $s) => $s->paraAviso() + ['paraVoce' => $euNesteSetor !== null && (int) $s->detalhe?->pessoa_id === $euNesteSetor])
             ->values();
 
+        // Os comentários de quem pediu (e do administrador) nos pedidos do setor, com a marca própria.
+        $comentarioDepois = $request->filled('comentarioDepois') ? max(0, (int) $request->query('comentarioDepois')) : null;
+
         return response()->json([
             'setor'    => $setor->nome,
             'abertas'  => Solicitacao::where('setor_id', $setor->id)->where('status', Solicitacao::ABERTA)->count(),
             'ultimaId' => (int) Solicitacao::where('setor_id', $setor->id)->max('id'),
             'novas'    => $novas,
+            ...ConversaDoPedido::avisosDoSetor($setor, $comentarioDepois, $request->user()?->id),
         ]);
     }
 

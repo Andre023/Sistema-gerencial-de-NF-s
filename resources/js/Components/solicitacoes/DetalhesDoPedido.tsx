@@ -1,6 +1,7 @@
 import { MouseEvent, ReactNode } from 'react';
 import { Botao, usePaletas } from '@/Components/padaria/ui';
 import { BotaoCopiar, ChipPrioridade, ChipStatus, Dialogo } from '@/Components/solicitacoes/ui';
+import { ConversaDoPedido, OndeConversa } from '@/Components/solicitacoes/Conversa';
 import { dataHora, EventoSolicitacao, haQuanto, itensDoErp, numeroDaLoja, ROTULO_DO_EVENTO, SolicitacaoPublica } from '@/lib/solicitacoes';
 
 /**
@@ -15,6 +16,10 @@ import { dataHora, EventoSolicitacao, haQuanto, itensDoErp, numeroDaLoja, ROTULO
  * Só para ver: as ações (assumir, resolver, editar) continuam no cartão.
  * Abre com um clique em qualquer parte do cartão (cliqueNoCartao) ou, pelo
  * teclado, no título dele (TituloQueAbre).
+ *
+ * Embaixo, os comentários do pedido (`conversa`: por qual porta a tela fala;
+ * ver Conversa.tsx). O botão dos comentários do cartão abre a janela já na
+ * conversa (`focarConversa`).
  */
 
 /** Para o cartão do pedido: todo ele abre os detalhes, com um jeito de passar o mouse. */
@@ -55,8 +60,9 @@ export interface PedidoParaVer extends SolicitacaoPublica {
     eventos?: EventoSolicitacao[];
 }
 
-export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, rodape }: {
+export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, rodape, conversa, focarConversa = false }: {
     s: PedidoParaVer; visao: 'publica' | 'setor'; doErp?: boolean; aoFechar: () => void; rodape?: ReactNode;
+    conversa?: OndeConversa; focarConversa?: boolean;
 }) {
     const { p } = usePaletas();
     const doSetor = visao === 'setor';
@@ -136,6 +142,12 @@ export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, ro
                     <h3 className="text-xs font-medium" style={{ color: p.MUTED }}>{s.status === 'recusada' ? 'Motivo do setor' : 'Resposta do setor'}</h3>
                     <p className="mt-1 whitespace-pre-wrap break-words">{s.resposta}</p>
                 </section>
+            )}
+
+            {conversa && (
+                <div className="pt-1" style={{ borderTop: `1px solid ${p.BORDER}` }}>
+                    <div className="pt-3"><ConversaDoPedido onde={conversa} focar={focarConversa} /></div>
+                </div>
             )}
 
             {doSetor && s.eventos && s.eventos.length > 0 && (

@@ -3,8 +3,10 @@ import { usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { biparSolicitacao } from '@/lib/som';
 import {
-    aindaNaoAnunciados, AvisoNaTela, avisarNoWindows, juntarAvisos, NovaSolicitacao, PilhaDeSolicitacoes, somLigado, useSetorConectado,
+    aindaNaoAnunciados, AvisoNaTela, avisarComentarioNoWindows, avisarNoWindows, cartoesDeComentario, conversaNaFila, juntarAvisos,
+    NovaSolicitacao, PilhaDeSolicitacoes, somLigado, useSetorConectado,
 } from './AvisosDoSetor';
+import { avisarQueMudou } from './Conversa';
 
 /**
  * Os avisos de pedido novo na tela da CONTA de quem está na lista de um setor
@@ -23,6 +25,11 @@ import {
  * Como chega: evento ao vivo no canal pessoal da conta (`usuario.{id}`, que o
  * chat e o sino também usam: aqui só se para de ouvir este evento, nunca se sai
  * do canal) e, por garantia, uma conferência a cada 45 segundos.
+ *
+ * Também avisa o comentário novo de quem pediu (ou do administrador) nos
+ * pedidos desta pessoa: os que ela está fazendo, os que quem pediu escolheu
+ * para ela e os que ninguém pegou nem foi escolhido (ver
+ * ConversaDoPedido::avisosDaConta). "Responder" abre a lista já na conversa.
  */
 
 interface ContaNoSetor { pessoaId: number; setorId: number; setorNome: string }
@@ -33,8 +40,12 @@ const EVENTO = '.SolicitacaoParaVoce';
 /** Em Solicitações, a lista onde o pedido está: "Para mim" (escolheram a pessoa) ou a fila do setor. */
 const onde = (paraVoce: boolean) => route('solicitacoes.index', { ver: paraVoce ? 'para-mim' : 'fila' });
 
-/** O último pedido que esta conta já conhecia. Fica no módulo: sobrevive à troca de página. */
+/** Em Solicitações › Fila do setor, já com a conversa do pedido aberta. */
+const conversaNaLista = (codigo: string) => route('solicitacoes.index', { ver: 'fila', aba: 'todas', busca: codigo, abrir: codigo });
+
+/** O último pedido (e o último comentário) que esta conta já conhecia. Fica no módulo: sobrevive à troca de página. */
 let ultimaDaConta: number | undefined;
+let ultimoComentarioDaConta: number | undefined;
 
 export default function AvisosDaConta() {
     const props = usePage().props as { contaNoSetor?: ContaNoSetor | null; auth?: { user?: { id: number } | null; can?: { usarSolicitacoes?: boolean } } };
@@ -57,8 +68,27 @@ export default function AvisosDaConta() {
         emCurso.current = true;
         try {
             const anterior = ultimaDaConta;
-            const { data } = await axios.get(route('solicitacoes.avisos'), { params: anterior === undefined ? {} : { depois: anterior } });
+            const comentarioAnterior = ultimoComentarioDaConta;
+            const { data } = await axios.get(route('solicitacoes.avisos'), {
+                params: {
+                    ...(anterior === undefined ? {} : { depois: anterior }),
+                    ...(comentarioAnterior === undefined ? {} : { comentarioDepois: comentarioAnterior }),
+                },
+            });
             ultimaDaConta = Math.max(anterior ?? 0, data.ultimaId ?? 0);
+            ultimoComentarioDaConta = Math.max(comentarioAnterior ?? 0, data.ultimoComentario ?? 0);
+
+            const comentarios: NovaSolicitacao[] = data.comentarios ?? [];
+            if (comentarioAnterior !== undefined && comentarios.length) {
+                const destino = podeAbrirSolicitacoes ? conversaNaLista : conversaNaFila;
+                const cartoes = cartoesDeComentario(comentarios, 'conta-comentario-', destino);
+                setAvisos(a => juntarAvisos(a, cartoes));
+                const anunciar = await aindaNaoAnunciados(`comentario-conta:${userId}`, cartoes.map(n => n.comentario!.id));
+                if (anunciar.length) {
+                    if (somLigado()) biparSolicitacao();
+                    cartoes.filter(n => anunciar.includes(n.comentario!.id)).forEach(n => avisarComentarioNoWindows(setorNome, n, destino(n.codigo)));
+                }
+            }
 
             const novas: NovaSolicitacao[] = data.novas ?? [];
             if (anterior !== undefined && novas.length) {
@@ -85,7 +115,7 @@ export default function AvisosDaConta() {
         const canal = `usuario.${userId}`;
         let ouvindo = false;
         try {
-            window.Echo?.private(canal).listen(EVENTO, () => void verificar());
+            window.Echo?.private(canal).listen(EVENTO, (e: { id?: number } | undefined) => { avisarQueMudou(e?.id); void verificar(); });
             ouvindo = true;
         } catch { /* sem tempo real: a conferência periódica cobre */ }
 

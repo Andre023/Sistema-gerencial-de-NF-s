@@ -48,7 +48,7 @@ class TodasAsSolicitacoesController extends Controller
         $base = Solicitacao::query()->when($setorId, fn ($q) => $q->where('setor_id', $setorId));
         $filtrada = $filtro->aplicar((clone $base)->with(['setor:id,nome,slug', 'pessoa:id,nome', 'eventos.pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas']));
 
-        $pagina = (clone $filtrada)->paginate(25)->withQueryString();
+        $pagina = (clone $filtrada)->comResumoDaConversa()->paginate(25)->withQueryString();
 
         return Inertia::render('Solicitacoes/Todas', [
             // Para os filtros e para o formulário de correção: as listas de cada setor.

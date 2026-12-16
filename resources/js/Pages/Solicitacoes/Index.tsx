@@ -3,6 +3,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Cartao, classeEntrada, estiloEntrada, LinkBotao, Pagina, Paginacao, usePaletas, usePermissoes, Vazio } from '@/Components/padaria/ui';
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
+import { BotaoDaConversa, codigoParaAbrir, OndeConversa } from '@/Components/solicitacoes/Conversa';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
 import { ChipPrioridade, ChipStatus, estiloDoCartao, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
@@ -23,12 +24,17 @@ import { dataHora, EventoSolicitacao, ResumoDoErp, SolicitacaoPublica, StatusSol
  * Cada lista tem os filtros da fila do setor: situação, tipo (os mais pedidos
  * primeiro) e busca. Nas listas do setor, filtrada por um tipo do ERP, baixa o
  * .txt com os itens dos pedidos.
+ *
+ * Cada pedido tem os comentários: nos próprios pedidos, a pessoa escreve como
+ * quem pediu; nas listas do setor, como a pessoa do setor ligada à conta.
  */
 
 type Ver = 'meus' | 'para-mim' | 'fila';
 type Aba = 'abertas' | 'resolvidas' | 'recusadas' | 'todas';
 
 interface PedidoDaLista extends SolicitacaoPublica {
+    /** Só nas listas do setor ("Para mim" e a fila). */
+    id?: number;
     tipoId: number | null;
     paraVoce: boolean;
     fazendo: string | null;
@@ -272,22 +278,25 @@ function ListaDePedidos({ ver, visoes, noSetor, filtros, contagens, tipos, erp, 
 function Pedido({ s, doSetor, doErp }: { s: PedidoDaLista; doSetor: boolean; doErp: boolean }) {
     const { p } = usePaletas();
     const [inteiro, setInteiro] = useState(false);
-    const [vendo, setVendo] = useState(false);
+    // O aviso de comentário novo abre a lista já com a conversa deste pedido aberta.
+    const [vendo, setVendo] = useState<false | 'pedido' | 'conversa'>(() => (codigoParaAbrir() === s.codigo ? 'conversa' : false));
     const longo = s.descricao.length > 240 || s.descricao.split('\n').length > 3;
     const titulo = doSetor ? (s.tipo ?? 'Pedido') : `${s.setor ?? ''}${s.tipo ? ` · ${s.tipo}` : ''}`;
+    // Nos próprios pedidos, escreve como quem pediu (pelo código); nas listas do setor, como a pessoa do setor.
+    const conversa: OndeConversa = doSetor && s.id ? { tipo: 'conta', id: s.id } : { tipo: 'publico', codigo: s.codigo };
     const concluida = s.status === 'resolvida' || s.status === 'recusada';
     // A cor do cartão é a da demora (amarelo → laranja → vermelho); "Para você" fica no texto.
     const agora = useRelogio();
 
     return (
-        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} onClick={cliqueNoCartao(() => setVendo(true))} style={estiloDoCartao(s, p, agora)}>
+        <li className={`rounded-xl ${CARTAO_CLICAVEL}`} onClick={cliqueNoCartao(() => setVendo('pedido'))} style={estiloDoCartao(s, p, agora)}>
             <div className="space-y-2 px-4 py-3 sm:px-5">
                 <div className="flex flex-wrap items-center gap-2">
                     <ChipPrioridade prioridade={s.prioridade} compacto />
                     <ChipStatus status={s.status} visao={doSetor ? 'setor' : 'publica'}>
                         {s.status === 'em_andamento' && s.fazendo ? `Fazendo: ${s.fazendo}` : undefined}
                     </ChipStatus>
-                    <TituloQueAbre onClick={() => setVendo(true)}>{titulo}</TituloQueAbre>
+                    <TituloQueAbre onClick={() => setVendo('pedido')}>{titulo}</TituloQueAbre>
                     {doSetor && (s.paraVoce || s.paraQuem) && (
                         <span className="text-xs font-medium" style={{ color: s.paraVoce ? p.ACCENT : p.MUTED }}>{s.paraVoce ? 'Para você' : `Para ${s.paraQuem}`}</span>
                     )}
@@ -316,17 +325,21 @@ function Pedido({ s, doSetor, doErp }: { s: PedidoDaLista; doSetor: boolean; doE
                     {!doSetor && s.paraQuem && <span>Para <strong className="font-medium" style={{ color: p.TEXT }}>{s.paraQuem}</strong></span>}
                     <span className="font-mono">{s.codigoLegivel}</span>
                     <span>{dataHora(s.criadaEm)}</span>
-                    {!doSetor && (
-                        <span className="ml-auto flex items-center gap-3">
-                            {/* Ninguém do setor pegou ainda: dá para desfazer (não há editar). */}
-                            <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista compacto />
-                            <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="font-medium" style={{ color: p.ACCENT }}>Acompanhar</Link>
-                        </span>
-                    )}
+                    <span className="ml-auto flex flex-wrap items-center gap-3">
+                        <BotaoDaConversa resumo={s.conversa} lado={doSetor ? 'setor' : 'quem_pediu'} onClick={() => setVendo('conversa')} />
+                        {!doSetor && (
+                            <>
+                                {/* Ninguém do setor pegou ainda: dá para desfazer (não há editar). */}
+                                <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista compacto />
+                                <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="font-medium" style={{ color: p.ACCENT }}>Acompanhar</Link>
+                            </>
+                        )}
+                    </span>
                 </p>
             </div>
             {vendo && (
                 <DetalhesDoPedido s={s} visao={doSetor ? 'setor' : 'publica'} doErp={doErp} aoFechar={() => setVendo(false)}
+                    conversa={conversa} focarConversa={vendo === 'conversa'}
                     rodape={!doSetor && (
                         <>
                             <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista />
