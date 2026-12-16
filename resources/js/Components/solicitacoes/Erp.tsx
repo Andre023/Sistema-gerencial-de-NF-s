@@ -12,21 +12,29 @@ import { FORMATO_ERP, ResumoDoErp, textoSobre } from '@/lib/solicitacoes';
  * O .txt para o ERP: aparece quando a lista está filtrada por um tipo com o
  * formato do ERP. Junta os itens de todos os pedidos da lista (todas as
  * páginas, com a situação e a busca escolhidas), um abaixo do outro.
+ *
+ * Com lojas no cadastro, o arquivo sai de UMA loja (pedido de 16/12/2026): a
+ * escolhida no filtro por loja, com os pedidos dela e os pedidos para todas
+ * as lojas. Sem loja escolhida, o botão não baixa e a barra pede a loja.
  */
 export function BarraDoErp({ erp, href }: { erp: ResumoDoErp; href: string }) {
     const { p } = usePaletas();
-    const vazio = erp.linhas === 0;
+    const semLoja = !!erp.exigeLoja && (erp.loja ?? null) === null;
+    const vazio = semLoja || erp.linhas === 0;
     const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
+    const daLista = erp.loja != null ? `da loja ${erp.loja} (com os pedidos para todas as lojas)` : 'desta lista';
 
     return (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3"
             style={{ background: p.TEAL + '12', border: `1px solid ${p.TEAL}40` }} aria-label="Arquivo para o ERP">
             <div className="min-w-0 text-sm">
-                <p className="font-semibold" style={{ color: p.TEXT }}>Arquivo para o ERP · {erp.tipo}</p>
+                <p className="font-semibold" style={{ color: p.TEXT }}>Arquivo para o ERP · {erp.tipo}{erp.loja != null && ` · Loja ${erp.loja}`}</p>
                 <p className="mt-0.5" style={{ color: p.MUTED }}>
-                    {vazio
-                        ? 'Nenhum item para o ERP nesta lista.'
-                        : <>{plural(erp.linhas, 'item', 'itens')} de {plural(erp.pedidos, 'pedido', 'pedidos')} desta lista (todas as páginas), um por linha: <span className="font-mono">{FORMATO_ERP}</span></>}
+                    {semLoja
+                        ? <>Escolha a loja no filtro <strong className="font-semibold" style={{ color: p.TEXT }}>Loja</strong>: o arquivo sai com os pedidos de uma loja só (e os pedidos para todas as lojas).</>
+                        : vazio
+                        ? `Nenhum item para o ERP ${erp.loja != null ? `da loja ${erp.loja} ` : ''}nesta lista.`
+                        : <>{plural(erp.linhas, 'item', 'itens')} de {plural(erp.pedidos, 'pedido', 'pedidos')} {daLista}, todas as páginas, um por linha: <span className="font-mono">{FORMATO_ERP}</span></>}
                 </p>
                 {erp.totalForaDoFormato > 0 && (
                     <p className="mt-1 text-xs" style={{ color: p.TEXT }}>
@@ -37,7 +45,8 @@ export function BarraDoErp({ erp, href }: { erp: ResumoDoErp; href: string }) {
                 )}
             </div>
             {vazio ? (
-                <span className="rounded-md px-3 py-2 text-sm font-medium opacity-50" style={{ border: `1px solid ${p.BORDER}`, color: p.MUTED }} aria-disabled>Baixar .txt</span>
+                <span className="rounded-md px-3 py-2 text-sm font-medium opacity-50" style={{ border: `1px solid ${p.BORDER}`, color: p.MUTED }} aria-disabled
+                    title={semLoja ? 'Escolha a loja primeiro' : undefined}>Baixar .txt</span>
             ) : (
                 <a href={href} download className="rounded-md px-3 py-2 text-sm font-semibold transition-opacity hover:opacity-90"
                     style={{ background: p.TEAL, color: textoSobre(p.TEAL) }}>

@@ -7,8 +7,9 @@ import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from
 import { BotaoDaConversa, codigoParaAbrir } from '@/Components/solicitacoes/Conversa';
 import { BarraDoErp, PreviaDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
+import { FiltroDeLojas } from '@/Components/solicitacoes/FiltroDeLojas';
 import { ChipPrioridade, ChipStatus, Contador, Dialogo, EscolhaDeLojas, EscolhaDePrioridade, estiloDoCartao, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
-import { dataHora, formatarParaErp, haQuanto, Loja, MAX_TEXTO_ERP, numeroDaLoja, Pessoa, Prioridade, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, TipoDoFiltro } from '@/lib/solicitacoes';
+import { dataHora, formatarParaErp, haQuanto, Loja, LojaDoFiltro, MAX_TEXTO_ERP, numeroDaLoja, Pessoa, Prioridade, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * Solicitações › Todas as solicitações (só o administrador): os pedidos de
@@ -29,9 +30,11 @@ interface Props {
     setores: SetorDaLista[];
     /** As lojas ativas do cadastro, para a correção. */
     lojas: Loja[];
-    filtros: { aba: Aba; setor: number | null; busca: string; tipo: ValorDoTipo };
+    filtros: { aba: Aba; setor: number | null; busca: string; tipo: ValorDoTipo; loja?: number | null };
     tipos: TipoDoFiltro[];
     erp: ResumoDoErp | null;
+    /** No tipo do ERP: as lojas do filtro (o .txt sai de uma loja só). */
+    lojasDoFiltro?: LojaDoFiltro[] | null;
     solicitacoes: { dados: Pedido[]; pagina: number; paginas: number; total: number };
 }
 
@@ -42,19 +45,21 @@ const ABAS: { id: Aba; rotulo: string }[] = [
     { id: 'recusadas', rotulo: 'Recusadas' },
 ];
 
-export default function Todas({ setores, lojas, filtros, tipos, erp, solicitacoes }: Props) {
+export default function Todas({ setores, lojas, filtros, tipos, erp, lojasDoFiltro, solicitacoes }: Props) {
     const { p } = usePaletas();
     const [termo, setTermo] = useState(filtros.busca);
     const [editando, setEditando] = useState<Pedido | null>(null);
     const [excluindo, setExcluindo] = useState<Pedido | null>(null);
     const primeira = useRef(true);
 
-    const irPara = (params: Partial<{ aba: Aba; setor: number | null; busca: string; tipo: ValorDoTipo; page: number }>) => {
-        // Outro setor: os tipos são outros, o filtro de tipo começa do zero.
-        const tipo = 'setor' in params && params.setor !== filtros.setor ? null : filtros.tipo;
-        const dados = { aba: filtros.aba, setor: filtros.setor, busca: termo, tipo, ...params };
+    const irPara = (params: Partial<{ aba: Aba; setor: number | null; busca: string; tipo: ValorDoTipo; loja: number | null; page: number }>) => {
+        // Outro setor: os tipos são outros, o filtro de tipo (e o de loja) começa do zero.
+        const outroSetor = 'setor' in params && params.setor !== filtros.setor;
+        const tipo = outroSetor ? null : filtros.tipo;
+        const dados = { aba: filtros.aba, setor: filtros.setor, busca: termo, tipo, loja: outroSetor ? null : filtros.loja ?? null, ...params };
         router.get(route('solicitacoes.todas.index'), {
-            aba: dados.aba, setor: dados.setor || undefined, busca: dados.busca || undefined, tipo: dados.tipo ?? undefined, page: dados.page,
+            aba: dados.aba, setor: dados.setor || undefined, busca: dados.busca || undefined, tipo: dados.tipo ?? undefined,
+            loja: dados.loja ?? undefined, page: dados.page,
         }, { preserveState: true, preserveScroll: true, replace: true });
     };
     const tiposDoErp = new Set(tipos.filter(t => t.erp).map(t => t.id));
@@ -104,11 +109,14 @@ export default function Todas({ setores, lojas, filtros, tipos, erp, solicitacoe
                         aria-label="Buscar pedido" className={`${classeEntrada} sm:ml-auto sm:max-w-xs`} style={estiloEntrada(p)} />
                 </div>
 
-                <FiltroDeTipos tipos={tipos} valor={filtros.tipo} onChange={v => irPara({ tipo: v, page: 1 })} />
+                {/* Trocar o tipo tira a loja: o filtro por loja é do tipo do ERP. */}
+                <FiltroDeTipos tipos={tipos} valor={filtros.tipo} onChange={v => irPara({ tipo: v, loja: null, page: 1 })} />
+
+                {erp && lojasDoFiltro && <FiltroDeLojas lojas={lojasDoFiltro} valor={filtros.loja ?? null} onChange={v => irPara({ loja: v, page: 1 })} />}
 
                 {erp && (
                     <BarraDoErp erp={erp} href={route('solicitacoes.todas.erp', {
-                        aba: filtros.aba, setor: filtros.setor || undefined, tipo: filtros.tipo ?? undefined, busca: filtros.busca || undefined,
+                        aba: filtros.aba, setor: filtros.setor || undefined, tipo: filtros.tipo ?? undefined, loja: filtros.loja ?? undefined, busca: filtros.busca || undefined,
                     })} />
                 )}
 

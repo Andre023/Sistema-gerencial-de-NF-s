@@ -8,8 +8,9 @@ import { BotaoDaConversa, codigoParaAbrir } from '@/Components/solicitacoes/Conv
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
 import { FiltroDePessoas } from '@/Components/solicitacoes/FiltroDePessoas';
+import { FiltroDeLojas } from '@/Components/solicitacoes/FiltroDeLojas';
 import { BotaoCopiar, ChipPrioridade, ChipStatus, Contador, Dialogo, estiloDoCartao, MAIS, SeloDaDemora, SeloDasLojas, useQuemEsta, useRelogio } from '@/Components/solicitacoes/ui';
-import { dataHora, Pessoa, PessoaDoFiltro, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
+import { dataHora, LojaDoFiltro, Pessoa, PessoaDoFiltro, ResumoDoErp, ROTULO_DO_EVENTO, SolicitacaoDoSetor, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
 /**
  * A fila do setor: o que pediram, quem está fazendo, o que já foi resolvido.
@@ -22,7 +23,8 @@ import { dataHora, Pessoa, PessoaDoFiltro, ResumoDoErp, ROTULO_DO_EVENTO, Solici
  *
  * Filtros: situação, tipo (os mais pedidos primeiro), pessoa do setor (o que
  * ela está fazendo ou fez e o que pediram para ela) e busca. Filtrada por um
- * tipo com o formato do ERP, a fila baixa o .txt com os itens dos pedidos dela.
+ * tipo com o formato do ERP, a fila baixa o .txt com os itens dos pedidos dela,
+ * de uma loja só: aparece o filtro por loja, e o arquivo sai da loja escolhida.
  *
  * O que o setor pediu a outros setores fica na aba "Feitos pelo setor".
  *
@@ -40,6 +42,9 @@ interface Props {
     tipo: ValorDoTipo;
     pessoa: number | null;
     pessoasDoFiltro: PessoaDoFiltro[];
+    /** No tipo do ERP: a loja escolhida e as lojas do filtro (o .txt sai de uma loja só). */
+    loja: number | null;
+    lojasDoFiltro: LojaDoFiltro[] | null;
     tipos: TipoDoFiltro[];
     erp: ResumoDoErp | null;
     contagens: Record<StatusSolicitacao, number>;
@@ -49,18 +54,18 @@ interface Props {
 
 // A aba e a busca vêm junto com a lista: se a recarga do aviso ao vivo chegar
 // depois do clique numa aba, a aba marcada e a lista continuam batendo.
-const RECARREGAR = ['solicitacoes', 'contagens', 'pessoas', 'ultimaId', 'aba', 'busca', 'tipo', 'tipos', 'erp', 'pessoa', 'pessoasDoFiltro'];
+const RECARREGAR = ['solicitacoes', 'contagens', 'pessoas', 'ultimaId', 'aba', 'busca', 'tipo', 'tipos', 'erp', 'pessoa', 'pessoasDoFiltro', 'loja', 'lojasDoFiltro'];
 
-export default function Painel({ setor, pessoas, aba, busca, tipo, pessoa, pessoasDoFiltro, tipos, erp, contagens, solicitacoes, ultimaId }: Props) {
+export default function Painel({ setor, pessoas, aba, busca, tipo, pessoa, pessoasDoFiltro, loja, lojasDoFiltro, tipos, erp, contagens, solicitacoes, ultimaId }: Props) {
     const { p } = usePaletas();
     const { admin } = useQuemEsta();
     const [termo, setTermo] = useState(busca);
     const primeira = useRef(true);
 
     const recarregar = useCallback(() => router.reload({ only: RECARREGAR }), []);
-    const irPara = (params: { aba?: Aba; busca?: string; tipo?: ValorDoTipo; pessoa?: number | null; page?: number }) => {
-        const dados = { aba, busca: termo || undefined, tipo, pessoa, ...params };
-        router.get(route('solicitacoes.setor.painel'), { ...dados, tipo: dados.tipo ?? undefined, pessoa: dados.pessoa ?? undefined },
+    const irPara = (params: { aba?: Aba; busca?: string; tipo?: ValorDoTipo; pessoa?: number | null; loja?: number | null; page?: number }) => {
+        const dados = { aba, busca: termo || undefined, tipo, pessoa, loja, ...params };
+        router.get(route('solicitacoes.setor.painel'), { ...dados, tipo: dados.tipo ?? undefined, pessoa: dados.pessoa ?? undefined, loja: dados.loja ?? undefined },
             { preserveState: true, preserveScroll: true, replace: true });
     };
     const nomeDaPessoa = pessoasDoFiltro.find(x => x.id === pessoa)?.nome;
@@ -84,6 +89,7 @@ export default function Painel({ setor, pessoas, aba, busca, tipo, pessoa, pesso
 
     const vazio = busca
         ? 'Nenhum pedido encontrado com essa busca.'
+        : loja !== null ? `Nenhum pedido desse tipo para a loja ${loja} aqui.`
         : tipo !== null ? 'Nenhum pedido desse tipo aqui.'
         : pessoa !== null ? `Nenhum pedido de ${nomeDaPessoa ?? 'dessa pessoa'} aqui.`
         : { abertas: 'Nenhum pedido em aberto. Os pedidos novos aparecem aqui sozinhos, com aviso e som.', resolvidas: 'Nenhum pedido resolvido ainda.', recusadas: 'Nenhum pedido recusado.', todas: 'O setor ainda não recebeu pedidos.' }[aba];
@@ -137,12 +143,15 @@ export default function Painel({ setor, pessoas, aba, busca, tipo, pessoa, pesso
                     aria-label="Buscar pedido" className={`${classeEntrada} sm:max-w-xs`} style={estiloEntrada(p)} />
             </div>
 
-            <FiltroDeTipos tipos={tipos} valor={tipo} onChange={v => irPara({ tipo: v, page: 1 })} />
+            {/* Trocar o tipo tira a loja: o filtro por loja é do tipo do ERP. */}
+            <FiltroDeTipos tipos={tipos} valor={tipo} onChange={v => irPara({ tipo: v, loja: null, page: 1 })} />
 
             <FiltroDePessoas pessoas={pessoasDoFiltro} valor={pessoa} onChange={v => irPara({ pessoa: v, page: 1 })}
                 explicacao={nome => `Os pedidos que ${nome} está fazendo ou já fez, e os que quem pediu escolheu para ${nome}.`} />
 
-            {erp && <BarraDoErp erp={erp} href={route('solicitacoes.setor.erp', { aba, tipo: tipo ?? undefined, pessoa: pessoa ?? undefined, busca: busca || undefined })} />}
+            {erp && lojasDoFiltro && <FiltroDeLojas lojas={lojasDoFiltro} valor={loja} onChange={v => irPara({ loja: v, page: 1 })} />}
+
+            {erp && <BarraDoErp erp={erp} href={route('solicitacoes.setor.erp', { aba, tipo: tipo ?? undefined, pessoa: pessoa ?? undefined, loja: loja ?? undefined, busca: busca || undefined })} />}
 
             {solicitacoes.dados.length === 0 ? (
                 <div className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}><Vazio>{vazio}</Vazio></div>
