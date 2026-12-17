@@ -34,6 +34,13 @@ class AppServiceProvider extends ServiceProvider
     {
         Vite::prefetch(concurrency: 3);
 
+        // Caminhões: toda mudança numa nota ou num caminhão faz a lista
+        // guardada deixar de valer (ver App\Support\Chegadas\ListaDosCaminhoes).
+        \Illuminate\Support\Facades\Event::listen(
+            [\App\Events\NotaAtualizada::class, \App\Events\ChegadasAtualizadas::class],
+            fn() => \App\Support\Chegadas\ListaDosCaminhoes::mudou(),
+        );
+
         // ─── Livro de ocorrências ─────────────────────────────────────
         //
         // Nos observers, e não espalhado pelos controllers, de propósito: assim a
