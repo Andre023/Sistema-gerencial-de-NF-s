@@ -868,16 +868,22 @@ class ChegadasTest extends TestCase
         $this->actingAs($this->recebimento)->postJson(route('chegadas.manual.iniciar', $m))->assertStatus(409);
     }
 
-    public function test_caminhao_a_mao_respeita_o_comecar_do_zero(): void
+    public function test_caminhao_a_mao_respeita_o_comecar_do_zero_pela_hora_em_que_foi_lancado(): void
     {
+        // Lançado às 09:40 (chegou 09:30) e depois "começar do zero" às 10:00: some.
+        $this->agora('2026-12-16 09:40:00');
         $this->lancarCaminhao($this->recebimento, ['hora' => '09:30'])->assertOk();
         $this->agora('2026-12-16 10:00:00');
         $this->actingAs($this->admin)->post(route('configuracoes.caminhoes.comeco'), ['acao' => 'agora'])->assertRedirect();
         $this->assertSame([], $this->linhas());
 
+        // Caso real (17/12/2026): lançado DEPOIS do "começar do zero", mas com a
+        // chegada informada ANTES dele (chegou às 07:00). Tem que aparecer.
         $this->agora('2026-12-16 10:20:00');
-        $this->lancarCaminhao($this->recebimento, ['hora' => '10:10', 'fornecedor_id' => $this->b->id])->assertOk();
-        $this->assertSame(['BISCOITOS TESTE'], array_column($this->linhas(), 'fornecedor'));
+        $resposta = $this->lancarCaminhao($this->recebimento, ['hora' => '07:00', 'fornecedor_id' => $this->b->id])->assertOk();
+        $this->assertSame(['BISCOITOS TESTE'], array_column($resposta->json('chegadas'), 'fornecedor'));
+        $linha = $this->linhaDe($this->b);
+        $this->assertSame('07:00', CarbonImmutable::parse($linha['chegou_em'])->timezone(config('app.timezone'))->format('H:i'));
     }
 
     // ── Comentários (pedido de 17/12/2026) ───────────────────────────────────

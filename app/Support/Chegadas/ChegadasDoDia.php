@@ -238,9 +238,13 @@ final class ChegadasDoDia
             }
         }
 
-        // Os lançados à mão que ainda esperam a doca.
+        // Os lançados à mão que ainda esperam a doca. Para o "começar do zero"
+        // vale a hora em que foram LANÇADOS, não a hora de chegada informada:
+        // em 17/12/2026 lançaram às 13:10 um caminhão que "chegou às 07:00",
+        // depois do "começar do zero" das 09:36, e ele sumia da tela.
         foreach ($manuais as $manual) {
-            if ($manual->recebimento_id === null && ! ($desde && $manual->chegou_em->lt($desde))) {
+            $lancadoEm = $manual->created_at ?? $manual->chegou_em;
+            if ($manual->recebimento_id === null && ! ($desde && $lancadoEm->lt($desde))) {
                 $grupos[] = ['chave' => 'm' . $manual->id, 'recebimento' => null, 'manual' => $manual, 'notas' => []];
             }
         }
