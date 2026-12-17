@@ -25,6 +25,8 @@ final class Telas
     public const DOSSIE       = 'dossie';
     public const COTACAO      = 'cotacao';
     public const CHEGADAS     = 'chegadas';
+    /** Caminhões: além de ver, mexer (iniciar o recebimento, marcar recebida, desfazer, reabrir). */
+    public const CHEGADAS_MEXER = 'chegadas_mexer';
 
     /** chave => [rótulo, explicação curta] */
     public const LISTA = [
@@ -38,17 +40,25 @@ final class Telas
         self::DOSSIE       => ['Fornecedores', 'O dossiê de cada fornecedor.'],
         self::COTACAO      => ['Cotação', 'A cotação CEASA de Mercearia, Bebidas e Frios.'],
         // Nova em 16/12/2026: nenhum perfil nasce com ela, então no começo só
-        // o administrador vê. Quem marca o recebimento continua vindo do papel.
-        // O menu chama de "Caminhões" (pedido de 16/12/2026); a chave continua 'chegadas'.
-        self::CHEGADAS     => ['Caminhões', 'A planilha de chegada dos caminhões: a fase da nota (sozinha, pela fila) e a do recebimento.'],
+        // o administrador vê. O menu chama de "Caminhões" (pedido de 16/12/2026);
+        // a chave continua 'chegadas'.
+        //
+        // Dois tipos de acesso (pedido de 17/12/2026: "tem quem só vê e quem
+        // pode mexer"): só "Caminhões" marcado = só vê (e baixa a planilha);
+        // com "pode mexer" também = inicia o recebimento, marca recebida,
+        // desfaz e reabre. Antes, quem mexia vinha do papel (recebimento).
+        self::CHEGADAS     => ['Caminhões', 'A planilha de chegada dos caminhões. Só com esta marcada, a pessoa só vê a aba e baixa a planilha.'],
+        self::CHEGADAS_MEXER => ['Caminhões: pode mexer', 'Iniciar o recebimento, marcar como recebida, desfazer e reabrir.'],
     ];
 
     /**
      * Telas que moram dentro de outra: sem a de cima, não há onde abrir.
-     * O quadro de devoluções é uma seção da página de notas.
+     * O quadro de devoluções é uma seção da página de notas; "pode mexer" nos
+     * Caminhões só existe para quem vê os Caminhões.
      */
     public const DEPENDE_DE = [
-        self::DEVOLUCOES => self::NOTAS,
+        self::DEVOLUCOES     => self::NOTAS,
+        self::CHEGADAS_MEXER => self::CHEGADAS,
     ];
 
     /** @return list<string> */

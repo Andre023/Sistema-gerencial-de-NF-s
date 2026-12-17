@@ -120,7 +120,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // ── Chegadas (a planilha de chegada dos caminhões) ─────────────────────────
     // Ver: quem tem a tela no perfil de acesso (no começo, só o admin). As
-    // ações da Fase 2 conferem 'marcar-chegadas' (o recebimento) no controller.
+    // ações da Fase 2 conferem 'marcar-chegadas' ("Caminhões: pode mexer" no
+    // perfil) no controller; sem ele, a pessoa só vê.
     Route::middleware(TelaLiberada::class . ':usar-chegadas')->prefix('chegadas')->name('chegadas.')->group(function () {
         Route::get('/',       [ChegadasController::class, 'index'])->name('index');
         Route::get('/dados',  [ChegadasController::class, 'dados'])->name('dados');

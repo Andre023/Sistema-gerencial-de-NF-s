@@ -359,7 +359,10 @@ class NotaController extends Controller
         }
 
         if ($existente->liberada_em) {
-            Ocorrencias::intencao(Ocorrencia::NOTA_RECEBIDA);
+            // A fila escolhida ao lançar de novo fica na ocorrência: é por ela
+            // que a aba Caminhões separa o recebimento (o caminhão chegou) do
+            // pré-lote lançando de novo (ver ChegadasDoDia). Aqui nada muda.
+            Ocorrencias::intencao(Ocorrencia::NOTA_RECEBIDA, ['fila' => $dados['origem']]);
             $existente->update(['recebida_em' => now()]);
             event(new NotaAtualizada($existente));
 

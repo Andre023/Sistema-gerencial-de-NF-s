@@ -15,8 +15,9 @@ import { Card } from '@/types';
  * Fase 1 (nota): sai sozinha da tela de Notas. Lançar nota como "Caminhão na
  * porta" → nota pendente (amarelo); o pré-lote liberar → aguardando
  * recebimento (azul); cancelar → recusada ou recolhida (vermelho).
- * Fase 2 (recebimento): quem está no recebimento marca o início (salmão) e o
- * fim (verde).
+ * Fase 2 (recebimento): quem tem "Caminhões: pode mexer" no perfil de acesso
+ * marca o início (salmão) e o fim (verde); quem só tem "Caminhões" só vê.
+ * Só entra caminhão que o recebimento lançou (ver ChegadasDoDia).
  *
  * Uma linha por caminhão: notas do mesmo fornecedor lançadas com até
  * `janela` minutos uma da outra (ver App\Support\Chegadas\ChegadasDoDia).
@@ -763,7 +764,8 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                     ))}
                     <p className="md:col-span-2 text-xs" style={{ color: p.MUTED }}>
                         Notas do mesmo fornecedor lançadas com até {janela} minutos de diferença ficam na mesma linha (o mesmo caminhão).
-                        Nota antecipada do pré-lote entra quando o caminhão chega e o recebimento lança o número de novo, como já é hoje.
+                        Só entra o caminhão que o recebimento lançou na fila Caminhão na porta, inclusive a nota antecipada lançada de novo ali quando o caminhão chega.
+                        O que o pré-lote faz (lançar no Pré-lote, liberar, devolver, trocar a fila) não cria caminhão.
                         Dia {dataLonga}.
                     </p>
                 </section>

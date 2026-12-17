@@ -6,6 +6,8 @@ use App\Models\Card;
 use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
 use App\Models\Nota;
+use App\Models\Ocorrencia;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -29,11 +31,20 @@ use Illuminate\Support\Collection;
  * "Começar do zero" (OpcoesDosCaminhoes::comecaEm): só entra o que chegou a
  * partir daquele momento e os recebimentos iniciados depois dele.
  *
- * ── Quais notas entram no dia ──────────────────────────────────────────────
- *   • lançada como "Caminhão na porta" no dia (ou movida do pré-lote para lá);
- *   • antecipada (pré-lote) cujo caminhão chegou no dia: o recebimento relança
- *     o número e a nota ganha recebida_em, como já é hoje;
- *   • as que já estão num recebimento deste dia.
+ * ── Quais notas entram no dia: só o que o RECEBIMENTO lançou ───────────────
+ * Pedido de 17/12/2026: pré-lote é a nota que chegou no sistema antes do
+ * caminhão; recebimento é o caminhão que chegou e o motorista entregou a nota.
+ * A aba é dos caminhões que chegaram, então um caminhão só aparece quando
+ * alguém LANÇA a nota na fila "Caminhão na porta" (Recebimento):
+ *   • nota nova lançada ali no dia;
+ *   • nota que esperava no pré-lote e foi lançada ali no dia (a fila troca na
+ *     hora, com a confirmação de sempre);
+ *   • antecipada já liberada lançada de novo ali no dia (a tela de Notas marca
+ *     "recebida hoje"; a fila escolhida fica na ocorrência).
+ * O que o pré-lote faz não cria caminhão: lançar no Pré-lote (nem lançar de
+ * novo lá uma nota já liberada), liberar, "Devolver ao recebimento" (que troca
+ * a fila sozinho) e trocar a fila no Editar. Ver chegadasPeloRecebimento.
+ * As notas que já estão num recebimento deste dia ficam sempre.
  *
  * ── As situações ───────────────────────────────────────────────────────────
  * Fase 1 (nota, sai sozinha da tela de Notas):
@@ -141,6 +152,13 @@ final class ChegadasDoDia
 
         $notas = $notas->reject(fn(Nota $n) => isset($presasEmOutroDia[$n->id]))->keyBy('id');
 
+        // Das que ainda não estão num recebimento, só as que o recebimento lançou.
+        $chegadas = self::chegadasPeloRecebimento(
+            $notas->reject(fn(Nota $n) => $ligacoesDoDia->has($n->id)),
+            $inicio,
+            $fim,
+        );
+
         $grupos = [];
 
         // Caminhões que já começaram a ser recebidos: as notas presas a eles.
@@ -162,8 +180,8 @@ final class ChegadasDoDia
 
         // As outras: agrupadas por fornecedor e pela janela de tempo.
         $soltas = $notas
-            ->reject(fn(Nota $n) => $ligacoesDoDia->has($n->id))
-            ->map(fn(Nota $n) => ['nota' => $n, 'chegou_em' => self::chegada($n, $inicio, $fim)])
+            ->filter(fn(Nota $n) => isset($chegadas[$n->id]))
+            ->map(fn(Nota $n) => ['nota' => $n, 'chegou_em' => $chegadas[$n->id]])
             ->reject(fn(array $x) => $desde && $x['chegou_em']->lt($desde))
             ->sortBy(fn(array $x) => sprintf('%012d-%012d', $x['chegou_em']->getTimestamp(), $x['nota']->id))
             ->values();
@@ -216,17 +234,92 @@ final class ChegadasDoDia
     }
 
     /**
-     * A hora em que o caminhão chegou com a nota, no dia: a antecipada que o
-     * caminhão trouxe conta de recebida_em; a que veio do pré-lote para o
-     * caminhão na porta, da troca de fila; as outras, do lançamento.
+     * As notas que o recebimento lançou no dia, com a hora em que o caminhão
+     * chegou com cada uma (ver "Quais notas entram no dia"). Nota que não está
+     * aqui não vira caminhão.
+     *
+     * As notas não guardam quem as pôs na fila "Caminhão na porta": o Devolver
+     * e o Editar trocam a fila sem marcar nada nelas. Quem conta é o livro de
+     * ocorrências: a primeira troca de fila diz em que fila a nota nasceu, e o
+     * "marcou como recebida hoje" diz em que fila foi lançada de novo.
+     *
+     * @param  Collection<int, Nota>  $notas  pelo id
+     * @return array<int, CarbonInterface>  nota_id => hora da chegada
      */
-    private static function chegada(Nota $n, CarbonInterface $inicio, CarbonInterface $fim): CarbonInterface
+    private static function chegadasPeloRecebimento(Collection $notas, CarbonInterface $inicio, CarbonInterface $fim): array
     {
-        if ($n->recebida_em && $n->recebida_em->gte($inicio) && $n->recebida_em->lt($fim)) {
-            return $n->recebida_em;
+        if ($notas->isEmpty()) {
+            return [];
         }
 
-        return $n->origem_alterada_em ?? $n->created_at;
+        $noDia = fn(?CarbonInterface $t) => $t !== null && $t->gte($inicio) && $t->lt($fim);
+
+        $ocorrencias = Ocorrencia::query()
+            ->with('user:id,role')
+            ->whereIn('nota_id', $notas->keys()->all())
+            ->whereIn('acao', [Ocorrencia::NOTA_EDITADA, Ocorrencia::NOTA_DEVOLVIDA, Ocorrencia::NOTA_MOVIDA, Ocorrencia::NOTA_RECEBIDA])
+            ->orderBy('id')
+            ->get(['id', 'nota_id', 'user_id', 'acao', 'dados', 'created_at'])
+            ->groupBy('nota_id');
+
+        $chegadas = [];
+
+        foreach ($notas as $id => $n) {
+            $dela = $ocorrencias->get($id, collect());
+            $horas = [];
+
+            // Lançada na fila "Caminhão na porta".
+            if ($n->origem === 'recebimento') {
+                if ($n->origem_alterada_em !== null) {
+                    // Só lançar de novo troca a fila com hora marcada; vale se
+                    // a troca foi do pré-lote PARA o caminhão na porta.
+                    if ($n->origem_anterior === 'pre_lote' && $noDia($n->origem_alterada_em)) {
+                        $horas[] = $n->origem_alterada_em;
+                    }
+                } elseif ($noDia($n->created_at) && self::filaEmQueNasceu($n, $dela) === 'recebimento') {
+                    $horas[] = $n->created_at;
+                }
+            }
+
+            // Antecipada já liberada que o recebimento lançou de novo.
+            $relancada = $dela->first(fn(Ocorrencia $o) => $o->acao === Ocorrencia::NOTA_RECEBIDA
+                && $noDia($o->created_at)
+                && self::filaEmQueFoiRelancada($o) === 'recebimento');
+            if ($relancada) {
+                $horas[] = $relancada->created_at;
+            }
+
+            if ($horas !== []) {
+                $chegadas[$id] = collect($horas)->sortBy(fn(CarbonInterface $t) => $t->getTimestamp())->first();
+            }
+        }
+
+        return $chegadas;
+    }
+
+    /** A fila em que a nota foi lançada: o "de" da primeira troca de fila, ou a de agora. */
+    private static function filaEmQueNasceu(Nota $n, Collection $ocorrencias): string
+    {
+        foreach ($ocorrencias as $o) {
+            $de = $o->dados['campos']['origem']['de'] ?? null;
+            if ($de !== null) {
+                return $de;
+            }
+        }
+
+        return $n->origem;
+    }
+
+    /**
+     * A fila escolhida ao lançar de novo a nota já liberada. Desde 17/12/2026
+     * ela fica na ocorrência; nas de antes, a fila que o formulário traz
+     * marcada para a pessoa (pré-lote abre no Pré-lote; os outros, no
+     * Caminhão na porta).
+     */
+    private static function filaEmQueFoiRelancada(Ocorrencia $o): string
+    {
+        return $o->dados['contexto']['fila']
+            ?? ($o->user?->role === User::ROLE_PRE_LOTE ? 'pre_lote' : 'recebimento');
     }
 
     private static function primeiraChegada(array $grupo): CarbonInterface

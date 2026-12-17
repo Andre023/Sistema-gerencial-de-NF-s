@@ -478,18 +478,18 @@ class User extends Authenticatable
     }
 
     /**
-     * Marcar a Fase 2 das Chegadas (iniciar recebimento, marcar como recebida,
-     * desfazer, reabrir): quem está no recebimento — o papel recebimento, a
-     * conta do pré-lote que também recebe (acumula_recebimento) e o admin.
+     * Mexer nos Caminhões (iniciar o recebimento, marcar como recebida,
+     * desfazer, reabrir): "Caminhões: pode mexer" no perfil de acesso, que só
+     * vale junto com a tela Caminhões (Telas::DEPENDE_DE). O admin mexe sempre;
+     * visitante nunca (é só leitura).
+     *
+     * Até 17/12/2026 vinha do papel (recebimento, ou pré-lote que acumula o
+     * recebimento). Pedido do Samuell: "tem quem só vê e quem pode mexer" —
+     * agora quem decide é o perfil, como as outras telas.
      */
     public function podeMarcarChegadas(): bool
     {
-        if (! $this->podeUsarChegadas()) {
-            return false;
-        }
-
-        return $this->ehUmDe(self::ROLE_RECEBIMENTO)
-            || ($this->role === self::ROLE_PRE_LOTE && $this->acumula_recebimento);
+        return $this->podeUsarChegadas() && $this->pelaTela(Telas::CHEGADAS_MEXER, soQuemAge: true);
     }
 
     /**
