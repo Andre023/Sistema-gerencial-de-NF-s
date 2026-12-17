@@ -2,6 +2,8 @@
 
 namespace App\Support\Chegadas;
 
+use App\Models\CaminhaoComentario;
+use App\Models\CaminhaoManual;
 use App\Models\Card;
 use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
@@ -45,6 +47,17 @@ use Illuminate\Support\Collection;
  * novo lá uma nota já liberada), liberar, "Devolver ao recebimento" (que troca
  * a fila sozinho) e trocar a fila no Editar. Ver chegadasPeloRecebimento.
  * As notas que já estão num recebimento deste dia ficam sempre.
+ *
+ * ── Caminhão lançado à mão (pedido de 17/12/2026) ──────────────────────────
+ * Quem pode mexer nos Caminhões lança um caminhão sem nota ("Lançar
+ * caminhão", como "Lançar nota"): fornecedor, lojas, hora e observação
+ * (CaminhaoManual). Não tem Fase 1 de nota: entra direto como aguardando
+ * recebimento e segue a Fase 2 de sempre. Não se junta com as linhas das
+ * notas.
+ *
+ * ── Comentários (pedido de 17/12/2026) ─────────────────────────────────────
+ * Cada linha mostra os comentários do dia presos a uma das suas notas, ou ao
+ * caminhão lançado à mão (CaminhaoComentario).
  *
  * ── As situações ───────────────────────────────────────────────────────────
  * Fase 1 (nota, sai sozinha da tela de Notas):
@@ -102,15 +115,45 @@ final class ChegadasDoDia
     public static function caminhoes(string $data): array
     {
         $esconderNumeros = OpcoesDosCaminhoes::esconderNumeros();
+        $grupos = self::montar($data);
+        $comentarios = self::comentariosDoDia($data, $grupos);
 
-        return array_map(fn(array $c) => self::paraTela($c, $esconderNumeros), self::montar($data));
+        return array_map(fn(array $c) => self::paraTela($c, $esconderNumeros, $comentarios), $grupos);
+    }
+
+    /**
+     * Os comentários do dia, separados por nota (n<id>) e por caminhão lançado
+     * à mão (m<id>), em ordem de escrita.
+     *
+     * @return array<string, list<CaminhaoComentario>>
+     */
+    private static function comentariosDoDia(string $data, array $grupos): array
+    {
+        $notas = collect($grupos)->flatMap(fn($g) => array_map(fn($x) => $x['nota']->id, $g['notas']))->all();
+        $manuais = collect($grupos)->map(fn($g) => $g['manual']?->id)->filter()->values()->all();
+
+        if ($notas === [] && $manuais === []) {
+            return [];
+        }
+
+        return CaminhaoComentario::query()
+            ->whereDate('data', $data)
+            ->whereNull('excluido_em')
+            ->where(fn($q) => $q->whereIn('nota_id', $notas)->orWhereIn('caminhao_manual_id', $manuais))
+            ->orderBy('id')
+            ->get()
+            ->groupBy(fn(CaminhaoComentario $c) => $c->caminhao_manual_id ? 'm' . $c->caminhao_manual_id : 'n' . $c->nota_id)
+            ->map(fn($l) => $l->values()->all())
+            ->all();
     }
 
     /**
      * Os grupos crus (com os models), para quem precisa conferir um caminhão
      * antes de agir nele.
      *
-     * @return list<array{chave: string, recebimento: ?ChegadaRecebimento, notas: list<array{nota: Nota, chegou_em: CarbonInterface}>}>
+     * Grupo de caminhão lançado à mão: notas vazias e `manual` preenchido.
+     *
+     * @return list<array{chave: string, recebimento: ?ChegadaRecebimento, manual: ?CaminhaoManual, notas: list<array{nota: Nota, chegou_em: CarbonInterface}>}>
      */
     public static function montar(string $data): array
     {
@@ -124,6 +167,14 @@ final class ChegadasDoDia
             ->get();
 
         $ligacoesDoDia = $recebimentos->flatMap->notas->keyBy('nota_id');
+
+        // Os lançados à mão no dia (os excluídos não aparecem).
+        $manuais = CaminhaoManual::with('lancadoPor:id,name')
+            ->whereDate('data', $inicio->toDateString())
+            ->whereNull('excluido_em')
+            ->orderBy('id')
+            ->get();
+        $manualDoRecebimento = $manuais->filter(fn(CaminhaoManual $m) => $m->recebimento_id !== null)->keyBy('recebimento_id');
 
         $notas = Nota::query()
             ->with([
@@ -167,6 +218,11 @@ final class ChegadasDoDia
                 continue; // de antes do "começar do zero": some da tela (nada é apagado)
             }
 
+            if ($manual = $manualDoRecebimento->get($recebimento->id)) {
+                $grupos[] = ['chave' => 'r' . $recebimento->id, 'recebimento' => $recebimento, 'manual' => $manual, 'notas' => []];
+                continue;
+            }
+
             $doCaminhao = $recebimento->notas
                 ->filter(fn(ChegadaRecebimentoNota $l) => $notas->has($l->nota_id))
                 ->map(fn(ChegadaRecebimentoNota $l) => ['nota' => $notas[$l->nota_id], 'chegou_em' => $l->chegou_em])
@@ -174,7 +230,14 @@ final class ChegadasDoDia
                 ->all();
 
             if ($doCaminhao !== []) {
-                $grupos[] = ['chave' => 'r' . $recebimento->id, 'recebimento' => $recebimento, 'notas' => $doCaminhao];
+                $grupos[] = ['chave' => 'r' . $recebimento->id, 'recebimento' => $recebimento, 'manual' => null, 'notas' => $doCaminhao];
+            }
+        }
+
+        // Os lançados à mão que ainda esperam a doca.
+        foreach ($manuais as $manual) {
+            if ($manual->recebimento_id === null && ! ($desde && $manual->chegou_em->lt($desde))) {
+                $grupos[] = ['chave' => 'm' . $manual->id, 'recebimento' => null, 'manual' => $manual, 'notas' => []];
             }
         }
 
@@ -199,7 +262,7 @@ final class ChegadasDoDia
                 }
             }
 
-            $grupos[] = ['chave' => 'n' . $item['nota']->id, 'recebimento' => null, 'notas' => [$item]];
+            $grupos[] = ['chave' => 'n' . $item['nota']->id, 'recebimento' => null, 'manual' => null, 'notas' => [$item]];
             $abertos[$chaveFornecedor] = array_key_last($grupos);
         }
 
@@ -212,6 +275,13 @@ final class ChegadasDoDia
     /** A situação de um caminhão (ver o comentário da classe). */
     public static function estado(array $grupo): string
     {
+        // Lançado à mão: não tem nota para esperar; vai direto para a doca.
+        if ($grupo['manual'] ?? null) {
+            $recebimento = $grupo['recebimento'];
+
+            return $recebimento === null ? self::AGUARDANDO : ($recebimento->recebido_em ? self::RECEBIDA : self::INICIADO);
+        }
+
         $ativas = array_filter($grupo['notas'], fn($x) => $x['nota']->cancelada_em === null);
 
         if ($ativas === []) {
@@ -324,19 +394,27 @@ final class ChegadasDoDia
 
     private static function primeiraChegada(array $grupo): CarbonInterface
     {
+        if ($grupo['manual'] ?? null) {
+            return $grupo['manual']->chegou_em;
+        }
+
         return collect($grupo['notas'])->min(fn($x) => $x['chegou_em']);
     }
 
-    private static function paraTela(array $grupo, bool $esconderNumeros = false): array
+    /** @param array<string, list<CaminhaoComentario>> $comentarios ver comentariosDoDia */
+    private static function paraTela(array $grupo, bool $esconderNumeros = false, array $comentarios = []): array
     {
         $estado = self::estado($grupo);
         $recebimento = $grupo['recebimento'];
+        $manual = $grupo['manual'] ?? null;
 
         // Um caminhão pode trazer vários fornecedores (juntados no "Iniciar
         // recebimento"): os nomes na ordem em que as notas chegaram, como na
         // planilha ("CRISTAL / YOGUE / ZIZO").
         $porChegada = collect($grupo['notas'])->sortBy(fn($x) => $x['chegou_em']->getTimestamp())->values();
-        $fornecedores = $porChegada->map(fn($x) => $x['nota']->fornecedor?->nome ?? '—')->unique()->values()->all();
+        $fornecedores = $manual
+            ? [$manual->fornecedor]
+            : $porChegada->map(fn($x) => $x['nota']->fornecedor?->nome ?? '—')->unique()->values()->all();
 
         $notas = array_map(fn($x) => [
             'id'            => $x['nota']->id,
@@ -362,8 +440,12 @@ final class ChegadasDoDia
 
         // Quando o caminhão ficou pronto para a doca: a última liberação — ou a
         // chegada, se a nota já vinha liberada do pré-lote (antecipada). É daqui
-        // que conta a espera da Fase 1 azul.
-        $prontaEm = $liberadaEm ? ($liberadaEm->gt($chegouEm) ? $liberadaEm : $chegouEm) : null;
+        // que conta a espera da Fase 1 azul. O lançado à mão: desde a chegada.
+        $prontaEm = $manual ? $chegouEm : ($liberadaEm ? ($liberadaEm->gt($chegouEm) ? $liberadaEm : $chegouEm) : null);
+
+        $dele = $manual
+            ? ($comentarios['m' . $manual->id] ?? [])
+            : collect($grupo['notas'])->flatMap(fn($x) => $comentarios['n' . $x['nota']->id] ?? [])->sortBy('id')->values()->all();
 
         return [
             'chave'          => $grupo['chave'],
@@ -373,7 +455,7 @@ final class ChegadasDoDia
             'estado'         => $estado,
             'fase'           => self::FASE[$estado],
             'notas'          => $notas,
-            'lojas'          => collect($notas)->pluck('loja')->unique()->sort()->values()->all(),
+            'lojas'          => $manual ? $manual->lojasEmOrdem() : collect($notas)->pluck('loja')->unique()->sort()->values()->all(),
             'liberada_em'    => $liberadaEm?->toIso8601String(),
             'pronta_em'      => $prontaEm?->toIso8601String(),
             'conferente'     => $recebimento?->conferente,
@@ -381,6 +463,19 @@ final class ChegadasDoDia
             'iniciado_por'   => self::primeiroNome($recebimento?->iniciadoPor?->name),
             'recebido_em'    => $recebimento?->recebido_em?->toIso8601String(),
             'recebido_por'   => self::primeiroNome($recebimento?->recebidoPor?->name),
+            'manual'         => $manual ? [
+                'id'          => $manual->id,
+                'observacao'  => $manual->observacao,
+                'lancado_por' => self::primeiroNome($manual->lancadoPor?->name),
+                'lancado_em'  => $manual->created_at?->toIso8601String(),
+            ] : null,
+            'comentarios'    => array_map(fn(CaminhaoComentario $c) => [
+                'id'       => $c->id,
+                'texto'    => $c->texto,
+                'autor'    => $c->autor,
+                'autor_id' => $c->user_id,
+                'em'       => $c->created_at?->toIso8601String(),
+            ], $dele),
         ];
     }
 

@@ -134,6 +134,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/{recebimento}/receber',  [ChegadasController::class, 'receber'])->name('receber');
         Route::post('/{recebimento}/desfazer', [ChegadasController::class, 'desfazer'])->name('desfazer');
         Route::post('/{recebimento}/reabrir',  [ChegadasController::class, 'reabrir'])->name('reabrir');
+        // Caminhão lançado à mão e comentários (17/12/2026): de quem pode mexer.
+        Route::post('/manual', [ChegadasController::class, 'lancar'])->middleware('throttle:30,1')->name('manual.lancar');
+        Route::post('/manual/{manual}/iniciar', [ChegadasController::class, 'iniciarManual'])->middleware('throttle:60,1')->name('manual.iniciar');
+        Route::post('/manual/{manual}/excluir', [ChegadasController::class, 'excluirManual'])->name('manual.excluir');
+        Route::post('/comentarios', [ChegadasController::class, 'comentar'])->middleware('throttle:60,1')->name('comentar');
+        Route::post('/comentarios/{comentario}/apagar', [ChegadasController::class, 'excluirComentario'])->name('comentario.apagar');
     });
 
     // ── Notas (a fila do dia) ──────────────────────────────────────────────────

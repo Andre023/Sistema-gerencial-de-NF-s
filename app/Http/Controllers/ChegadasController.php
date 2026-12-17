@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Events\ChegadasAtualizadas;
+use App\Models\CaminhaoComentario;
 use App\Models\CaminhaoFiltro;
+use App\Models\CaminhaoManual;
 use App\Models\ChegadaConferente;
 use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
+use App\Models\Fornecedor;
 use App\Models\Nota;
 use App\Support\Chegadas\ChegadasDoDia;
 use App\Support\Chegadas\OpcoesDosCaminhoes;
@@ -18,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as RespostaHttp;
@@ -29,8 +33,9 @@ use Symfony\Component\HttpFoundation\Response as RespostaHttp;
  * sozinha das notas — aqui ninguém mexe nela. Fase 2 (recebimento iniciado,
  * nota recebida) é marcada por quem está no recebimento.
  *
- * Quem vê: quem tem a tela "Chegadas" no perfil de acesso (no começo, só o
- * administrador). Quem marca a Fase 2: o recebimento (e o admin).
+ * Quem vê: quem tem a tela "Caminhões" no perfil de acesso. Quem mexe
+ * (Fase 2, lançar caminhão à mão, comentar): quem tem também "Caminhões: pode
+ * mexer" (e o admin).
  */
 class ChegadasController extends Controller
 {
@@ -48,7 +53,208 @@ class ChegadasController extends Controller
             'opcoes'      => OpcoesDosCaminhoes::paraTela(),
             // O filtro de lojas fixado na conta: toda vez que entra, vê só estas.
             'lojasFixas'  => CaminhaoFiltro::lojasDe($request->user()),
+            // A lista de fornecedores só quando o "Lançar caminhão" abre (como
+            // em Notas: ~2.800 nomes que não precisam ir em toda resposta).
+            'fornecedores' => Inertia::optional(
+                fn() => Fornecedor::matrizes()->with('filiais:id,nome,matriz_id')
+                    ->orderBy('nome')->get(['id', 'nome'])
+                    ->map(fn(Fornecedor $f) => [
+                        'id'      => $f->id,
+                        'nome'    => $f->nome,
+                        'filiais' => $f->filiais->pluck('nome')->values(),
+                    ])
+            ),
         ]);
+    }
+
+    // ─── Caminhão lançado à mão (pedido de 17/12/2026) ───────────────────────
+
+    /**
+     * "Lançar caminhão": como "Lançar nota", mas do caminhão, sem nota.
+     * Fornecedor da lista (ou escrito à mão, sem cadastrar), lojas, hora da
+     * chegada (de hoje, até agora) e observação. Entra como aguardando
+     * recebimento.
+     */
+    public function lancar(Request $request): JsonResponse
+    {
+        Gate::authorize('marcar-chegadas');
+
+        $foraDaLista = $request->boolean('fornecedor_novo');
+        $dados = $request->validate([
+            'fornecedor_id'   => [Rule::requiredIf(! $foraDaLista), 'nullable', 'integer', 'exists:fornecedores,id'],
+            'fornecedor_nome' => [Rule::requiredIf($foraDaLista), 'nullable', 'string', 'max:255'],
+            'lojas'           => ['required', 'array', 'min:1', 'max:' . count(Nota::LOJAS)],
+            'lojas.*'         => ['integer', Rule::in(Nota::LOJAS)],
+            'hora'            => ['nullable', 'date_format:H:i'],
+            'observacao'      => ['nullable', 'string', 'max:500'],
+        ], [
+            'fornecedor_id.required'   => 'Escolha o fornecedor.',
+            'fornecedor_nome.required' => 'Escreva o nome do fornecedor.',
+            'lojas.required'           => 'Marque pelo menos uma loja.',
+            'lojas.min'                => 'Marque pelo menos uma loja.',
+        ]);
+
+        $chegou = now()->startOfMinute();
+        if (! empty($dados['hora'])) {
+            [$h, $m] = array_map('intval', explode(':', $dados['hora']));
+            $chegou = now()->setTime($h, $m);
+            if ($chegou->gt(now())) {
+                throw ValidationException::withMessages(['hora' => 'A hora da chegada não pode ser depois de agora.']);
+            }
+        }
+
+        $nome = $foraDaLista
+            ? mb_strtoupper(trim(preg_replace('/\s+/', ' ', (string) $dados['fornecedor_nome'])))
+            : Fornecedor::whereKey($dados['fornecedor_id'])->value('nome');
+
+        if ($nome === '' || $nome === null) {
+            throw ValidationException::withMessages(['fornecedor_nome' => 'Escreva o nome do fornecedor.']);
+        }
+
+        $lojas = array_values(array_unique(array_map('intval', $dados['lojas'])));
+        sort($lojas);
+
+        CaminhaoManual::create([
+            'data'          => now()->toDateString(),
+            'chegou_em'     => $chegou,
+            'fornecedor_id' => $foraDaLista ? null : $dados['fornecedor_id'],
+            'fornecedor'    => $nome,
+            'lojas'         => $lojas,
+            'observacao'    => filled($dados['observacao'] ?? null) ? trim($dados['observacao']) : null,
+            'lancado_por'   => $request->user()->id,
+        ]);
+
+        return $this->pronto(now()->toDateString(), 'Caminhão lançado: entrou como aguardando recebimento.');
+    }
+
+    /** "Iniciar recebimento" do caminhão lançado à mão: escolhe o conferente, como os outros. */
+    public function iniciarManual(Request $request, CaminhaoManual $manual): JsonResponse
+    {
+        Gate::authorize('marcar-chegadas');
+
+        $dados = $request->validate([
+            'conferente_id' => ['nullable', 'integer', Rule::exists('chegada_conferentes', 'id')->where('ativo', true)],
+        ], [
+            'conferente_id.exists' => 'Este conferente saiu da lista. A lista foi atualizada: escolha de novo.',
+        ]);
+
+        $data = $manual->data->toDateString();
+        $conferente = isset($dados['conferente_id']) ? ChegadaConferente::find($dados['conferente_id']) : null;
+
+        $recusa = DB::transaction(function () use ($manual, $conferente, $request) {
+            $m = CaminhaoManual::whereKey($manual->id)->lockForUpdate()->first();
+
+            if (! $m || $m->excluido_em) {
+                return 'Este caminhão foi excluído por outra pessoa. A tela foi atualizada.';
+            }
+            if ($m->recebimento_id) {
+                return 'Outra pessoa acabou de iniciar o recebimento deste caminhão.';
+            }
+
+            $recebimento = ChegadaRecebimento::create([
+                'data'          => $m->data->toDateString(),
+                'iniciado_em'   => now(),
+                'iniciado_por'  => $request->user()->id,
+                'conferente_id' => $conferente?->id,
+                'conferente'    => $conferente?->nome,
+            ]);
+            $m->update(['recebimento_id' => $recebimento->id]);
+
+            return null;
+        });
+
+        return $recusa ? $this->recusar($data, $recusa) : $this->pronto($data, 'Recebimento iniciado: o caminhão passou para a Fase 2.');
+    }
+
+    /** Excluir o caminhão lançado à mão (engano). Só antes de começar a receber; nada se apaga. */
+    public function excluirManual(Request $request, CaminhaoManual $manual): JsonResponse
+    {
+        Gate::authorize('marcar-chegadas');
+
+        $data = $manual->data->toDateString();
+
+        $recusa = DB::transaction(function () use ($manual, $request) {
+            $m = CaminhaoManual::whereKey($manual->id)->lockForUpdate()->first();
+
+            if (! $m || $m->excluido_em) {
+                return 'Este caminhão já tinha sido excluído.';
+            }
+            if ($m->recebimento_id) {
+                return 'Este caminhão já começou a ser recebido. Desfaça o início antes de excluir.';
+            }
+
+            $m->update(['excluido_em' => now(), 'excluido_por' => $request->user()->id]);
+
+            return null;
+        });
+
+        return $recusa ? $this->recusar($data, $recusa) : $this->pronto($data, 'Caminhão excluído.');
+    }
+
+    // ─── Comentários (pedido de 17/12/2026) ──────────────────────────────────
+
+    /**
+     * Comentar num caminhão do dia. O das notas fica preso a uma nota dele
+     * (vai junto com ela se a linha mudar); o lançado à mão, a ele.
+     */
+    public function comentar(Request $request): JsonResponse
+    {
+        Gate::authorize('marcar-chegadas');
+
+        $dados = $request->validate([
+            'data'               => ['required', 'date_format:Y-m-d'],
+            'nota_id'            => ['nullable', 'integer', 'required_without:caminhao_manual_id'],
+            'caminhao_manual_id' => ['nullable', 'integer', 'required_without:nota_id'],
+            'texto'              => ['required', 'string', 'max:1000'],
+        ], [
+            'texto.required' => 'Escreva o comentário.',
+            'texto.max'      => 'O comentário pode ter até 1.000 letras.',
+        ]);
+
+        $data = $dados['data'];
+        $texto = trim($dados['texto']);
+        if ($texto === '') {
+            throw ValidationException::withMessages(['texto' => 'Escreva o comentário.']);
+        }
+
+        // O caminhão tem que estar na lista daquele dia.
+        $grupos = collect(ChegadasDoDia::montar($data));
+        $existe = isset($dados['caminhao_manual_id'])
+            ? $grupos->contains(fn($g) => $g['manual']?->id === (int) $dados['caminhao_manual_id'])
+            : $grupos->contains(fn($g) => collect($g['notas'])->contains(fn($x) => $x['nota']->id === (int) $dados['nota_id']));
+
+        if (! $existe) {
+            return $this->recusar($data, 'Este caminhão não está mais na lista do dia. A tela foi atualizada.');
+        }
+
+        CaminhaoComentario::create([
+            'data'               => $data,
+            'nota_id'            => isset($dados['caminhao_manual_id']) ? null : (int) $dados['nota_id'],
+            'caminhao_manual_id' => isset($dados['caminhao_manual_id']) ? (int) $dados['caminhao_manual_id'] : null,
+            'user_id'            => $request->user()->id,
+            'autor'              => mb_substr(trim((string) $request->user()->name), 0, 100),
+            'texto'              => $texto,
+        ]);
+
+        return $this->pronto($data, 'Comentário salvo.');
+    }
+
+    /** Apagar um comentário: só quem escreveu (ou o admin). Só marca como apagado. */
+    public function excluirComentario(Request $request, CaminhaoComentario $comentario): JsonResponse
+    {
+        Gate::authorize('marcar-chegadas');
+
+        $data = $comentario->data->toDateString();
+
+        if ($comentario->user_id !== $request->user()->id && ! $request->user()->isAdmin()) {
+            return $this->recusar($data, 'Só quem escreveu pode apagar o comentário.');
+        }
+
+        if (! $comentario->excluido_em) {
+            $comentario->update(['excluido_em' => now()]);
+        }
+
+        return $this->pronto($data, 'Comentário apagado.');
     }
 
     /** Fixa o filtro de lojas na conta de quem está usando (vazio = todas). */
