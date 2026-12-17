@@ -55,8 +55,9 @@ use Illuminate\Support\Collection;
  *
  * ── Caminhão que passa de um dia para o outro (17/12/2026) ─────────────────
  * Na lista de HOJE entram também os caminhões dos últimos DIAS_QUE_PASSAM dias
- * que ainda não terminaram (nota pendente, aguardando recebimento ou
- * recebimento iniciado) e os que começaram antes e foram recebidos hoje. Eles
+ * que ainda não terminaram (nota pendente, aguardando recebimento, recebimento
+ * iniciado ou card de Recusa ainda aberto) e os que começaram antes e foram
+ * recebidos hoje. Eles
  * mostram a data em que chegaram e a espera continua contando de lá. Ao ver
  * um dia que já passou, a lista daquele dia fica como era.
  *
@@ -77,7 +78,9 @@ use Illuminate\Support\Collection;
  * ── As situações ───────────────────────────────────────────────────────────
  * Fase 1 (nota, sai sozinha da tela de Notas):
  *   pendente   — alguma nota do caminhão ainda não foi liberada pelo pré-lote;
- *   cancelada  — todas as notas foram canceladas (recusada ou recolhida);
+ *   cancelada  — todas as notas foram canceladas (recusada ou recolhida), ou
+ *                há um card de Recusa aberto numa nota de um caminhão que ainda
+ *                não começou a ser recebido (pedido de 17/12/2026);
  *   aguardando — todas liberadas, esperando a doca.
  * Fase 2 (recebimento, marcado à mão):
  *   iniciado   — alguém começou a receber;
@@ -195,7 +198,9 @@ final class ChegadasDoDia
 
             $estado = self::estado($g);
             $recebidoHoje = $estado === self::RECEBIDA && $g['recebimento']?->recebido_em?->gte($inicio);
-            if (in_array($estado, [self::PENDENTE, self::AGUARDANDO, self::INICIADO], true) || $recebidoHoje) {
+            // Vermelho por Recusa ainda aberta (nota não cancelada) também é assunto pendente.
+            $recusaAberta = $estado === self::CANCELADA && array_filter($g['notas'], fn($x) => $x['nota']->cancelada_em === null) !== [];
+            if (in_array($estado, [self::PENDENTE, self::AGUARDANDO, self::INICIADO], true) || $recebidoHoje || $recusaAberta) {
                 $grupos[] = $g;
             }
         }
@@ -359,6 +364,14 @@ final class ChegadasDoDia
             return self::CANCELADA;
         }
 
+        // Card de Recusa aberto (a mercadoria não entra): vermelho também,
+        // enquanto o card estiver aberto e o recebimento não tiver começado.
+        // Resolvido o card, o caminhão volta à cor de sempre. Recusa no meio
+        // do recebimento é parcial (decisão de 16/12/2026): não muda a Fase 2.
+        if ($grupo['recebimento'] === null && self::temRecusaAberta($ativas)) {
+            return self::CANCELADA;
+        }
+
         foreach ($ativas as $x) {
             if ($x['nota']->liberada_em === null) {
                 return self::PENDENTE;
@@ -461,6 +474,18 @@ final class ChegadasDoDia
     {
         return $o->dados['contexto']['fila']
             ?? ($o->user?->role === User::ROLE_PRE_LOTE ? 'pre_lote' : 'recebimento');
+    }
+
+    /** Alguma das notas tem card de Recusa aberto? (os cards carregados são só os não resolvidos) */
+    private static function temRecusaAberta(array $notas): bool
+    {
+        foreach ($notas as $x) {
+            if ($x['nota']->relationLoaded('cards') && $x['nota']->cards->contains(fn(Card $c) => $c->tipo === 'recusa' && $c->status !== Card::STATUS_RESOLVIDO)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function primeiraChegada(array $grupo): CarbonInterface

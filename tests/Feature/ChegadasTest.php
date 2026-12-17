@@ -983,6 +983,47 @@ class ChegadasTest extends TestCase
         $this->assertSame('2026-12-17 09:15', CarbonImmutable::parse($hoje[0]['chegou_em'])->timezone(config('app.timezone'))->format('Y-m-d H:i'));
     }
 
+    // ── Card de Recusa deixa o caminhão vermelho (pedido de 17/12/2026) ─────
+
+    public function test_card_de_recusa_aberto_deixa_o_caminhao_vermelho(): void
+    {
+        $n1 = $this->nota($this->a, '08:00');
+        $n2 = $this->nota($this->a, '08:20'); // mesmo caminhão
+        $this->liberar($n2);
+        $recusa = Card::create(['nota_id' => $n1->id, 'tipo' => 'recusa', 'status' => Card::STATUS_ABERTO, 'detalhe' => 'Mercadoria avariada']);
+
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame(['cancelada', 1], [$linha['estado'], $linha['fase']]);
+        $this->assertSame(['recusa'], array_column(array_merge(...array_column($linha['notas'], 'cards')), 'tipo'));
+        $xml = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']))->getContent());
+        $this->assertStringContainsString('recusa: Mercadoria avariada', $xml);
+
+        // Recusa ainda aberta passa para o dia seguinte; nota cancelada não.
+        $outro = Fornecedor::create(['nome' => 'CANCELADA TESTE']);
+        $this->nota($outro, '09:00')->forceFill(['cancelada_em' => '2026-12-16 09:30:00'])->saveQuietly();
+        $this->agora('2026-12-17 08:00:00');
+        $this->assertSame([['LATICINIOS TESTE', 'cancelada']], array_map(fn($c) => [$c['fornecedor'], $c['estado']], ChegadasDoDia::caminhoes('2026-12-17')));
+        $this->agora('2026-12-16 11:40:00');
+
+        // Outro card (não recusa) segue amarelo, como sempre.
+        $recusa->update(['tipo' => 'custo']);
+        $this->assertSame('pendente', $this->linhaDe($this->a)['estado']);
+
+        // Recusa resolvida: volta à cor de sempre.
+        $recusa->update(['tipo' => 'recusa', 'status' => Card::STATUS_RESOLVIDO]);
+        $this->assertSame('pendente', $this->linhaDe($this->a)['estado']);
+    }
+
+    public function test_recusa_no_meio_do_recebimento_nao_muda_a_fase_2(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+        Card::create(['nota_id' => $n->id, 'tipo' => 'recusa', 'status' => Card::STATUS_ABERTO, 'detalhe' => 'Parte avariada']);
+
+        $this->assertSame('iniciado', $this->linhaDe($this->a)['estado']);
+    }
+
     // ── Tags que entram nos Caminhões (pedido de 17/12/2026) ─────────────────
 
     public function test_tag_desligada_tira_a_nota_dos_caminhoes(): void
