@@ -16,6 +16,14 @@ const NIVEIS: { valor: Nivel; rotulo: string }[] = [
     { valor: 'mexer', rotulo: 'Pode mexer' },
 ];
 
+/** Uma tag das notas (selo) e se ela entra na aba Caminhões. */
+interface Tag { chave: string; selo: string; descricao: string; entra: boolean }
+
+/** A cor de cada selo, a mesma da tela de Notas (CEASA roxo; marcas do fornecedor nas cores delas). */
+const COR_DA_TAG: Record<string, keyof Pick<Palette, 'PURPLE' | 'ORANGE' | 'TEAL' | 'PINK'>> = {
+    ceasa: 'PURPLE', ceasa1: 'PURPLE', ceasa2: 'PURPLE', consignado: 'ORANGE', feira: 'TEAL', uso_consumo: 'PINK',
+};
+
 /** Busca sem acento e sem diferença de maiúscula. */
 const normalizar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -50,7 +58,7 @@ function Interruptor({ ligado, onMudar, p, desabilitado, rotulo }: {
  * "Iniciar recebimento", não mostrar o número das notas e "começar do zero".
  * Cada mudança vale na hora para todas as telas abertas.
  */
-export default function Caminhoes({ opcoes, pessoas, admins }: { opcoes: Opcoes; pessoas: Pessoa[]; admins: string[] }) {
+export default function Caminhoes({ opcoes, pessoas, admins, tags }: { opcoes: Opcoes; pessoas: Pessoa[]; admins: string[]; tags: Tag[] }) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const [salvando, setSalvando] = useState(false);
@@ -75,6 +83,16 @@ export default function Caminhoes({ opcoes, pessoas, admins }: { opcoes: Opcoes;
             preserveScroll: true, preserveState: true, onFinish: () => setMudando(null),
         });
     };
+
+    // ── Tags que entram na aba ────────────────────────────────────────────────
+    const [mudandoTag, setMudandoTag] = useState<string | null>(null);
+    const mudarTag = (tag: Tag, entra: boolean) => {
+        setMudandoTag(tag.chave);
+        router.post(route('configuracoes.caminhoes.tags'), { tag: tag.chave, entra }, {
+            preserveScroll: true, preserveState: true, onFinish: () => setMudandoTag(null),
+        });
+    };
+    const tagsFora = tags.filter(t => !t.entra);
 
     const corDoNivel = (n: Nivel) => (n === 'mexer' ? p.GREEN : n === 'ver' ? p.ACCENT : p.MUTED);
 
@@ -167,6 +185,37 @@ export default function Caminhoes({ opcoes, pessoas, admins }: { opcoes: Opcoes;
                                 </div>
                             </li>
                         ))}
+                    </ul>
+                </Cartao>
+
+                <Cartao titulo="Tags que entram nos Caminhões"
+                    descricao="As tags são os selos das notas na tela de Notas. Nota com uma tag desligada não vira caminhão. O que já começou a ser recebido continua na tela. Vale na hora para todas as telas abertas."
+                    p={p}>
+                    <p className="text-xs mb-1" style={{ color: tagsFora.length ? p.AMBER : p.MUTED }}>
+                        {tagsFora.length
+                            ? `Fora dos Caminhões: ${tagsFora.map(t => t.selo).join(', ')}`
+                            : 'Todas as tags entram nos Caminhões.'}
+                    </p>
+                    <ul aria-label="Tags das notas">
+                        {tags.map(tag => {
+                            const cor = p[COR_DA_TAG[tag.chave] ?? 'PURPLE'];
+                            return (
+                                <li key={tag.chave} className="flex items-center gap-4 py-3" style={{ borderTop: `1px solid ${p.BORDER}` }}>
+                                    <span className="inline-flex w-24 shrink-0 justify-center rounded px-1.5 py-0.5 text-[11px] font-bold tracking-wide"
+                                        style={{ background: cor + '22', color: cor, border: `1px solid ${cor}44` }}>
+                                        {tag.selo}
+                                    </span>
+                                    <span className="min-w-0 flex-1 text-sm" style={{ color: p.TEXT }}>
+                                        {tag.descricao}
+                                        <span className="block text-xs" style={{ color: tag.entra ? p.MUTED : p.AMBER }}>
+                                            {tag.entra ? 'Entra nos Caminhões' : 'Não entra nos Caminhões'}
+                                        </span>
+                                    </span>
+                                    <Interruptor ligado={tag.entra} onMudar={v => mudarTag(tag, v)} p={p}
+                                        desabilitado={mudandoTag !== null} rotulo={`Notas com ${tag.selo} entram nos Caminhões`} />
+                                </li>
+                            );
+                        })}
                     </ul>
                 </Cartao>
 
