@@ -24,8 +24,8 @@ import { Card, Fornecedor } from '@/types';
  * 17/12/2026: "Lançar caminhão" (sem nota, entra como aguardando recebimento)
  * e comentários em cada caminhão — os dois de quem pode mexer; quem só vê lê.
  *
- * Uma linha por caminhão: notas do mesmo fornecedor lançadas com até
- * `janela` minutos uma da outra (ver App\Support\Chegadas\ChegadasDoDia).
+ * Uma linha por caminhão: notas do mesmo fornecedor e da mesma loja lançadas
+ * com até `janela` minutos uma da outra (ver App\Support\Chegadas\ChegadasDoDia).
  */
 
 type Estado = 'pendente' | 'cancelada' | 'aguardando' | 'iniciado' | 'recebida';
@@ -1079,7 +1079,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                         </div>
                     ))}
                     <p className="md:col-span-2 text-xs" style={{ color: p.MUTED }}>
-                        Notas do mesmo fornecedor lançadas com até {janela} minutos de diferença ficam na mesma linha (o mesmo caminhão).
+                        Notas do mesmo fornecedor e da mesma loja lançadas com até {janela} minutos de diferença ficam na mesma linha (o mesmo caminhão); loja diferente é outro caminhão.
                         Só entra o caminhão que o recebimento lançou na fila Caminhão na porta, inclusive a nota antecipada lançada de novo ali quando o caminhão chega.
                         O que o pré-lote faz (lançar no Pré-lote, liberar, devolver, trocar a fila) não cria caminhão.
                         Caminhão sem nota: “Lançar caminhão” (entra como aguardando recebimento). Os comentários de cada caminhão saem também na planilha.
