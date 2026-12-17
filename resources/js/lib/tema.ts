@@ -181,6 +181,7 @@ export const PAPEL_LABEL: Record<string, string> = {
     pre_lote: 'Pré-lote',
     compras: 'Compras',
     visitante: 'Visitante',
+    solicitante: 'Solicitante',
     admin: 'Admin',
 };
 

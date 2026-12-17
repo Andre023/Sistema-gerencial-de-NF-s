@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CaminhaoAcesso;
 use App\Models\Mensagem;
 use App\Models\User;
 use App\Services\Conversas;
@@ -103,6 +104,37 @@ class HipermonTest extends TestCase
         foreach ([$this->admin, $this->ana, $this->carlos] as $pessoa) {
             $this->assertSame(1, Conversas::naoLidasDe($pessoa));
         }
+    }
+
+    public function test_publicar_so_para_as_pessoas_escolhidas(): void
+    {
+        CaminhaoAcesso::create(['user_id' => $this->ana->id, 'nivel' => CaminhaoAcesso::MEXER]);
+
+        // A tela traz as contas, com quem tem a aba Caminhões (admin e Ana) para o atalho.
+        $this->actingAs($this->admin)->get(route('configuracoes.novidades'))
+            ->assertInertia(fn($page) => $page->where('contas', fn($contas) => collect($contas)->where('caminhoes', true)->pluck('id')->sort()->values()->all()
+                === collect([$this->admin->id, $this->ana->id])->sort()->values()->all()
+                && ! collect($contas)->contains('id', $this->hipermon()->id)));
+
+        $this->actingAs($this->admin)
+            ->post(route('configuracoes.novidades.publicar'), ['texto' => 'Aba Caminhões!', 'para' => 'escolher', 'pessoas' => [$this->ana->id, $this->ana->id]])
+            ->assertSessionHas('sucesso', 'Novidade enviada para 1 pessoa escolhida.');
+
+        // Só a Ana recebe; o admin e o Carlos, não.
+        $this->assertSame(1, Conversas::naoLidasDe($this->ana));
+        $this->assertSame(0, Conversas::naoLidasDe($this->admin));
+        $this->assertSame(0, Conversas::naoLidasDe($this->carlos));
+
+        // Ninguém escolhido (ou só o Hipermon): recusa.
+        foreach ([[], [$this->hipermon()->id], [999999]] as $pessoas) {
+            $this->actingAs($this->admin)
+                ->post(route('configuracoes.novidades.publicar'), ['texto' => 'outra', 'para' => 'escolher', 'pessoas' => $pessoas])
+                ->assertSessionHasErrors('pessoas');
+        }
+        $this->actingAs($this->admin)
+            ->post(route('configuracoes.novidades.publicar'), ['texto' => 'outra', 'para' => 'qualquer'])
+            ->assertSessionHasErrors('para');
+        $this->assertSame(0, Mensagem::where('texto', 'outra')->count());
     }
 
     public function test_o_hipermon_aparece_no_chat_como_sistema(): void

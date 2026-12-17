@@ -35,16 +35,32 @@ class Novidades
     public const PREFIXO_DESEMPENHO = '⚠️ Desempenho:';
 
     /**
-     * Manda a novidade para todo mundo. Devolve para quantas pessoas foi.
+     * As contas que recebem: todo mundo, ou só as escolhidas na tela
+     * (pedido de 17/12/2026). O Hipermon nunca recebe.
+     *
+     * @param  list<int>|null  $ids  null = todo mundo
+     */
+    public static function destinatarios(?array $ids = null): \Illuminate\Support\Collection
+    {
+        return User::where('role', '!=', User::ROLE_SISTEMA)
+            ->when($ids !== null, fn($q) => $q->whereIn('id', $ids))
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Manda a novidade para todo mundo, ou só para as pessoas escolhidas.
+     * Devolve para quantas pessoas foi.
      *
      * As mensagens são gravadas numa transação só: ou todo mundo recebe, ou
      * ninguém — uma novidade que chegou para metade da equipe é pior que
      * nenhuma. O aviso em tempo real vai depois do commit e, se o Reverb
      * estiver fora, a mensagem já está gravada e aparece na próxima abertura.
      */
-    public static function publicar(string $texto): int
+    /** @param list<int>|null $ids null = todo mundo */
+    public static function publicar(string $texto, ?array $ids = null): int
     {
-        return self::enviar(User::where('role', '!=', User::ROLE_SISTEMA)->get(), $texto);
+        return self::enviar(self::destinatarios($ids), $texto);
     }
 
     /**
