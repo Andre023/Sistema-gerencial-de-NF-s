@@ -127,6 +127,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Sem ".xlsx" no caminho de propósito: o nginx da produção trata
         // extensões de arquivo como estáticos.
         Route::get('/excel',  [ChegadasController::class, 'excel'])->name('excel');
+        // O filtro de lojas fica fixado na conta de cada um.
+        Route::post('/filtro', [ChegadasController::class, 'filtro'])->middleware('throttle:60,1')->name('filtro');
         Route::post('/iniciar', [ChegadasController::class, 'iniciar'])->middleware('throttle:60,1')->name('iniciar');
         Route::post('/{recebimento}/receber',  [ChegadasController::class, 'receber'])->name('receber');
         Route::post('/{recebimento}/desfazer', [ChegadasController::class, 'desfazer'])->name('desfazer');

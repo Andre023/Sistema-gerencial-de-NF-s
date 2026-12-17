@@ -15,8 +15,11 @@ use Carbon\CarbonImmutable;
  *     caixinhas: quem está na doca confirma quais vieram, tira as que não
  *     vieram e junta notas de outra linha azul (outro fornecedor no mesmo
  *     caminhão). Desligada, o caminhão é a linha que o sistema montou.
- *   • esconderNumeros — não mostrar o número das notas (NF) na tela nem na
- *     planilha: a linha mostra só quantas notas e de quais lojas.
+ *   • esconderNumeros — não mostrar (nem carregar) o número das notas (NF) na
+ *     tela nem na planilha: a linha mostra só o caminhão, as lojas e a
+ *     situação. LIGADA de fábrica (decisão de 16/12/2026: "o importante é
+ *     saber se o caminhão está na empresa e se já está recebendo"; o número
+ *     fica para depois).
  *   • comecaEm — "começar do zero": a tela só mostra o que chegou a partir
  *     deste momento (e os recebimentos iniciados depois dele). Nada é apagado;
  *     "Mostrar tudo de novo" desfaz.
@@ -34,7 +37,7 @@ final class OpcoesDosCaminhoes
 
     public static function esconderNumeros(): bool
     {
-        return Configuracao::obter(self::ESCONDER_NUMEROS, '0') === '1';
+        return Configuracao::obter(self::ESCONDER_NUMEROS, '1') === '1';
     }
 
     public static function comecaEm(): ?CarbonImmutable

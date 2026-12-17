@@ -20,6 +20,8 @@ final class PlanilhaDasChegadas
 
     private const LARGURAS = [11, 9, 32, 26, 12, 24, 40, 16, 8, 8, 30];
 
+    private const INDICE_NOTAS = 3;
+
     /** As cores da tela (tema claro), para o Excel sair igual. */
     public const FUNDO = [
         ChegadasDoDia::PENDENTE   => '#FFF4BF',
@@ -39,7 +41,12 @@ final class PlanilhaDasChegadas
         ));
 
         $nomesDosCards = collect(TipoCard::paraTelaTodos())->mapWithKeys(fn($t) => [$t['slug'] ?? $t['tipo'] ?? '' => $t['nome'] ?? ''])->all();
-        $ultima = count(self::COLUNAS) - 1;
+
+        // Sem o número das notas (Configurações › Caminhões), a coluna NOTAS sai.
+        $semNotas = OpcoesDosCaminhoes::esconderNumeros();
+        $colunas = $semNotas ? self::semNotas(self::COLUNAS) : self::COLUNAS;
+        $larguras = $semNotas ? self::semNotas(self::LARGURAS) : self::LARGURAS;
+        $ultima = count($colunas) - 1;
         $ate = self::letra($ultima);
 
         $linhas = [];
@@ -55,7 +62,7 @@ final class PlanilhaDasChegadas
         foreach ([1 => 'FASE 1 · NOTA (atualiza sozinha pela tela de Notas)', 2 => 'FASE 2 · RECEBIMENTO (marcado na doca)'] as $fase => $rotulo) {
             $linhas[] = [['v' => $rotulo, 'b' => true, 'cor' => '#FFFFFF', 'bg' => '#1F2328']];
             $mesclas[] = 'A' . count($linhas) . ':' . $ate . count($linhas);
-            $linhas[] = array_map(fn($c) => ['v' => $c, 'b' => true, 'bg' => '#F6F8FA'], self::COLUNAS);
+            $linhas[] = array_map(fn($c) => ['v' => $c, 'b' => true, 'bg' => '#F6F8FA'], $colunas);
 
             $daFase = array_values(array_filter($caminhoes, fn($c) => $c['fase'] === $fase));
 
@@ -71,7 +78,8 @@ final class PlanilhaDasChegadas
 
             foreach ($daFase as $c) {
                 $fundo = self::FUNDO[$c['estado']];
-                $linhas[] = array_map(fn($v) => ['v' => $v, 'bg' => $fundo], self::linha($c, $dia, $nomesDosCards));
+                $linha = self::linha($c, $dia, $nomesDosCards);
+                $linhas[] = array_map(fn($v) => ['v' => $v, 'bg' => $fundo], $semNotas ? self::semNotas($linha) : $linha);
             }
 
             $linhas[] = [];
@@ -83,7 +91,7 @@ final class PlanilhaDasChegadas
         }
 
         return (new PlanilhaComEstilo())
-            ->aba('Chegadas ' . $dia->format('d-m'), self::LARGURAS, $linhas, $mesclas, 0)
+            ->aba('Chegadas ' . $dia->format('d-m'), $larguras, $linhas, $mesclas, 0)
             ->bytes();
     }
 
@@ -145,6 +153,12 @@ final class PlanilhaDasChegadas
             $c['fase'] === 2 ? $hora($c['recebido_em']) : '',
             $tempo,
         ];
+    }
+
+    /** Tira a coluna NOTAS (a 4ª) de uma lista de colunas, larguras ou valores. */
+    private static function semNotas(array $lista): array
+    {
+        return array_values(array_filter($lista, fn($i) => $i !== self::INDICE_NOTAS, ARRAY_FILTER_USE_KEY));
     }
 
     private static function duracao(float|int $minutos): string

@@ -82,7 +82,7 @@ export default function Caminhoes({ opcoes }: { opcoes: Opcoes }) {
                     )}
                     {linha(
                         'Não mostrar o número das notas do fornecedor',
-                        <>A tela e a planilha mostram só quantas notas o caminhão trouxe e de quais lojas, sem o número da NF.</>,
+                        <>Vem ligado: a tela e a planilha mostram só o caminhão, as lojas e a situação, sem o número da NF (o número nem sai do servidor).</>,
                         opcoes.esconderNumeros, 'esconderNumeros',
                     )}
                 </Cartao>
