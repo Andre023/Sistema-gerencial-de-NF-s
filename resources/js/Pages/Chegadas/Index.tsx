@@ -7,7 +7,8 @@ import { DARK, LIGHT } from '@/lib/tema';
 import Icone from '@/Components/painel/Icone';
 import Modal from '@/Components/painel/Modal';
 import CardBadge from '@/Components/painel/CardBadge';
-import { Card } from '@/types';
+import CampoFornecedor from '@/Components/painel/CampoFornecedor';
+import { Card, Fornecedor } from '@/types';
 
 /*
  * Chegadas — a planilha de chegada dos caminhões dentro do sistema.
@@ -18,6 +19,9 @@ import { Card } from '@/types';
  * Fase 2 (recebimento): quem tem "Caminhões: pode mexer" no perfil de acesso
  * marca o início (salmão) e o fim (verde); quem só tem "Caminhões" só vê.
  * Só entra caminhão que o recebimento lançou (ver ChegadasDoDia).
+ *
+ * 17/12/2026: "Lançar caminhão" (sem nota, entra como aguardando recebimento)
+ * e comentários em cada caminhão — os dois de quem pode mexer; quem só vê lê.
  *
  * Uma linha por caminhão: notas do mesmo fornecedor lançadas com até
  * `janela` minutos uma da outra (ver App\Support\Chegadas\ChegadasDoDia).
@@ -57,7 +61,15 @@ interface Caminhao {
     iniciado_por: string | null;
     recebido_em: string | null;
     recebido_por: string | null;
+    /** Caminhão lançado à mão ("Lançar caminhão"), sem nota. */
+    manual: { id: number; observacao: string | null; lancado_por: string | null; lancado_em: string | null } | null;
+    comentarios: Comentario[];
 }
+
+interface Comentario { id: number; texto: string; autor: string | null; autor_id: number | null; em: string | null }
+
+/** Onde o comentário fica preso: numa nota do caminhão, ou no caminhão lançado à mão. */
+type Alvo = { nota_id: number } | { caminhao_manual_id: number };
 
 interface Props {
     data: string;
@@ -70,6 +82,17 @@ interface Props {
     opcoes: Opcoes;
     /** O filtro de lojas fixado na conta de quem está usando (vazio = todas). */
     lojasFixas: number[];
+    /** Só quando o "Lançar caminhão" abre (Inertia::optional). */
+    fornecedores?: Fornecedor[];
+}
+
+interface FormCaminhao {
+    fornecedor: { id: number | ''; nome: string };
+    foraDaLista: boolean;
+    nome: string;
+    lojas: number[];
+    hora: string;
+    observacao: string;
 }
 
 /** Configurações › Caminhões. */
@@ -139,10 +162,10 @@ const avisar = (msg: { sucesso?: string; erro?: string }) =>
     document.dispatchEvent(new CustomEvent('nfs:aviso', { detail: msg }));
 
 
-export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, janela, opcoes: opcoesIniciais, lojasFixas }: Props) {
+export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, janela, opcoes: opcoesIniciais, lojasFixas, fornecedores }: Props) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
-    const { can } = usePage().props.auth;
+    const { can, user } = usePage().props.auth;
     const cor = (e: Estado) => (isDark ? CORES[e].escuro : CORES[e].claro);
 
     const [lista, setLista] = useState<Caminhao[]>(chegadas);
@@ -272,6 +295,12 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
 
     const confirmarInicio = async () => {
         if (!iniciando) return;
+        if (iniciando.manual) {
+            const ok = await agir(iniciando.chave, route('chegadas.manual.iniciar', iniciando.manual.id), { conferente_id: conferenteId });
+            if (ok) setIniciando(null);
+            else router.reload({ only: ['conferentes'] });
+            return;
+        }
         const notas = opcoes.notasNoInicio ? marcadas : iniciando.notas.map(n => n.id);
         const ok = await agir(iniciando.chave, route('chegadas.iniciar'), { data, notas, conferente_id: conferenteId });
         if (ok) setIniciando(null);
@@ -286,10 +315,115 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     }, [conferentes, conferenteId]);
 
     const abrirInicio = (c: Caminhao) => { setConferenteId(null); setMarcadas(c.notas.map(n => n.id)); setIniciando(c); };
+
+    // ── Lançar caminhão à mão ────────────────────────────────────────────────
+    const formVazio = (): FormCaminhao => ({
+        fornecedor: { id: '', nome: '' }, foraDaLista: false, nome: '',
+        // Quem fixou uma loja só no filtro já começa com ela marcada.
+        lojas: lojasSel.length === 1 ? [...lojasSel] : [],
+        hora: format(new Date(), 'HH:mm'), observacao: '',
+    });
+    const [lancando, setLancando] = useState(false);
+    const [formCaminhao, setFormCaminhao] = useState<FormCaminhao>(formVazio);
+    const [errosCaminhao, setErrosCaminhao] = useState<Record<string, string>>({});
+    const [salvandoCaminhao, setSalvandoCaminhao] = useState(false);
+    /** Muda um campo e some com o aviso dele (a pessoa já está corrigindo). */
+    const mudarCaminhao = (avisos: string[], mudar: (f: FormCaminhao) => FormCaminhao) => {
+        setFormCaminhao(mudar);
+        setErrosCaminhao(e => (avisos.some(a => e[a]) ? Object.fromEntries(Object.entries(e).filter(([k]) => !avisos.includes(k))) : e));
+    };
+
+    const abrirLancar = () => {
+        setFormCaminhao(formVazio());
+        setErrosCaminhao({});
+        setLancando(true);
+        if (!fornecedores) router.reload({ only: ['fornecedores'] });
+    };
+
+    const lancarCaminhao = async () => {
+        const f = formCaminhao;
+        setSalvandoCaminhao(true);
+        setErrosCaminhao({});
+        try {
+            const { data: r } = await window.axios.post(route('chegadas.manual.lancar'), {
+                fornecedor_id: f.foraDaLista ? null : f.fornecedor.id || null,
+                fornecedor_novo: f.foraDaLista,
+                fornecedor_nome: f.foraDaLista ? f.nome : null,
+                lojas: f.lojas, hora: f.hora || null, observacao: f.observacao,
+            });
+            setLista(r.chegadas ?? []);
+            if (r.opcoes) setOpcoes(r.opcoes);
+            setLancando(false);
+            avisar({ sucesso: r.mensagem });
+        } catch (e: any) {
+            const r = e?.response?.data;
+            if (r?.errors) {
+                const erros: Record<string, string> = {};
+                for (const [campo, msgs] of Object.entries(r.errors as Record<string, string[]>)) erros[campo.startsWith('lojas') ? 'lojas' : campo] = msgs[0];
+                setErrosCaminhao(erros);
+            } else {
+                avisar({ erro: r?.erro ?? r?.message ?? 'Não foi possível lançar. Tente de novo.' });
+            }
+        } finally {
+            setSalvandoCaminhao(false);
+        }
+    };
+
+    const excluirManual = (c: Caminhao) => {
+        if (!c.manual) return;
+        if (!confirm(`Excluir o caminhão ${c.fornecedor} lançado à mão?`)) return;
+        agir(c.chave, route('chegadas.manual.excluir', c.manual.id));
+    };
+
+    // ── Comentários ──────────────────────────────────────────────────────────
+    // A janela segue o caminhão pelo que o prende (a nota ou o lançado à mão),
+    // não pela chave da linha: a chave muda quando o recebimento começa.
+    const alvoDe = (c: Caminhao): Alvo => (c.manual ? { caminhao_manual_id: c.manual.id } : { nota_id: c.notas[0]?.id });
+    const [alvoAberto, setAlvoAberto] = useState<Alvo | null>(null);
+    const [textoComentario, setTextoComentario] = useState('');
+    const [salvandoComentario, setSalvandoComentario] = useState(false);
+    const linhaComentada = alvoAberto
+        ? lista.find(c => ('caminhao_manual_id' in alvoAberto
+            ? c.manual?.id === alvoAberto.caminhao_manual_id
+            : c.notas.some(n => n.id === alvoAberto.nota_id))) ?? null
+        : null;
+
+    const abrirComentarios = (c: Caminhao) => { setTextoComentario(''); setAlvoAberto(alvoDe(c)); };
+
+    const comentar = async () => {
+        if (!linhaComentada || !textoComentario.trim()) return;
+        setSalvandoComentario(true);
+        try {
+            const { data: r } = await window.axios.post(route('chegadas.comentar'), { data, ...alvoDe(linhaComentada), texto: textoComentario });
+            setLista(r.chegadas ?? []);
+            setTextoComentario('');
+        } catch (e: any) {
+            const r = e?.response?.data;
+            if (r?.chegadas) setLista(r.chegadas);
+            avisar({ erro: r?.erro ?? r?.message ?? 'Não foi possível salvar o comentário. Tente de novo.' });
+        } finally {
+            setSalvandoComentario(false);
+        }
+    };
+
+    const apagarComentario = async (k: Comentario) => {
+        if (!confirm('Apagar este comentário?')) return;
+        setSalvandoComentario(true);
+        try {
+            const { data: r } = await window.axios.post(route('chegadas.comentario.apagar', k.id));
+            setLista(r.chegadas ?? []);
+        } catch (e: any) {
+            const r = e?.response?.data;
+            if (r?.chegadas) setLista(r.chegadas);
+            avisar({ erro: r?.erro ?? r?.message ?? 'Não foi possível apagar. Tente de novo.' });
+        } finally {
+            setSalvandoComentario(false);
+        }
+    };
     const alternarNota = (id: number) => setMarcadas(m => (m.includes(id) ? m.filter(x => x !== id) : [...m, id]));
 
     // Outras linhas azuis, para juntar notas de outro fornecedor que veio no mesmo caminhão.
-    const outrasAzuis = iniciando ? lista.filter(c => c.estado === 'aguardando' && c.recebimento_id === null && c.chave !== iniciando.chave) : [];
+    const outrasAzuis = iniciando ? lista.filter(c => c.estado === 'aguardando' && c.recebimento_id === null && !c.manual && c.chave !== iniciando.chave) : [];
     const todasAsNotas = iniciando ? [...iniciando.notas, ...outrasAzuis.flatMap(c => c.notas)] : [];
     const ativasMarcadas = todasAsNotas.filter(n => marcadas.includes(n.id) && !n.cancelada_em).length;
 
@@ -335,6 +469,10 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
             const n = c.notas.find(x => x.cancelada_em);
             return { texto: `${n?.motivo?.trim() || 'cancelada sem motivo escrito'}${n?.cancelada_por ? ` · por ${n.cancelada_por}` : ''}`, cards: [] };
         }
+        if (c.estado === 'aguardando' && c.manual) {
+            const texto = `lançado à mão${c.manual.lancado_por ? ` por ${c.manual.lancado_por}` : ''}${c.manual.lancado_em ? ` às ${hora(c.manual.lancado_em)}` : ''}`;
+            return { texto: c.manual.observacao ? `${texto} · ${c.manual.observacao}` : texto, cards: [] };
+        }
         if (c.estado === 'aguardando') {
             const por = c.notas.map(n => n.liberada_por).find(Boolean);
             const noDia = c.liberada_em?.slice(0, 10) === data;
@@ -347,7 +485,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     // Com "não mostrar o número das notas" (o padrão), a linha diz só de quais lojas:
     // o que importa é o caminhão, não quantas notas ele trouxe.
     const notasTexto = (c: Caminhao) => {
-        if (c.notas.some(n => n.numero === null)) {
+        if (c.manual || c.notas.some(n => n.numero === null)) {
             return `${c.lojas.length === 1 ? 'Loja' : 'Lojas'} ${c.lojas.map(loja2).join(', ')}`;
         }
         return c.notas.map(n => `NF ${n.numero} · Loja ${loja2(n.loja)}${n.cancelada_em ? ' (cancelada)' : ''}`).join(', ');
@@ -436,12 +574,45 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         </section>
     );
 
-    const fornecedor = (c: Caminhao) => (
-        <div>
-            <div className="font-semibold" style={{ color: p.TEXT }}>{c.fornecedor}</div>
-            <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>{notasTexto(c)}</div>
-        </div>
-    );
+    const fornecedor = (c: Caminhao) => {
+        const ultimo = c.comentarios[c.comentarios.length - 1];
+        return (
+            <div className="min-w-0">
+                <div className="font-semibold" style={{ color: p.TEXT }}>{c.fornecedor}</div>
+                <div className="text-xs mt-0.5 flex flex-wrap items-center gap-x-1.5" style={{ color: p.MUTED }}>
+                    <span>{notasTexto(c)}</span>
+                    {c.manual && (
+                        <span className="text-[11px] font-semibold px-1.5 py-px rounded" style={{ color: p.TEXT, border: `1px dashed ${p.MUTED}` }}>
+                            lançado à mão
+                        </span>
+                    )}
+                </div>
+                {/* O último comentário à vista, como o texto livre da planilha de papel. */}
+                {ultimo && (
+                    <button type="button" onClick={() => abrirComentarios(c)}
+                        className="mt-1 block max-w-full text-left text-xs truncate hover:underline"
+                        style={{ color: p.TEXT }} title={ultimo.texto}>
+                        <span className="font-semibold">{ultimo.autor?.split(' ')[0] ?? '—'}:</span> {ultimo.texto}
+                    </button>
+                )}
+            </div>
+        );
+    };
+
+    /** O botão dos comentários: mostra quantos; quem só vê também abre para ler. */
+    const botaoComentarios = (c: Caminhao) => {
+        const n = c.comentarios.length;
+        if (!n && !can.marcarChegadas) return null;
+        return (
+            <button type="button" onClick={() => abrirComentarios(c)}
+                aria-label={n ? `Comentários (${n})` : 'Comentar'} title={n ? `${n} ${n === 1 ? 'comentário' : 'comentários'}` : 'Comentar'}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium whitespace-nowrap transition hover:brightness-110"
+                style={{ color: n ? p.ACCENT : p.MUTED, border: `1px solid ${n ? p.ACCENT + '66' : 'transparent'}`, background: n ? p.SURFACE : 'transparent' }}>
+                <Icone path="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+                {n > 0 && <span className="tabular-nums">{n}</span>}
+            </button>
+        );
+    };
 
     const tile = (titulo: string, valor: ReactNode, sub: string, destaque?: string) => (
         <div className="rounded-xl px-4 py-3.5" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
@@ -462,9 +633,10 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                     <form className="space-y-4" onSubmit={e => { e.preventDefault(); confirmarInicio(); }}>
                         <div>
                             <div className="text-sm font-semibold" style={{ color: p.TEXT }}>{iniciando.fornecedor}</div>
-                            {!opcoes.notasNoInicio && <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>{notasTexto(iniciando)}</div>}
+                            {(!opcoes.notasNoInicio || iniciando.manual) && <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>{notasTexto(iniciando)}{iniciando.manual && ' · lançado à mão'}</div>}
+                            {iniciando.manual?.observacao && <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>{iniciando.manual.observacao}</div>}
                         </div>
-                        {opcoes.notasNoInicio && (
+                        {opcoes.notasNoInicio && !iniciando.manual && (
                             <fieldset className="space-y-2">
                                 <legend className="text-sm font-medium mb-1" style={{ color: p.TEXT }}>Notas deste caminhão</legend>
                                 <p className="text-xs" style={{ color: p.MUTED }}>
@@ -524,15 +696,150 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                 style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
                                 Cancelar
                             </button>
-                            <button type="submit" disabled={ocupado === iniciando.chave || (opcoes.notasNoInicio && ativasMarcadas === 0)}
-                                title={opcoes.notasNoInicio && ativasMarcadas === 0 ? 'Marque pelo menos uma nota' : undefined}
+                            <button type="submit" disabled={ocupado === iniciando.chave || (opcoes.notasNoInicio && !iniciando.manual && ativasMarcadas === 0)}
+                                title={opcoes.notasNoInicio && !iniciando.manual && ativasMarcadas === 0 ? 'Marque pelo menos uma nota' : undefined}
                                 className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
                                 style={{ background: p.ACCENT }}>
                                 {ocupado === iniciando.chave ? 'Iniciando…'
-                                    : opcoes.notasNoInicio ? `Iniciar recebimento (${ativasMarcadas} ${ativasMarcadas === 1 ? 'nota' : 'notas'})` : 'Iniciar recebimento'}
+                                    : opcoes.notasNoInicio && !iniciando.manual ? `Iniciar recebimento (${ativasMarcadas} ${ativasMarcadas === 1 ? 'nota' : 'notas'})` : 'Iniciar recebimento'}
                             </button>
                         </div>
                     </form>
+                )}
+            </Modal>
+
+            <Modal aberto={lancando} onFechar={() => setLancando(false)} titulo="Lançar caminhão" p={p}>
+                <form className="space-y-4" onSubmit={e => { e.preventDefault(); lancarCaminhao(); }}>
+                    <p className="text-xs" style={{ color: p.MUTED }}>
+                        Para o caminhão que chegou sem nota lançada. Ele entra como <strong>aguardando recebimento</strong> e segue o recebimento de sempre.
+                    </p>
+                    <div>
+                        <label className="block text-sm font-medium mb-1.5" style={{ color: p.MUTED }}>
+                            Fornecedor<span style={{ color: p.RED }} className="ml-0.5">*</span>
+                        </label>
+                        {formCaminhao.foraDaLista ? (
+                            <input type="text" value={formCaminhao.nome} autoComplete="off" maxLength={255}
+                                onChange={e => mudarCaminhao(['fornecedor_nome'], f => ({ ...f, nome: e.target.value }))}
+                                placeholder="Nome do fornecedor"
+                                className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
+                                style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${errosCaminhao.fornecedor_nome ? p.RED : p.INPUT_BORDER}` }} />
+                        ) : (
+                            <CampoFornecedor fornecedores={fornecedores ?? []} carregando={!fornecedores} valor={formCaminhao.fornecedor}
+                                onChange={v => mudarCaminhao(['fornecedor_id'], f => ({ ...f, fornecedor: v }))} erro={errosCaminhao.fornecedor_id} p={p} />
+                        )}
+                        {formCaminhao.foraDaLista && errosCaminhao.fornecedor_nome && <p className="text-xs mt-1" style={{ color: p.RED }}>{errosCaminhao.fornecedor_nome}</p>}
+                        <label className="flex items-center gap-2 mt-2 cursor-pointer select-none">
+                            <input type="checkbox" checked={formCaminhao.foraDaLista}
+                                onChange={e => mudarCaminhao(['fornecedor_id', 'fornecedor_nome'], f => ({ ...f, foraDaLista: e.target.checked }))}
+                                style={{ accentColor: p.ACCENT }} />
+                            <span className="text-sm" style={{ color: p.MUTED }}>Não está na lista: escrever o nome</span>
+                        </label>
+                    </div>
+                    <fieldset>
+                        <legend className="block text-sm font-medium mb-1.5" style={{ color: p.MUTED }}>
+                            Lojas<span style={{ color: p.RED }} className="ml-0.5">*</span>
+                        </legend>
+                        <div className="flex flex-wrap gap-1.5">
+                            {lojas.map(l => {
+                                const on = formCaminhao.lojas.includes(l);
+                                return (
+                                    <button key={l} type="button" aria-pressed={on}
+                                        onClick={() => mudarCaminhao(['lojas'], f => ({ ...f, lojas: on ? f.lojas.filter(x => x !== l) : [...f.lojas, l].sort((a, b) => a - b) }))}
+                                        className="text-sm px-2.5 py-2 rounded-lg transition font-medium"
+                                        style={{ background: on ? p.ACCENT + '22' : 'transparent', border: `1px solid ${on ? p.ACCENT : p.BORDER}`, color: on ? p.ACCENT : p.TEXT }}>
+                                        {loja2(l)}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        {errosCaminhao.lojas && <p className="text-xs mt-1" style={{ color: p.RED }}>{errosCaminhao.lojas}</p>}
+                    </fieldset>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label htmlFor="hora-caminhao" className="block text-sm font-medium mb-1.5" style={{ color: p.MUTED }}>Chegou às</label>
+                            <input id="hora-caminhao" type="time" value={formCaminhao.hora}
+                                onChange={e => mudarCaminhao(['hora'], f => ({ ...f, hora: e.target.value }))}
+                                className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
+                                style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${errosCaminhao.hora ? p.RED : p.INPUT_BORDER}`, colorScheme: isDark ? 'dark' : 'light' }} />
+                            {errosCaminhao.hora && <p className="text-xs mt-1" style={{ color: p.RED }}>{errosCaminhao.hora}</p>}
+                        </div>
+                        <div className="sm:col-span-2">
+                            <label htmlFor="obs-caminhao" className="block text-sm font-medium mb-1.5" style={{ color: p.MUTED }}>
+                                Observação <span className="font-normal">(opcional)</span>
+                            </label>
+                            <input id="obs-caminhao" type="text" value={formCaminhao.observacao} maxLength={500}
+                                onChange={e => mudarCaminhao(['observacao'], f => ({ ...f, observacao: e.target.value }))}
+                                placeholder="Ex.: troca, devolução, sem nota"
+                                className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
+                                style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${errosCaminhao.observacao ? p.RED : p.INPUT_BORDER}` }} />
+                        </div>
+                    </div>
+                    <div className="flex justify-end gap-2 pt-1">
+                        <button type="button" onClick={() => setLancando(false)} className="rounded-lg px-4 py-2 text-sm font-medium"
+                            style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                            Cancelar
+                        </button>
+                        <button type="submit" disabled={salvandoCaminhao}
+                            className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50" style={{ background: p.ACCENT }}>
+                            {salvandoCaminhao ? 'Lançando…' : 'Lançar caminhão'}
+                        </button>
+                    </div>
+                </form>
+            </Modal>
+
+            <Modal aberto={!!alvoAberto} onFechar={() => setAlvoAberto(null)} titulo="Comentários do caminhão" p={p}>
+                {alvoAberto && !linhaComentada && (
+                    <p className="text-sm" style={{ color: p.MUTED }}>Este caminhão saiu da lista do dia.</p>
+                )}
+                {linhaComentada && (
+                    <div className="space-y-4">
+                        <div>
+                            <div className="text-sm font-semibold" style={{ color: p.TEXT }}>{linhaComentada.fornecedor}</div>
+                            <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>
+                                {notasTexto(linhaComentada)} · chegou {hora(linhaComentada.chegou_em)} · {ROTULO[linhaComentada.estado]}
+                            </div>
+                        </div>
+                        <ul className="space-y-2 max-h-80 overflow-y-auto pr-1" aria-label="Comentários">
+                            {linhaComentada.comentarios.length === 0 && (
+                                <li className="text-sm text-center py-4" style={{ color: p.MUTED }}>Nenhum comentário ainda.</li>
+                            )}
+                            {linhaComentada.comentarios.map(k => (
+                                <li key={k.id} className="rounded-lg px-3 py-2" style={{ background: p.HOVER_ROW, border: `1px solid ${p.BORDER}` }}>
+                                    <div className="flex items-center gap-2 text-xs" style={{ color: p.MUTED }}>
+                                        <span className="font-semibold" style={{ color: p.TEXT }}>{k.autor ?? '—'}</span>
+                                        <span className="tabular-nums">{k.em ? format(parseISO(k.em), k.em.slice(0, 10) === data ? 'HH:mm' : 'dd/MM HH:mm') : ''}</span>
+                                        {can.marcarChegadas && (k.autor_id === user.id || user.role === 'admin') && (
+                                            <button type="button" onClick={() => apagarComentario(k)} disabled={salvandoComentario}
+                                                className="ml-auto font-medium hover:underline disabled:opacity-50" style={{ color: p.RED }}>
+                                                Apagar
+                                            </button>
+                                        )}
+                                    </div>
+                                    <p className="text-sm mt-0.5 whitespace-pre-wrap break-words" style={{ color: p.TEXT }}>{k.texto}</p>
+                                </li>
+                            ))}
+                        </ul>
+                        {can.marcarChegadas ? (
+                            <form className="space-y-2" onSubmit={e => { e.preventDefault(); comentar(); }}>
+                                <label htmlFor="texto-comentario" className="sr-only">Comentário</label>
+                                <textarea id="texto-comentario" value={textoComentario} maxLength={1000} rows={3}
+                                    onChange={e => setTextoComentario(e.target.value)}
+                                    onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); comentar(); } }}
+                                    placeholder="Ex.: tem troca, esperando o boleto, não está na porta…"
+                                    className="block w-full rounded-lg text-sm px-3 py-2 outline-none resize-y"
+                                    style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
+                                <div className="flex items-center justify-end gap-2">
+                                    <span className="text-xs mr-auto" style={{ color: p.MUTED }}>Todos que veem a aba leem.</span>
+                                    <button type="submit" disabled={salvandoComentario || !textoComentario.trim()}
+                                        className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50" style={{ background: p.ACCENT }}>
+                                        {salvandoComentario ? 'Salvando…' : 'Comentar'}
+                                    </button>
+                                </div>
+                            </form>
+                        ) : (
+                            <p className="text-xs" style={{ color: p.MUTED }}>Só quem pode mexer nos Caminhões comenta.</p>
+                        )}
+                    </div>
                 )}
             </Modal>
 
@@ -569,8 +876,15 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                     <span className="text-[13px]" style={{ color: p.MUTED }}>
                         uma linha por caminhão, em ordem de chegada
                     </span>
+                    {can.marcarChegadas && ehHoje && (
+                        <button type="button" onClick={abrirLancar}
+                            className="sm:ml-auto inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition hover:brightness-110"
+                            style={{ background: p.SURFACE, color: p.ACCENT, border: `1px solid ${p.ACCENT}` }}>
+                            <Icone path="M12 4v16m8-8H4" /> Lançar caminhão
+                        </button>
+                    )}
                     <a href={excelUrl}
-                        className="sm:ml-auto inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white rounded-lg transition hover:brightness-110"
+                        className={`${can.marcarChegadas && ehHoje ? '' : 'sm:ml-auto '}inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white rounded-lg transition hover:brightness-110`}
                         style={{ background: p.ACCENT }}>
                         <Icone path="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /> Baixar planilha do dia
                     </a>
@@ -669,10 +983,12 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                                 <span className={`text-[13px] ${t.forte ? 'font-semibold' : ''}`} style={{ color: t.cor }}>{t.texto}</span>
                                             </td>
                                             <td className={tdClasse} style={td}>
-                                                <div className="flex justify-end">
+                                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                                    {botaoComentarios(c)}
+                                                    {c.manual && c.estado === 'aguardando' && can.marcarChegadas && botao('fant', 'Excluir', () => excluirManual(c), ocupado === c.chave)}
                                                     {c.estado === 'aguardando' && can.marcarChegadas ? (
                                                         botao('pri', 'Iniciar recebimento', () => abrirInicio(c), ocupado === c.chave)
-                                                    ) : can.verFila ? (
+                                                    ) : can.verFila && !c.manual ? (
                                                         <a href={route('notas.index', ehHoje ? {} : { data })}
                                                             className="rounded-lg px-3 py-1.5 text-[13px] font-medium whitespace-nowrap" style={{ color: p.ACCENT }}>
                                                             Abrir em Notas
@@ -723,18 +1039,17 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                                 <span className={`text-[13px] ${t.forte ? 'font-semibold' : ''}`} style={{ color: t.cor }}>{t.texto}</span>
                                             </td>
                                             <td className={tdClasse} style={td}>
-                                                {can.marcarChegadas && c.recebimento_id && (
-                                                    <div className="flex flex-wrap justify-end gap-1.5">
-                                                        {c.estado === 'iniciado' ? (
+                                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                                    {botaoComentarios(c)}
+                                                    {can.marcarChegadas && c.recebimento_id && (c.estado === 'iniciado' ? (
                                                             <>
                                                                 {botao('ok', 'Marcar como recebida', () => agir(c.chave, route('chegadas.receber', c.recebimento_id!)), ocupado === c.chave)}
                                                                 {botao('fant', 'Desfazer início', () => agir(c.chave, route('chegadas.desfazer', c.recebimento_id!)), ocupado === c.chave)}
                                                             </>
-                                                        ) : (
-                                                            botao('fant', 'Reabrir', () => agir(c.chave, route('chegadas.reabrir', c.recebimento_id!)), ocupado === c.chave)
-                                                        )}
-                                                    </div>
-                                                )}
+                                                    ) : (
+                                                        botao('fant', 'Reabrir', () => agir(c.chave, route('chegadas.reabrir', c.recebimento_id!)), ocupado === c.chave)
+                                                    ))}
+                                                </div>
                                             </td>
                                         </tr>
                                     );
@@ -766,6 +1081,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                         Notas do mesmo fornecedor lançadas com até {janela} minutos de diferença ficam na mesma linha (o mesmo caminhão).
                         Só entra o caminhão que o recebimento lançou na fila Caminhão na porta, inclusive a nota antecipada lançada de novo ali quando o caminhão chega.
                         O que o pré-lote faz (lançar no Pré-lote, liberar, devolver, trocar a fila) não cria caminhão.
+                        Caminhão sem nota: “Lançar caminhão” (entra como aguardando recebimento). Os comentários de cada caminhão saem também na planilha.
                         Dia {dataLonga}.
                     </p>
                 </section>

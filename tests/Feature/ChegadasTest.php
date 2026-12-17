@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Events\AvisosDeSetorAlterados;
 use App\Events\ChegadasAtualizadas;
+use App\Models\CaminhaoComentario;
+use App\Models\CaminhaoManual;
 use App\Models\Card;
 use App\Models\ChegadaConferente;
 use App\Models\ChegadaRecebimento;
@@ -722,6 +724,194 @@ class ChegadasTest extends TestCase
         unlink($arquivo);
 
         return html_entity_decode((string) $xml);
+    }
+
+    // ── Caminhão lançado à mão (pedido de 17/12/2026) ────────────────────────
+
+    private function lancarCaminhao(User $quem, array $extra = [])
+    {
+        return $this->actingAs($quem)->postJson(route('chegadas.manual.lancar'), array_merge([
+            'fornecedor_id' => $this->a->id, 'lojas' => [3, 1], 'hora' => '09:30', 'observacao' => 'TEM TROCA',
+        ], $extra));
+    }
+
+    public function test_lancar_caminhao_a_mao_entra_como_aguardando_recebimento(): void
+    {
+        $this->lancarCaminhao($this->recebimento)->assertOk()
+            ->assertJsonPath('mensagem', 'Caminhão lançado: entrou como aguardando recebimento.');
+        Event::assertDispatched(ChegadasAtualizadas::class);
+
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame(['aguardando', 1, [1, 3], []], [$linha['estado'], $linha['fase'], $linha['lojas'], $linha['notas']]);
+        $this->assertSame('TEM TROCA', $linha['manual']['observacao']);
+        $this->assertSame(explode(' ', $this->recebimento->name)[0], $linha['manual']['lancado_por']);
+        $this->assertSame('09:30', CarbonImmutable::parse($linha['chegou_em'])->timezone(config('app.timezone'))->format('H:i'));
+        $this->assertSame($linha['chegou_em'], $linha['pronta_em']); // espera a doca desde a chegada
+
+        // Fornecedor fora da lista: só o nome, sem cadastrar fornecedor.
+        $this->lancarCaminhao($this->recebimento, [
+            'fornecedor_id' => null, 'fornecedor_novo' => true, 'fornecedor_nome' => '  troca   loja 3 ', 'hora' => null, 'observacao' => '',
+        ])->assertOk();
+        $outra = collect($this->linhas())->firstWhere('fornecedor', 'TROCA LOJA 3');
+        $this->assertNotNull($outra);
+        $this->assertNull($outra['manual']['observacao']);
+        $this->assertSame('11:40', CarbonImmutable::parse($outra['chegou_em'])->timezone(config('app.timezone'))->format('H:i'));
+        $this->assertSame(2, Fornecedor::count());
+
+        // Entra na ordem de chegada junto com os caminhões das notas.
+        $this->nota($this->b, '09:00');
+        $this->assertSame(['BISCOITOS TESTE', 'LATICINIOS TESTE', 'TROCA LOJA 3'], array_column($this->linhas(), 'fornecedor'));
+    }
+
+    public function test_lancar_caminhao_confere_os_campos_e_quem_pode(): void
+    {
+        $this->lancarCaminhao($this->compras)->assertForbidden(); // só vê
+        $this->lancarCaminhao($this->recebimentoSem)->assertForbidden(); // nem vê
+        $this->lancarCaminhao($this->recebimento, ['lojas' => []])->assertStatus(422)->assertJsonValidationErrors('lojas');
+        $this->lancarCaminhao($this->recebimento, ['lojas' => [4]])->assertStatus(422)->assertJsonValidationErrors('lojas.0');
+        $this->lancarCaminhao($this->recebimento, ['hora' => '12:00'])->assertStatus(422)->assertJsonValidationErrors('hora');
+        $this->lancarCaminhao($this->recebimento, ['fornecedor_id' => null])->assertStatus(422)->assertJsonValidationErrors('fornecedor_id');
+        $this->lancarCaminhao($this->recebimento, ['fornecedor_id' => null, 'fornecedor_novo' => true, 'fornecedor_nome' => '   '])
+            ->assertStatus(422)->assertJsonValidationErrors('fornecedor_nome');
+        $this->assertSame(0, CaminhaoManual::count());
+    }
+
+    public function test_caminhao_a_mao_segue_a_fase_2_e_desfazer_volta_a_esperar(): void
+    {
+        $this->lancarCaminhao($this->recebimento)->assertOk();
+        $m = CaminhaoManual::sole();
+        $iniciar = fn(array $corpo = []) => $this->actingAs($this->recebimento)->postJson(route('chegadas.manual.iniciar', $m), $corpo);
+
+        $this->actingAs($this->compras)->postJson(route('chegadas.manual.iniciar', $m))->assertForbidden();
+        $iniciar(['conferente_id' => $this->conferente('Beatriz')->id])->assertOk();
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame(['iniciado', 2, 'Beatriz'], [$linha['estado'], $linha['fase'], $linha['conferente']]);
+        $iniciar()->assertStatus(409); // já começou
+
+        $r = ChegadaRecebimento::sole();
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', $r))->assertOk();
+        $this->assertSame('recebida', $this->linhaDe($this->a)['estado']);
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.reabrir', $r))->assertOk();
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.desfazer', $r))->assertOk();
+
+        $this->assertSame(0, ChegadaRecebimento::count());
+        $this->assertNull($m->fresh()->recebimento_id);
+        $this->assertSame('aguardando', $this->linhaDe($this->a)['estado']);
+    }
+
+    public function test_excluir_caminhao_a_mao_so_antes_de_receber_e_nada_se_apaga(): void
+    {
+        $this->lancarCaminhao($this->recebimento)->assertOk();
+        $m = CaminhaoManual::sole();
+        $excluir = fn(User $quem) => $this->actingAs($quem)->postJson(route('chegadas.manual.excluir', $m));
+
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.manual.iniciar', $m))->assertOk();
+        $excluir($this->recebimento)->assertStatus(409);
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.desfazer', ChegadaRecebimento::sole()))->assertOk();
+
+        $excluir($this->compras)->assertForbidden();
+        $excluir($this->recebimento)->assertOk()->assertJsonPath('chegadas', []);
+        $excluir($this->recebimento)->assertStatus(409);
+        $this->assertSame([$this->recebimento->id, true], [$m->fresh()->excluido_por, $m->fresh()->excluido_em !== null]);
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.manual.iniciar', $m))->assertStatus(409);
+    }
+
+    public function test_caminhao_a_mao_respeita_o_comecar_do_zero(): void
+    {
+        $this->lancarCaminhao($this->recebimento, ['hora' => '09:30'])->assertOk();
+        $this->agora('2026-12-16 10:00:00');
+        $this->actingAs($this->admin)->post(route('configuracoes.caminhoes.comeco'), ['acao' => 'agora'])->assertRedirect();
+        $this->assertSame([], $this->linhas());
+
+        $this->agora('2026-12-16 10:20:00');
+        $this->lancarCaminhao($this->recebimento, ['hora' => '10:10', 'fornecedor_id' => $this->b->id])->assertOk();
+        $this->assertSame(['BISCOITOS TESTE'], array_column($this->linhas(), 'fornecedor'));
+    }
+
+    // ── Comentários (pedido de 17/12/2026) ───────────────────────────────────
+
+    private function comentar(User $quem, array $corpo)
+    {
+        return $this->actingAs($quem)->postJson(route('chegadas.comentar'), array_merge(['data' => '2026-12-16'], $corpo));
+    }
+
+    public function test_comentario_no_caminhao_das_notas_vai_junto_com_a_nota(): void
+    {
+        $n1 = $this->nota($this->a, '08:00');
+        $n2 = $this->nota($this->a, '08:30');
+        $this->liberar($n1);
+        $this->liberar($n2);
+
+        $this->comentar($this->recebimento, ['nota_id' => $n2->id, 'texto' => '  TEM TROCA  '])->assertOk()
+            ->assertJsonPath('mensagem', 'Comentário salvo.');
+        $k = $this->linhaDe($this->a)['comentarios'];
+        $this->assertSame([['TEM TROCA', $this->recebimento->name, $this->recebimento->id]], array_map(fn($c) => [$c['texto'], $c['autor'], $c['autor_id']], $k));
+
+        // A doca tira a nota 2 do caminhão: o comentário vai junto com ela.
+        $this->iniciar($this->recebimento, [$n1])->assertOk();
+        $linhas = $this->linhas();
+        $this->assertSame(['iniciado', 'aguardando'], array_column($linhas, 'estado'));
+        $this->assertSame([0, 1], array_map(fn($c) => count($c['comentarios']), $linhas));
+
+        // Comentário na linha em recebimento (presa à nota 1) continua lá depois de recebida.
+        $this->comentar($this->recebimento, ['nota_id' => $n1->id, 'texto' => 'Descarregando na doca 2'])->assertOk();
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', ChegadaRecebimento::sole()))->assertOk();
+        $this->assertSame(['Descarregando na doca 2'], array_column($this->linhas()[0]['comentarios'], 'texto'));
+
+        // De outro dia não aparece.
+        $this->assertSame([], ChegadasDoDia::caminhoes('2026-12-17'));
+    }
+
+    public function test_comentario_no_caminhao_a_mao_e_na_planilha(): void
+    {
+        $this->lancarCaminhao($this->recebimento, ['observacao' => 'Veio sem nota'])->assertOk();
+        $m = CaminhaoManual::sole();
+        $this->agora('2026-12-16 11:45:00');
+        $this->comentar($this->recebimento, ['caminhao_manual_id' => $m->id, 'texto' => 'ESPERANDO O BOLETO'])->assertOk();
+
+        $this->assertSame(['ESPERANDO O BOLETO'], array_column($this->linhaDe($this->a)['comentarios'], 'texto'));
+
+        $xml = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']))->getContent());
+        $this->assertStringContainsString('COMENTÁRIOS', $xml);
+        $this->assertStringContainsString('lançado à mão', $xml);
+        $this->assertStringContainsString('Veio sem nota', $xml);
+        $this->assertStringContainsString('11:45 ' . explode(' ', $this->recebimento->name)[0] . ': ESPERANDO O BOLETO', $xml);
+    }
+
+    public function test_comentario_confere_quem_pode_e_o_caminhao(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $fora = Nota::create(['numero_nota' => '4242', 'fornecedor_id' => $this->b->id, 'user_id' => $this->preLote->id, 'loja' => 1, 'origem' => 'pre_lote']);
+
+        $this->comentar($this->compras, ['nota_id' => $n->id, 'texto' => 'oi'])->assertForbidden(); // só vê
+        $this->comentar($this->recebimento, ['nota_id' => $n->id, 'texto' => '   '])->assertStatus(422);
+        $this->comentar($this->recebimento, ['texto' => 'sem caminhão'])->assertStatus(422);
+        $this->comentar($this->recebimento, ['nota_id' => $n->id, 'texto' => str_repeat('a', 1001)])->assertStatus(422);
+        $this->comentar($this->recebimento, ['nota_id' => $fora->id, 'texto' => 'nota do pré-lote'])->assertStatus(409);
+        $this->comentar($this->recebimento, ['nota_id' => $n->id, 'texto' => 'outro dia', 'data' => '2026-12-15'])->assertStatus(409);
+        $this->assertSame(0, CaminhaoComentario::count());
+    }
+
+    public function test_so_quem_escreveu_apaga_o_comentario_e_nada_se_apaga(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->comentar($this->recebimento, ['nota_id' => $n->id, 'texto' => 'NÃO ESTÁ NA PORTA'])->assertOk();
+        $c = CaminhaoComentario::sole();
+        $apagar = fn(User $quem) => $this->actingAs($quem)->postJson(route('chegadas.comentario.apagar', $c));
+
+        $outro = $this->comTelas(User::factory()->create(['role' => User::ROLE_PRE_LOTE]), [Telas::CHEGADAS, Telas::CHEGADAS_MEXER]);
+        $apagar($outro)->assertStatus(409);
+        $apagar($this->compras)->assertForbidden();
+        $this->assertCount(1, $this->linhaDe($this->a)['comentarios']);
+
+        $apagar($this->recebimento)->assertOk()->assertJsonPath('mensagem', 'Comentário apagado.');
+        $this->assertSame([], $this->linhaDe($this->a)['comentarios']);
+        $this->assertNotNull($c->fresh()->excluido_em); // fica guardado
+
+        // O admin também apaga.
+        $this->comentar($this->recebimento, ['nota_id' => $n->id, 'texto' => 'de novo'])->assertOk();
+        $this->actingAs($this->admin)->postJson(route('chegadas.comentario.apagar', CaminhaoComentario::latest('id')->first()))->assertOk();
+        $this->assertSame([], $this->linhaDe($this->a)['comentarios']);
     }
 
     // ── Nada do que já existe muda ───────────────────────────────────────────

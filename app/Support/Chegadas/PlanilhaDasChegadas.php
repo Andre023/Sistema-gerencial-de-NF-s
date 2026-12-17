@@ -16,9 +16,10 @@ use Carbon\CarbonImmutable;
  */
 final class PlanilhaDasChegadas
 {
-    private const COLUNAS = ['DATA', 'HORA CHEGADA', 'FORNECEDOR', 'NOTAS', 'LOJAS', 'SITUAÇÃO', 'DETALHE', 'QUEM RECEBE', 'INÍCIO', 'FIM', 'TEMPO'];
+    // COMENTÁRIOS (17/12/2026): o texto livre da planilha de papel ("TEM TROCA"...).
+    private const COLUNAS = ['DATA', 'HORA CHEGADA', 'FORNECEDOR', 'NOTAS', 'LOJAS', 'SITUAÇÃO', 'DETALHE', 'QUEM RECEBE', 'INÍCIO', 'FIM', 'TEMPO', 'COMENTÁRIOS'];
 
-    private const LARGURAS = [11, 9, 32, 26, 12, 24, 40, 16, 8, 8, 30];
+    private const LARGURAS = [11, 9, 32, 26, 12, 24, 40, 16, 8, 8, 30, 50];
 
     private const INDICE_NOTAS = 3;
 
@@ -103,10 +104,11 @@ final class PlanilhaDasChegadas
 
         // Com "não mostrar o número das notas" (Configurações › Caminhões), o
         // número vem vazio: a planilha diz só quantas notas.
+        $manual = $c['manual'] ?? null;
         $canceladas = count(array_filter($c['notas'], fn($n) => $n['cancelada_em']));
-        $notas = $c['notas'] && $c['notas'][0]['numero'] === null
+        $notas = $manual ? 'lançado à mão' : ($c['notas'] && $c['notas'][0]['numero'] === null
             ? count($c['notas']) . (count($c['notas']) === 1 ? ' nota' : ' notas') . ($canceladas ? " ({$canceladas} cancelada" . ($canceladas === 1 ? ')' : 's)') : '')
-            : implode(', ', array_map(fn($n) => $n['numero'] . ($n['cancelada_em'] ? ' (cancelada)' : ''), $c['notas']));
+            : implode(', ', array_map(fn($n) => $n['numero'] . ($n['cancelada_em'] ? ' (cancelada)' : ''), $c['notas'])));
         $lojas = implode(', ', array_map(fn($l) => str_pad((string) $l, 2, '0', STR_PAD_LEFT), $c['lojas']));
 
         $detalhe = '';
@@ -126,6 +128,12 @@ final class PlanilhaDasChegadas
                 $tempo = 'cancelada às ' . $hora($n['cancelada_em']);
                 break;
             case ChegadasDoDia::AGUARDANDO:
+                if ($manual) {
+                    $detalhe = 'lançado à mão' . ($manual['lancado_por'] ? ' por ' . $manual['lancado_por'] : '')
+                        . ($manual['observacao'] ? ' · ' . $manual['observacao'] : '');
+                    $tempo = 'esperando a doca desde ' . $hora($c['pronta_em']);
+                    break;
+                }
                 $por = collect($c['notas'])->pluck('liberada_por')->filter()->first();
                 $liberada = CarbonImmutable::parse($c['liberada_em'])->timezone(config('app.timezone'));
                 $detalhe = ($liberada->isSameDay($dia) ? 'liberada às ' . $liberada->format('H:i') : 'liberada no pré-lote em ' . $liberada->format('d/m'))
@@ -152,6 +160,10 @@ final class PlanilhaDasChegadas
             $c['fase'] === 2 ? $hora($c['iniciado_em']) : '',
             $c['fase'] === 2 ? $hora($c['recebido_em']) : '',
             $tempo,
+            implode(' | ', array_map(
+                fn($k) => trim($hora($k['em']) . ' ' . ($k['autor'] ? explode(' ', trim($k['autor']))[0] . ': ' : '') . $k['texto']),
+                $c['comentarios'] ?? [],
+            )),
         ];
     }
 
