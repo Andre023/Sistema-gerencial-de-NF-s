@@ -438,6 +438,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/caminhoes/acesso',  [\App\Http\Controllers\CaminhoesController::class, 'acesso'])->name('caminhoes.acesso');
         // Quais tags das notas entram na aba Caminhões (17/12/2026).
         Route::post('/caminhoes/tags',    [\App\Http\Controllers\CaminhoesController::class, 'tags'])->name('caminhoes.tags');
+        // Fornecedores cujas notas não entram na aba Caminhões (17/12/2026).
+        Route::post('/caminhoes/fornecedores', [\App\Http\Controllers\CaminhoesController::class, 'fornecedores'])->name('caminhoes.fornecedores');
 
         // Conferentes: quem recebe os caminhões (o "Iniciar recebimento" de Chegadas escolhe daqui)
         Route::get('/conferentes',                  [\App\Http\Controllers\ConferentesController::class, 'index'])->name('conferentes');

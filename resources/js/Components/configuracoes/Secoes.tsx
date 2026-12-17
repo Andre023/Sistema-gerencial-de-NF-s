@@ -137,7 +137,7 @@ const secoesDoSistema = (): ItemSecao[] => [
     {
         id: 'caminhoes',
         titulo: 'Caminhões',
-        descricao: 'Quem usa a aba (por pessoa: só vê ou pode mexer) e as opções: notas no "Iniciar recebimento", número das notas, começar do zero',
+        descricao: 'Quem usa a aba (por pessoa: só vê ou pode mexer), as tags e os fornecedores que entram e as opções: notas no "Iniciar recebimento", número das notas, começar do zero',
         href: route('configuracoes.caminhoes'),
         icone: ICONE_CAMINHOES,
         visivel: can => can.gerenciarConfiguracoes,

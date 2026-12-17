@@ -1,4 +1,4 @@
-import { ReactNode, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { Head, router } from '@inertiajs/react';
 import { format, parseISO } from 'date-fns';
 import Secoes, { Cartao } from '@/Components/configuracoes/Secoes';
@@ -18,6 +18,15 @@ const NIVEIS: { valor: Nivel; rotulo: string }[] = [
 
 /** Uma tag das notas (selo) e se ela entra na aba Caminhões. */
 interface Tag { chave: string; selo: string; descricao: string; entra: boolean }
+
+/** Um fornecedor tirado dos Caminhões (as filiais dele saem junto). */
+interface FornecedorFora { id: number; nome: string; filiais: string[] }
+
+/** Um resultado da busca de fornecedores (a mesma de Configurações › Fornecedores). */
+interface Achado { id: number; nome: string; notas: number | null; filial_de: string | null }
+
+/** Quantos resultados da busca a tela mostra: quem procura escreve mais do nome. */
+const MOSTRAR = 8;
 
 /** A cor de cada selo, a mesma da tela de Notas (CEASA roxo; marcas do fornecedor nas cores delas). */
 const COR_DA_TAG: Record<string, keyof Pick<Palette, 'PURPLE' | 'ORANGE' | 'TEAL' | 'PINK'>> = {
@@ -58,7 +67,9 @@ function Interruptor({ ligado, onMudar, p, desabilitado, rotulo }: {
  * "Iniciar recebimento", não mostrar o número das notas e "começar do zero".
  * Cada mudança vale na hora para todas as telas abertas.
  */
-export default function Caminhoes({ opcoes, pessoas, admins, tags }: { opcoes: Opcoes; pessoas: Pessoa[]; admins: string[]; tags: Tag[] }) {
+export default function Caminhoes({ opcoes, pessoas, admins, tags, fornecedoresFora }: {
+    opcoes: Opcoes; pessoas: Pessoa[]; admins: string[]; tags: Tag[]; fornecedoresFora: FornecedorFora[];
+}) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const [salvando, setSalvando] = useState(false);
@@ -93,6 +104,40 @@ export default function Caminhoes({ opcoes, pessoas, admins, tags }: { opcoes: O
         });
     };
     const tagsFora = tags.filter(t => !t.entra);
+
+    // ── Fornecedores fora da aba ──────────────────────────────────────────────
+    const [buscaForn, setBuscaForn] = useState('');
+    const [achados, setAchados] = useState<Achado[] | null>(null);
+    const [buscandoForn, setBuscandoForn] = useState(false);
+    const [mudandoForn, setMudandoForn] = useState<number | null>(null);
+
+    useEffect(() => {
+        const q = buscaForn.trim();
+        if (q.length < 2) { setAchados(null); return; }
+        let valendo = true;
+        const espera = setTimeout(async () => {
+            setBuscandoForn(true);
+            try {
+                const { data } = await window.axios.get(route('configuracoes.fornecedores.buscar'), { params: { q, tipo: 'notas' } });
+                if (valendo) setAchados(data.fornecedores);
+            } catch {
+                if (valendo) setAchados([]);
+            } finally {
+                if (valendo) setBuscandoForn(false);
+            }
+        }, 300);
+        return () => { valendo = false; clearTimeout(espera); };
+    }, [buscaForn]);
+
+    const idsFora = useMemo(() => new Set(fornecedoresFora.map(f => f.id)), [fornecedoresFora]);
+    const nomesFora = useMemo(() => new Set(fornecedoresFora.map(f => f.nome)), [fornecedoresFora]);
+
+    const mudarFornecedor = (id: number, fora: boolean) => {
+        setMudandoForn(id);
+        router.post(route('configuracoes.caminhoes.fornecedores'), { fornecedor_id: id, fora }, {
+            preserveScroll: true, preserveState: true, onFinish: () => setMudandoForn(null),
+        });
+    };
 
     const corDoNivel = (n: Nivel) => (n === 'mexer' ? p.GREEN : n === 'ver' ? p.ACCENT : p.MUTED);
 
@@ -217,6 +262,84 @@ export default function Caminhoes({ opcoes, pessoas, admins, tags }: { opcoes: O
                             );
                         })}
                     </ul>
+                </Cartao>
+
+                <Cartao titulo="Fornecedores fora dos Caminhões"
+                    descricao="Notas destes fornecedores, e das filiais deles, não viram caminhão. O que já começou a ser recebido continua na tela, e o caminhão lançado à mão continua possível. Vale na hora para todas as telas abertas."
+                    p={p}>
+                    <p className="text-xs mb-3" style={{ color: fornecedoresFora.length ? p.AMBER : p.MUTED }}>
+                        {fornecedoresFora.length
+                            ? `${fornecedoresFora.length} ${fornecedoresFora.length === 1 ? 'fornecedor fora' : 'fornecedores fora'} dos Caminhões.`
+                            : 'Todos os fornecedores entram nos Caminhões.'}
+                    </p>
+
+                    {fornecedoresFora.length > 0 && (
+                        <ul aria-label="Fornecedores fora dos Caminhões" className="mb-4">
+                            {fornecedoresFora.map(f => (
+                                <li key={f.id} className="flex items-center gap-4 py-2.5" style={{ borderTop: `1px solid ${p.BORDER}` }}>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="text-sm font-medium truncate" style={{ color: p.TEXT }}>{f.nome}</div>
+                                        <div className="text-xs truncate" style={{ color: p.MUTED }}
+                                            title={f.filiais.length ? f.filiais.join(', ') : undefined}>
+                                            {f.filiais.length
+                                                ? `Com ${f.filiais.length === 1 ? 'a filial' : `as ${f.filiais.length} filiais`}: ${f.filiais.join(', ')}`
+                                                : 'Não entra nos Caminhões'}
+                                        </div>
+                                    </div>
+                                    <button type="button" onClick={() => mudarFornecedor(f.id, false)} disabled={mudandoForn !== null}
+                                        className="shrink-0 whitespace-nowrap text-[13px] font-medium px-3 py-1.5 rounded-lg transition disabled:opacity-50"
+                                        style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                                        Voltar a entrar
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+
+                    <input type="search" value={buscaForn} onChange={e => setBuscaForn(e.target.value)}
+                        placeholder="Buscar fornecedor para tirar dos Caminhões…" aria-label="Buscar fornecedor para tirar dos Caminhões"
+                        className="w-full rounded-lg text-sm px-3 py-2 outline-none"
+                        style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
+
+                    {buscaForn.trim().length >= 2 && (
+                        <ul aria-label="Fornecedores encontrados" aria-busy={buscandoForn} className="mt-1"
+                            style={{ opacity: buscandoForn ? 0.6 : 1 }}>
+                            {achados !== null && achados.length === 0 && !buscandoForn && (
+                                <li className="text-sm text-center py-5" style={{ color: p.MUTED }}>Nenhum fornecedor com esse nome.</li>
+                            )}
+                            {(achados ?? []).slice(0, MOSTRAR).map(a => {
+                                const fora = idsFora.has(a.id);
+                                const pelaMatriz = !fora && a.filial_de !== null && nomesFora.has(a.filial_de);
+                                return (
+                                    <li key={a.id} className="flex items-center gap-4 py-2" style={{ borderTop: `1px solid ${p.BORDER}` }}>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="text-sm truncate" style={{ color: p.TEXT }}>{a.nome}</div>
+                                            <div className="text-xs truncate" style={{ color: p.MUTED }}>
+                                                {a.filial_de ? `Filial de ${a.filial_de} · ` : ''}
+                                                {a.notas === 1 ? '1 nota' : `${a.notas ?? 0} notas`}
+                                            </div>
+                                        </div>
+                                        {fora || pelaMatriz ? (
+                                            <span className="shrink-0 whitespace-nowrap text-xs font-medium" style={{ color: p.AMBER }}>
+                                                {fora ? 'Já está fora' : 'Fora pela matriz'}
+                                            </span>
+                                        ) : (
+                                            <button type="button" onClick={() => mudarFornecedor(a.id, true)} disabled={mudandoForn !== null}
+                                                className="shrink-0 whitespace-nowrap text-[13px] font-medium px-3 py-1.5 rounded-lg transition disabled:opacity-50"
+                                                style={{ background: p.ACCENT, color: '#fff' }}>
+                                                Tirar dos Caminhões
+                                            </button>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                            {(achados?.length ?? 0) > MOSTRAR && (
+                                <li className="text-xs pt-2" style={{ color: p.MUTED, borderTop: `1px solid ${p.BORDER}` }}>
+                                    Mostrando {MOSTRAR} de {achados!.length >= 60 ? 'mais de 60' : achados!.length}. Escreva mais do nome para achar o que procura.
+                                </li>
+                            )}
+                        </ul>
+                    )}
                 </Cartao>
 
                 <Cartao titulo="Números das notas"

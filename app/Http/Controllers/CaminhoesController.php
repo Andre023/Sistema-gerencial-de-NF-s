@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Events\ChegadasAtualizadas;
 use App\Models\CaminhaoAcesso;
 use App\Models\User;
+use App\Models\Fornecedor;
+use App\Support\Chegadas\FornecedoresForaDosCaminhoes;
 use App\Support\Chegadas\OpcoesDosCaminhoes;
 use App\Support\Chegadas\TagsDosCaminhoes;
 use Illuminate\Http\RedirectResponse;
@@ -32,6 +34,8 @@ class CaminhoesController extends Controller
             'opcoes'  => OpcoesDosCaminhoes::paraTela(),
             // Quais tags das notas entram na aba (17/12/2026).
             'tags'    => TagsDosCaminhoes::paraTela(),
+            // Fornecedores cujas notas não viram caminhão (17/12/2026).
+            'fornecedoresFora' => FornecedoresForaDosCaminhoes::paraTela(),
             // Todas as contas de gente, menos os admins (veem e mexem sempre).
             'pessoas' => User::query()
                 ->whereNotIn('role', [User::ROLE_ADMIN, User::ROLE_SISTEMA])
@@ -112,6 +116,24 @@ class CaminhoesController extends Controller
         return back()->with('success', $dados['entra']
             ? "Notas com {$selo} voltam a entrar nos Caminhões."
             : "Notas com {$selo} não entram mais nos Caminhões (o que já começou a ser recebido continua).");
+    }
+
+    /** Tira um fornecedor (e as filiais dele) dos Caminhões, ou devolve. */
+    public function fornecedores(Request $request): RedirectResponse
+    {
+        $dados = $request->validate([
+            'fornecedor_id' => ['required', 'integer', Rule::exists('fornecedores', 'id')],
+            'fora'          => ['required', 'boolean'],
+        ]);
+
+        FornecedoresForaDosCaminhoes::definir((int) $dados['fornecedor_id'], (bool) $dados['fora']);
+        $this->avisarAsTelas();
+
+        $nome = Fornecedor::whereKey($dados['fornecedor_id'])->value('nome');
+
+        return back()->with('success', $dados['fora']
+            ? "Notas de {$nome} não entram mais nos Caminhões (o que já começou a ser recebido continua)."
+            : "Notas de {$nome} voltam a entrar nos Caminhões.");
     }
 
     /** "Começar do zero" (agora) ou "Mostrar tudo de novo". Nada é apagado. */
