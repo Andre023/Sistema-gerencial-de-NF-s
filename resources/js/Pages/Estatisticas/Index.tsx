@@ -200,7 +200,7 @@ export default function Index({
         <AuthenticatedLayout header={null}>
             <Head title="Estatísticas" />
 
-            <div className="flex-1 w-full py-8 px-4 sm:px-6 lg:px-8 max-w-screen-2xl mx-auto space-y-6 transition-colors duration-200"
+            <div className="flex-1 w-full py-8 px-4 sm:px-6 lg:px-8 mx-auto space-y-6 transition-colors duration-200"
                 style={{ background: p.BG }}>
 
                 {/* ── Cabeçalho ─────────────────────────────────────────────── */}

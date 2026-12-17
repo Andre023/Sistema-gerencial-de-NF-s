@@ -184,7 +184,7 @@ export default function AuthenticatedLayout({
                 (sticky top-16) e os atalhos da fila (scroll-mt-20) contam com
                 ela. */}
             <nav className={`sticky top-0 z-40 border-b transition-colors duration-200 ${e.barra}`}>
-                <div className="mx-auto max-w-screen-2xl px-4 sm:px-6 lg:px-8">
+                <div className="mx-auto w-full px-4 sm:px-6 lg:px-8">
                     <div className="flex h-16 items-center justify-between gap-4">
 
                         <div className="flex min-w-0 items-center gap-3 xl:gap-5">
@@ -405,7 +405,7 @@ export default function AuthenticatedLayout({
                 <div className="flex-1 min-w-0 flex flex-col">
                     {header && (
                         <header className={`${isDark ? 'bg-[#161b22] border-b border-[#21262d]' : 'bg-white shadow-sm'}`}>
-                            <div className="mx-auto max-w-screen-2xl px-4 py-5 sm:px-6 lg:px-8">
+                            <div className="mx-auto w-full px-4 py-5 sm:px-6 lg:px-8">
                                 {header}
                             </div>
                         </header>

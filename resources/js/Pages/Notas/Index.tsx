@@ -1942,7 +1942,7 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
                 recarregarToken={echoTick}
                 p={p} />
 
-            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 max-w-screen-2xl mx-auto space-y-4 transition-colors duration-200"
+            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 mx-auto space-y-4 transition-colors duration-200"
                 style={{ background: p.BG }}>
 
                 {/* ── Barra de controles ───────────────────────────────────────

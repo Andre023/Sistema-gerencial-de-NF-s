@@ -844,7 +844,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 )}
             </Modal>
 
-            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 max-w-screen-2xl mx-auto space-y-4" style={{ background: p.BG }}>
+            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 mx-auto space-y-4" style={{ background: p.BG }}>
 
                 {/* ── Dia, título e ações ───────────────────────────────────── */}
                 <div className="flex flex-wrap items-center gap-2.5">

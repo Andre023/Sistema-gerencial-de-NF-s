@@ -41,7 +41,7 @@ export default function Index({ cotacoes }: { cotacoes: Resumo[] }) {
         <AuthenticatedLayout header={null}>
             <Head title="Cotação" />
 
-            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 max-w-screen-lg mx-auto" style={{ background: p.BG }}>
+            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 mx-auto" style={{ background: p.BG }}>
                 <div className="flex flex-wrap items-end gap-3 mb-5">
                     <div>
                         <h1 className="text-lg font-semibold" style={{ color: p.TEXT }}>Cotação CEASA</h1>

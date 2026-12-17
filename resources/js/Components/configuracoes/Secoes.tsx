@@ -187,7 +187,7 @@ export default function Secoes({ atual, children }: { atual: Secao; children: Re
 
     return (
         <AuthenticatedLayout header={null}>
-            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 max-w-screen-xl mx-auto transition-colors duration-200"
+            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 mx-auto transition-colors duration-200"
                 style={{ background: p.BG }}>
 
                 <h1 className="text-lg font-semibold mb-5" style={{ color: p.TEXT }}>Configurações</h1>
@@ -195,7 +195,7 @@ export default function Secoes({ atual, children }: { atual: Secao; children: Re
                 {/* No celular o seletor vira uma fileira que rola; no desktop,
                     coluna fixa à esquerda. */}
                 <div className="flex flex-col lg:flex-row gap-5">
-                    <nav className="lg:w-64 shrink-0 flex lg:flex-col gap-1.5 overflow-x-auto scrollbar-oculta lg:overflow-visible">
+                    <nav className="lg:w-72 xl:w-80 shrink-0 flex lg:flex-col gap-1.5 overflow-x-auto scrollbar-oculta lg:overflow-visible">
                         {secoes.map(secao => {
                             const ativa = secao.id === atual;
 
@@ -203,6 +203,7 @@ export default function Secoes({ atual, children }: { atual: Secao; children: Re
                                 <Link
                                     key={secao.id}
                                     href={secao.href}
+                                    title={secao.descricao}
                                     className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition shrink-0 lg:shrink"
                                     style={{
                                         background: ativa ? (isDark ? 'rgba(47,129,247,0.12)' : '#eaf2ff') : 'transparent',
@@ -219,8 +220,9 @@ export default function Secoes({ atual, children }: { atual: Secao; children: Re
                                         <span className="block text-sm font-medium whitespace-nowrap lg:whitespace-normal">
                                             {secao.titulo}
                                         </span>
+                                        {/* No máximo 2 linhas; o texto inteiro aparece ao parar o mouse. */}
                                         <span className="hidden lg:block text-xs mt-0.5" style={{ color: p.MUTED }}>
-                                            {secao.descricao}
+                                            <span className="line-clamp-2">{secao.descricao}</span>
                                         </span>
                                     </span>
                                 </Link>

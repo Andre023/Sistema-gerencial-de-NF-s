@@ -47,7 +47,7 @@ export default function Index({ prioritarios, resultados, busca }: Props) {
         <AuthenticatedLayout header={null}>
             <Head title="Prioridades" />
 
-            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 max-w-3xl mx-auto space-y-5 transition-colors duration-200"
+            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 mx-auto space-y-5 transition-colors duration-200"
                 style={{ background: p.BG }}>
 
                 <div>

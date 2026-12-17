@@ -419,7 +419,7 @@ export default function Fichas({ linkPublico, abaInicial }: Props) {
     return (
         <AuthenticatedLayout>
             <Head title="Cadastro de produtos" />
-            <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+            <div className="mx-auto w-full space-y-5 px-4 py-6 sm:px-6 lg:px-8">
                 <header className="space-y-3">
                     <AbasCadastro atual="fichas" p={p} />
                     <div>
