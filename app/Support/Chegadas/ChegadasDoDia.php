@@ -192,7 +192,9 @@ final class ChegadasDoDia
         // e os que começaram antes e foram recebidos hoje. Nota que também
         // chegou hoje (lançada de novo) fica só na linha de hoje.
         $deHoje = collect($grupos)->flatMap(fn($g) => array_map(fn($x) => $x['nota']->id, $g['notas']))->flip();
-        foreach (self::montarIntervalo($inicio->subDays(self::DIAS_QUE_PASSAM), $inicio) as $g) {
+        $deAntes = self::inicioDaVolta($inicio);
+        $anteriores = $deAntes->lt($inicio) ? self::montarIntervalo($deAntes, $inicio) : [];
+        foreach ($anteriores as $g) {
             $g['notas'] = array_values(array_filter($g['notas'], fn($x) => ! isset($deHoje[$x['nota']->id])));
             if ($g['notas'] === [] && ! ($g['manual'] ?? null)) {
                 continue;
@@ -211,6 +213,43 @@ final class ChegadasDoDia
             <=> [self::primeiraChegada($b)->getTimestamp(), $b['chave']]);
 
         return $grupos;
+    }
+
+    /**
+     * De que dia a lista de hoje busca os caminhões que passam de um dia para o
+     * outro: DIAS_QUE_PASSAM dias atrás, mas não antes do dia do "começar do
+     * zero". O que chegou antes dele não aparece mesmo, e olhar esses dias à
+     * toa era a maior parte da conta (17/12/2026: com o zero apertado hoje,
+     * 0 caminhões e ~0,8 s por pedido).
+     *
+     * Exceção: se depois do "começar do zero" alguém lançou à mão ou iniciou um
+     * recebimento num dia anterior a ele (pela tela daquele dia), olha os 7 dias.
+     */
+    private static function inicioDaVolta(CarbonImmutable $hoje): CarbonImmutable
+    {
+        $deAntes = $hoje->subDays(self::DIAS_QUE_PASSAM);
+        $desde = OpcoesDosCaminhoes::comecaEm();
+
+        if ($desde === null) {
+            return $deAntes;
+        }
+
+        $corte = $desde->timezone($hoje->getTimezone())->startOfDay();
+        if ($corte->lte($deAntes)) {
+            return $deAntes;
+        }
+        $corte = $corte->min($hoje);
+
+        $mexeramDepois = CaminhaoManual::whereDate('data', '>=', $deAntes->toDateString())
+                ->whereDate('data', '<', $corte->toDateString())
+                ->where('created_at', '>=', $desde)
+                ->exists()
+            || ChegadaRecebimento::whereDate('data', '>=', $deAntes->toDateString())
+                ->whereDate('data', '<', $corte->toDateString())
+                ->where('iniciado_em', '>=', $desde)
+                ->exists();
+
+        return $mexeramDepois ? $deAntes : $corte;
     }
 
     /** O primeiro dia cujos caminhões podem estar na lista deste dia (ver DIAS_QUE_PASSAM). */

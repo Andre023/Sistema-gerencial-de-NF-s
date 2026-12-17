@@ -12,6 +12,7 @@ use App\Models\ChegadaRecebimentoNota;
 use App\Models\Fornecedor;
 use App\Models\Nota;
 use App\Support\Chegadas\ChegadasDoDia;
+use App\Support\Chegadas\ListaDosCaminhoes;
 use App\Support\Chegadas\OpcoesDosCaminhoes;
 use App\Support\Chegadas\PlanilhaDasChegadas;
 use Carbon\CarbonImmutable;
@@ -47,7 +48,8 @@ class ChegadasController extends Controller
             'data'        => $data,
             'hoje'        => now()->toDateString(),
             'lojas'       => Nota::LOJAS,
-            'chegadas'    => ChegadasDoDia::caminhoes($data),
+            // A mesma conta para todas as telas abertas (ver ListaDosCaminhoes).
+            'chegadas'    => ListaDosCaminhoes::do($data),
             'conferentes' => ChegadaConferente::paraEscolher(),
             'janela'      => ChegadasDoDia::JANELA_MINUTOS,
             'opcoes'      => OpcoesDosCaminhoes::paraTela(),
@@ -272,7 +274,7 @@ class ChegadasController extends Controller
     public function dados(Request $request): JsonResponse
     {
         return response()->json([
-            'chegadas' => ChegadasDoDia::caminhoes($this->dia($request)),
+            'chegadas' => ListaDosCaminhoes::do($this->dia($request)),
             'opcoes'   => OpcoesDosCaminhoes::paraTela(),
         ]);
     }

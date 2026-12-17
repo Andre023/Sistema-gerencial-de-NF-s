@@ -983,6 +983,77 @@ class ChegadasTest extends TestCase
         $this->assertSame('2026-12-17 09:15', CarbonImmutable::parse($hoje[0]['chegou_em'])->timezone(config('app.timezone'))->format('Y-m-d H:i'));
     }
 
+    // ── Lista mais leve: uma conta só para todas as telas (17/12/2026) ───────
+
+    public function test_lista_dividida_entre_as_telas_vale_ate_a_proxima_mudanca(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $dados = fn() => array_column($this->actingAs($this->admin)
+            ->getJson(route('chegadas.dados', ['data' => '2026-12-16']))->assertOk()->json('chegadas'), 'estado');
+        $contas = 0;
+        \Illuminate\Support\Facades\DB::listen(function ($q) use (&$contas) {
+            if (str_starts_with($q->sql, 'select * from `notas` where ((`origem`')) {
+                $contas++;
+            }
+        });
+
+        $this->assertSame(['pendente'], $dados());
+        $umaConta = $contas; // hoje: o dia e os dias de antes
+        $this->assertSame(['pendente'], $dados()); // a segunda tela leva a mesma conta
+        $this->assertSame($umaConta, $contas);
+
+        // Mudou SEM aviso: segue a conta guardada…
+        $this->liberar($n);
+        $this->assertSame(['pendente'], $dados());
+
+        // …o aviso da nota (o mesmo que faz as telas pedirem de novo) refaz a conta.
+        event(new \App\Events\NotaAtualizada($n->fresh()));
+        $this->assertSame(['aguardando'], $dados());
+        $this->assertSame(2 * $umaConta, $contas);
+
+        // E, sem aviso nenhum, a conta guardada vale no máximo VALIDADE segundos.
+        $n->forceFill(['cancelada_em' => '2026-12-16 11:00:00'])->saveQuietly();
+        $this->assertSame(['aguardando'], $dados());
+        $this->agora('2026-12-16 11:40:' . (\App\Support\Chegadas\ListaDosCaminhoes::VALIDADE + 1));
+        $this->assertSame(['cancelada'], $dados());
+
+        // A página e quem agiu também veem a conta certa.
+        $this->actingAs($this->admin)->get(route('chegadas.index', ['data' => '2026-12-16']))
+            ->assertInertia(fn($p) => $p->where('chegadas.0.estado', 'cancelada'));
+    }
+
+    public function test_comecar_do_zero_poupa_olhar_os_dias_de_antes(): void
+    {
+        $antes = $this->nota($this->a, '08:00');   // dia 16, antes do zero
+        $depois = $this->nota($this->b, '10:00');  // dia 16, depois do zero
+        $this->agora('2026-12-16 09:00:00');
+        OpcoesDosCaminhoes::comecarAgora();
+
+        // No dia seguinte: passa só o que chegou depois do zero (como antes).
+        $this->agora('2026-12-17 08:00:00');
+        $this->assertSame(['BISCOITOS TESTE'], array_column(ChegadasDoDia::caminhoes('2026-12-17'), 'fornecedor'));
+
+        // Zero apertado hoje: os dias de antes nem são lidos.
+        $this->agora('2026-12-17 07:00:00');
+        OpcoesDosCaminhoes::comecarAgora();
+        $this->agora('2026-12-17 08:00:00');
+        $contas = 0;
+        \Illuminate\Support\Facades\DB::listen(function ($q) use (&$contas) {
+            if (str_starts_with($q->sql, 'select * from `notas` where ((`origem`')) {
+                $contas++;
+            }
+        });
+        $this->assertSame([], ChegadasDoDia::caminhoes('2026-12-17'));
+        $this->assertSame(1, $contas); // só o dia de hoje
+
+        // Exceção: recebimento de um dia de antes iniciado DEPOIS do zero continua aparecendo.
+        $this->liberar($antes);
+        $r = ChegadaRecebimento::create(['data' => '2026-12-16', 'iniciado_em' => '2026-12-17 07:30:00', 'iniciado_por' => $this->recebimento->id]);
+        ChegadaRecebimentoNota::create(['recebimento_id' => $r->id, 'nota_id' => $antes->id, 'chegou_em' => '2026-12-16 08:00:00']);
+        $this->assertSame([['LATICINIOS TESTE', 'iniciado']], array_map(fn($c) => [$c['fornecedor'], $c['estado']], ChegadasDoDia::caminhoes('2026-12-17')));
+        $this->assertNotNull($depois);
+    }
+
     // ── Card de Recusa deixa o caminhão vermelho (pedido de 17/12/2026) ─────
 
     public function test_card_de_recusa_aberto_deixa_o_caminhao_vermelho(): void
