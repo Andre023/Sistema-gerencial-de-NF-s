@@ -141,7 +141,7 @@ const ROTULO: Record<Estado, string> = {
 
 const DESCRICAO: Record<Estado, string> = {
     pendente: 'lançada como caminhão na porta, esperando o pré-lote liberar',
-    cancelada: 'cancelada na tela de Notas, com o motivo',
+    cancelada: 'cancelada na tela de Notas (com o motivo) ou com card de Recusa aberto',
     aguardando: 'liberada pelo pré-lote, esperando a doca',
     iniciado: 'alguém começou a conferir e descarregar',
     recebida: 'recebimento terminado, com a hora do fim',
@@ -278,7 +278,9 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     const agir = async (chave: string, url: string, corpo: Record<string, unknown> = {}) => {
         setOcupado(chave);
         try {
-            const { data: r } = await window.axios.post(url, corpo);
+            // O dia da tela vai junto: mexer num caminhão de ontem pela tela de hoje
+            // devolve a lista de hoje.
+            const { data: r } = await window.axios.post(url, { data, ...corpo });
             setLista(r.chegadas ?? []);
             if (r.opcoes) setOpcoes(r.opcoes);
             avisar({ sucesso: r.mensagem });
@@ -411,7 +413,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         if (!confirm('Apagar este comentário?')) return;
         setSalvandoComentario(true);
         try {
-            const { data: r } = await window.axios.post(route('chegadas.comentario.apagar', k.id));
+            const { data: r } = await window.axios.post(route('chegadas.comentario.apagar', k.id), { data });
             setLista(r.chegadas ?? []);
         } catch (e: any) {
             const r = e?.response?.data;
@@ -452,7 +454,8 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
             };
             default: {
                 const cancelada = c.notas.find(n => n.cancelada_em);
-                return { texto: `cancelada às ${hora(cancelada?.cancelada_em ?? null)}`, cor: p.MUTED, forte: false };
+                if (!cancelada) return desde(c.chegou_em, 'na porta', false); // recusa aberta
+                return { texto: `cancelada às ${hora(cancelada.cancelada_em)}`, cor: p.MUTED, forte: false };
             }
         }
     };
@@ -468,6 +471,11 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         }
         if (c.estado === 'cancelada') {
             const n = c.notas.find(x => x.cancelada_em);
+            if (!n) {
+                // Vermelho por card de Recusa aberto (a nota não foi cancelada).
+                const recusas = c.notas.flatMap(x => x.cards.filter(k => k.tipo === 'recusa'));
+                return { texto: recusas.map(k => k.detalhe?.trim()).filter(Boolean).join(' · ') || 'recusa aberta na tela de Notas', cards: recusas };
+            }
             return { texto: `${n?.motivo?.trim() || 'cancelada sem motivo escrito'}${n?.cancelada_por ? ` · por ${n.cancelada_por}` : ''}`, cards: [] };
         }
         if (c.estado === 'aguardando' && c.manual) {
@@ -476,8 +484,10 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         }
         if (c.estado === 'aguardando') {
             const por = c.notas.map(n => n.liberada_por).find(Boolean);
-            const noDia = c.liberada_em?.slice(0, 10) === data;
-            const quando = noDia || !c.liberada_em ? `liberada às ${hora(c.liberada_em)}` : `liberada no pré-lote em ${format(parseISO(c.liberada_em), 'dd/MM')}`;
+            const diaLib = c.liberada_em ? format(parseISO(c.liberada_em), 'yyyy-MM-dd') : null;
+            const quando = !c.liberada_em || diaLib === data ? `liberada às ${hora(c.liberada_em)}`
+                : diaLib === ontem ? `liberada ontem às ${hora(c.liberada_em)}`
+                    : `liberada no pré-lote em ${format(parseISO(c.liberada_em), 'dd/MM')}`;
             return { texto: `${quando}${por ? ` por ${por}` : ''}`, cards: [] };
         }
         return { texto: '', cards: [] };
@@ -506,6 +516,24 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                     {n.cancelada_em && <span style={{ color: p.MUTED }}> (cancelada)</span>}
                 </span>
             </label>
+        );
+    };
+
+    // A hora da chegada; o caminhão que veio de outro dia (passou para hoje)
+    // mostra também o dia, para ninguém achar que chegou agora de manhã.
+    const ontem = format(subDays(parseISO(data), 1), 'yyyy-MM-dd');
+    const chegada = (c: Caminhao) => {
+        const dia = format(parseISO(c.chegou_em), 'yyyy-MM-dd');
+        return (
+            <div>
+                <span className="font-semibold tabular-nums">{hora(c.chegou_em)}</span>
+                {dia !== data && (
+                    <span className="mt-0.5 block whitespace-nowrap text-[11px] font-semibold" style={{ color: isDark ? '#e3b341' : '#7d4e00' }}
+                        title="Chegou em outro dia e ainda não terminou: continua na lista até ser recebido ou recusado">
+                        {dia === ontem ? 'ontem' : format(parseISO(c.chegou_em), 'dd/MM')}
+                    </span>
+                )}
+            </div>
         );
     };
 
@@ -962,7 +990,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                     const td = { background: k.fundo, borderBottom: `1px solid ${p.BORDER}`, color: p.TEXT };
                                     return (
                                         <tr key={c.chave}>
-                                            <td className={tdClasse} style={td}><span className="font-semibold tabular-nums">{hora(c.chegou_em)}</span></td>
+                                            <td className={tdClasse} style={td}>{chegada(c)}</td>
                                             <td className={tdClasse} style={td}>{fornecedor(c)}</td>
                                             <td className={tdClasse} style={td}>
                                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1026,7 +1054,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                     const quem = c.conferente || c.iniciado_por || '—';
                                     return (
                                         <tr key={c.chave}>
-                                            <td className={tdClasse} style={td}><span className="font-semibold tabular-nums">{hora(c.chegou_em)}</span></td>
+                                            <td className={tdClasse} style={td}>{chegada(c)}</td>
                                             <td className={tdClasse} style={td}>{fornecedor(c)}</td>
                                             <td className={tdClasse} style={td}>{pilula(c.estado)}</td>
                                             <td className={tdClasse} style={td}>
@@ -1084,6 +1112,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                         O que o pré-lote faz (lançar no Pré-lote, liberar, devolver, trocar a fila) não cria caminhão.
                         Caminhão sem nota: “Lançar caminhão” (entra como aguardando recebimento). Os comentários de cada caminhão saem também na planilha.
                         Nota com uma tag desligada em Configurações › Caminhões (CEASA, CONSIG., FEIRA, USO/CONS.) não vira caminhão.
+                        Caminhão que não terminou passa para o dia seguinte (com a data em que chegou) até ser recebido ou recusado, por até 7 dias.
                         Dia {dataLonga}.
                     </p>
                 </section>

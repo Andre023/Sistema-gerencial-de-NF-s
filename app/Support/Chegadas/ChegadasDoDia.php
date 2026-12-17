@@ -53,6 +53,14 @@ use Illuminate\Support\Collection;
  * a fila sozinho) e trocar a fila no Editar. Ver chegadasPeloRecebimento.
  * As notas que já estão num recebimento deste dia ficam sempre.
  *
+ * ── Caminhão que passa de um dia para o outro (17/12/2026) ─────────────────
+ * Na lista de HOJE entram também os caminhões dos últimos DIAS_QUE_PASSAM dias
+ * que ainda não terminaram (nota pendente, aguardando recebimento, recebimento
+ * iniciado ou card de Recusa ainda aberto) e os que começaram antes e foram
+ * recebidos hoje. Eles
+ * mostram a data em que chegaram e a espera continua contando de lá. Ao ver
+ * um dia que já passou, a lista daquele dia fica como era.
+ *
  * Tags (17/12/2026): nota com uma tag desligada em Configurações › Caminhões
  * (CEASA, CONSIG., FEIRA, USO/CONS.…) não vira caminhão. Ver TagsDosCaminhoes.
  *
@@ -70,7 +78,9 @@ use Illuminate\Support\Collection;
  * ── As situações ───────────────────────────────────────────────────────────
  * Fase 1 (nota, sai sozinha da tela de Notas):
  *   pendente   — alguma nota do caminhão ainda não foi liberada pelo pré-lote;
- *   cancelada  — todas as notas foram canceladas (recusada ou recolhida);
+ *   cancelada  — todas as notas foram canceladas (recusada ou recolhida), ou
+ *                há um card de Recusa aberto numa nota de um caminhão que ainda
+ *                não começou a ser recebido (pedido de 17/12/2026);
  *   aguardando — todas liberadas, esperando a doca.
  * Fase 2 (recebimento, marcado à mão):
  *   iniciado   — alguém começou a receber;
@@ -90,6 +100,9 @@ use Illuminate\Support\Collection;
  */
 final class ChegadasDoDia
 {
+    /** Até quantos dias para trás o caminhão que não terminou continua aparecendo na lista de hoje. */
+    public const DIAS_QUE_PASSAM = 7;
+
     /** Notas do mesmo fornecedor e da mesma loja lançadas até esta distância uma da outra são o mesmo caminhão. */
     public const JANELA_MINUTOS = 60;
 
@@ -124,7 +137,7 @@ final class ChegadasDoDia
     {
         $esconderNumeros = OpcoesDosCaminhoes::esconderNumeros();
         $grupos = self::montar($data);
-        $comentarios = self::comentariosDoDia($data, $grupos);
+        $comentarios = self::comentariosDoDia(self::inicioDaJanela($data), $data, $grupos);
 
         return array_map(fn(array $c) => self::paraTela($c, $esconderNumeros, $comentarios), $grupos);
     }
@@ -135,7 +148,7 @@ final class ChegadasDoDia
      *
      * @return array<string, list<CaminhaoComentario>>
      */
-    private static function comentariosDoDia(string $data, array $grupos): array
+    private static function comentariosDoDia(string $desde, string $data, array $grupos): array
     {
         $notas = collect($grupos)->flatMap(fn($g) => array_map(fn($x) => $x['nota']->id, $g['notas']))->all();
         $manuais = collect($grupos)->map(fn($g) => $g['manual']?->id)->filter()->values()->all();
@@ -145,7 +158,8 @@ final class ChegadasDoDia
         }
 
         return CaminhaoComentario::query()
-            ->whereDate('data', $data)
+            ->whereDate('data', '>=', $desde)
+            ->whereDate('data', '<=', $data)
             ->whereNull('excluido_em')
             ->where(fn($q) => $q->whereIn('nota_id', $notas)->orWhereIn('caminhao_manual_id', $manuais))
             ->orderBy('id')
@@ -166,11 +180,56 @@ final class ChegadasDoDia
     public static function montar(string $data): array
     {
         $inicio = CarbonImmutable::parse($data)->startOfDay();
-        $fim = $inicio->addDay();
+        $grupos = self::montarIntervalo($inicio, $inicio->addDay());
+
+        if (! $inicio->isSameDay(CarbonImmutable::now())) {
+            return $grupos; // dia que já passou: como era
+        }
+
+        // Hoje: entram os caminhões dos dias anteriores que ainda não terminaram
+        // e os que começaram antes e foram recebidos hoje. Nota que também
+        // chegou hoje (lançada de novo) fica só na linha de hoje.
+        $deHoje = collect($grupos)->flatMap(fn($g) => array_map(fn($x) => $x['nota']->id, $g['notas']))->flip();
+        foreach (self::montarIntervalo($inicio->subDays(self::DIAS_QUE_PASSAM), $inicio) as $g) {
+            $g['notas'] = array_values(array_filter($g['notas'], fn($x) => ! isset($deHoje[$x['nota']->id])));
+            if ($g['notas'] === [] && ! ($g['manual'] ?? null)) {
+                continue;
+            }
+
+            $estado = self::estado($g);
+            $recebidoHoje = $estado === self::RECEBIDA && $g['recebimento']?->recebido_em?->gte($inicio);
+            // Vermelho por Recusa ainda aberta (nota não cancelada) também é assunto pendente.
+            $recusaAberta = $estado === self::CANCELADA && array_filter($g['notas'], fn($x) => $x['nota']->cancelada_em === null) !== [];
+            if (in_array($estado, [self::PENDENTE, self::AGUARDANDO, self::INICIADO], true) || $recebidoHoje || $recusaAberta) {
+                $grupos[] = $g;
+            }
+        }
+
+        usort($grupos, fn($a, $b) => [self::primeiraChegada($a)->getTimestamp(), $a['chave']]
+            <=> [self::primeiraChegada($b)->getTimestamp(), $b['chave']]);
+
+        return $grupos;
+    }
+
+    /** O primeiro dia cujos caminhões podem estar na lista deste dia (ver DIAS_QUE_PASSAM). */
+    public static function inicioDaJanela(string $data): string
+    {
+        $dia = CarbonImmutable::parse($data)->startOfDay();
+
+        return ($dia->isSameDay(CarbonImmutable::now()) ? $dia->subDays(self::DIAS_QUE_PASSAM) : $dia)->toDateString();
+    }
+
+    /**
+     * Os grupos de um período [início, fim): o que chegou nele (e os
+     * recebimentos e lançados à mão daqueles dias).
+     */
+    private static function montarIntervalo(CarbonImmutable $inicio, CarbonImmutable $fim): array
+    {
         $desde = OpcoesDosCaminhoes::comecaEm(); // "começar do zero"
 
         $recebimentos = ChegadaRecebimento::with(['notas', 'iniciadoPor:id,name', 'recebidoPor:id,name'])
-            ->whereDate('data', $inicio->toDateString())
+            ->whereDate('data', '>=', $inicio->toDateString())
+            ->whereDate('data', '<', $fim->toDateString())
             ->orderBy('id')
             ->get();
 
@@ -178,7 +237,8 @@ final class ChegadasDoDia
 
         // Os lançados à mão no dia (os excluídos não aparecem).
         $manuais = CaminhaoManual::with('lancadoPor:id,name')
-            ->whereDate('data', $inicio->toDateString())
+            ->whereDate('data', '>=', $inicio->toDateString())
+            ->whereDate('data', '<', $fim->toDateString())
             ->whereNull('excluido_em')
             ->orderBy('id')
             ->get();
@@ -304,6 +364,14 @@ final class ChegadasDoDia
             return self::CANCELADA;
         }
 
+        // Card de Recusa aberto (a mercadoria não entra): vermelho também,
+        // enquanto o card estiver aberto e o recebimento não tiver começado.
+        // Resolvido o card, o caminhão volta à cor de sempre. Recusa no meio
+        // do recebimento é parcial (decisão de 16/12/2026): não muda a Fase 2.
+        if ($grupo['recebimento'] === null && self::temRecusaAberta($ativas)) {
+            return self::CANCELADA;
+        }
+
         foreach ($ativas as $x) {
             if ($x['nota']->liberada_em === null) {
                 return self::PENDENTE;
@@ -406,6 +474,18 @@ final class ChegadasDoDia
     {
         return $o->dados['contexto']['fila']
             ?? ($o->user?->role === User::ROLE_PRE_LOTE ? 'pre_lote' : 'recebimento');
+    }
+
+    /** Alguma das notas tem card de Recusa aberto? (os cards carregados são só os não resolvidos) */
+    private static function temRecusaAberta(array $notas): bool
+    {
+        foreach ($notas as $x) {
+            if ($x['nota']->relationLoaded('cards') && $x['nota']->cards->contains(fn(Card $c) => $c->tipo === 'recusa' && $c->status !== Card::STATUS_RESOLVIDO)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function primeiraChegada(array $grupo): CarbonInterface

@@ -123,7 +123,13 @@ final class PlanilhaDasChegadas
                 $tempo = 'na porta desde ' . $hora($c['chegou_em']);
                 break;
             case ChegadasDoDia::CANCELADA:
-                $n = $c['notas'][0];
+                $n = collect($c['notas'])->first(fn($x) => $x['cancelada_em']);
+                if (! $n) { // card de Recusa aberto (a nota não foi cancelada)
+                    $recusas = collect($c['notas'])->flatMap(fn($x) => $x['cards'])->where('tipo', 'recusa')->pluck('detalhe')->filter()->values()->all();
+                    $detalhe = 'recusa' . ($recusas ? ': ' . implode(' · ', $recusas) : ' aberta na tela de Notas');
+                    $tempo = 'na porta desde ' . $hora($c['chegou_em']);
+                    break;
+                }
                 $detalhe = trim(($n['motivo'] ?: 'cancelada') . ($n['cancelada_por'] ? ' · por ' . $n['cancelada_por'] : ''));
                 $tempo = 'cancelada às ' . $hora($n['cancelada_em']);
                 break;
@@ -136,7 +142,8 @@ final class PlanilhaDasChegadas
                 }
                 $por = collect($c['notas'])->pluck('liberada_por')->filter()->first();
                 $liberada = CarbonImmutable::parse($c['liberada_em'])->timezone(config('app.timezone'));
-                $detalhe = ($liberada->isSameDay($dia) ? 'liberada às ' . $liberada->format('H:i') : 'liberada no pré-lote em ' . $liberada->format('d/m'))
+                $detalhe = ($liberada->isSameDay($dia) ? 'liberada às ' . $liberada->format('H:i')
+                        : ($liberada->isSameDay($dia->subDay()) ? 'liberada ontem às ' . $liberada->format('H:i') : 'liberada no pré-lote em ' . $liberada->format('d/m')))
                     . ($por ? ' por ' . $por : '');
                 $tempo = 'esperando a doca desde ' . $hora($c['pronta_em']);
                 break;
@@ -149,7 +156,8 @@ final class PlanilhaDasChegadas
         }
 
         return [
-            $dia->format('d/m/Y'),
+            // A data em que o caminhão chegou (o que passou de outro dia mostra o dia dele).
+            CarbonImmutable::parse($c['chegou_em'])->timezone(config('app.timezone'))->format('d/m/Y'),
             $hora($c['chegou_em']),
             $c['fornecedor'],
             $notas,

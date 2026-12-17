@@ -886,6 +886,144 @@ class ChegadasTest extends TestCase
         $this->assertSame('07:00', CarbonImmutable::parse($linha['chegou_em'])->timezone(config('app.timezone'))->format('H:i'));
     }
 
+    // ── Caminhão que passa de um dia para o outro (pedido de 17/12/2026) ─────
+
+    public function test_caminhao_que_nao_terminou_passa_para_o_dia_seguinte(): void
+    {
+        $this->nota($this->a, '08:00');                                     // pendente: passa
+        $aguardando = $this->nota($this->b, '08:10');
+        $this->liberar($aguardando);                                        // aguardando: passa
+        $recolheu = Fornecedor::create(['nome' => 'RECOLHEU TESTE']);
+        $cancelada = $this->nota($recolheu, '08:20');
+        $cancelada->forceFill(['cancelada_em' => '2026-12-16 08:50:00'])->saveQuietly(); // recusada: não passa
+        $iniciado = Fornecedor::create(['nome' => 'INICIADO TESTE']);
+        $ni = $this->nota($iniciado, '08:30');
+        $this->liberar($ni);
+        $this->iniciar($this->recebimento, [$ni])->assertOk();               // recebimento iniciado: passa
+        $recebido = Fornecedor::create(['nome' => 'RECEBIDO TESTE']);
+        $nr = $this->nota($recebido, '08:40');
+        $this->liberar($nr);
+        $this->iniciar($this->recebimento, [$nr])->assertOk();
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', ChegadaRecebimento::latest('id')->first()))->assertOk(); // recebido: não passa
+        $manual = Fornecedor::create(['nome' => 'MANUAL TESTE']);
+        $this->lancarCaminhao($this->recebimento, ['fornecedor_id' => $manual->id, 'hora' => '09:00'])->assertOk(); // lançado à mão: passa
+        $this->assertCount(6, $this->linhas());
+
+        $this->agora('2026-12-17 07:30:00');
+        $hoje = ChegadasDoDia::caminhoes('2026-12-17');
+        $this->assertSame(
+            [['LATICINIOS TESTE', 'pendente'], ['BISCOITOS TESTE', 'aguardando'], ['INICIADO TESTE', 'iniciado'], ['MANUAL TESTE', 'aguardando']],
+            array_map(fn($c) => [$c['fornecedor'], $c['estado']], $hoje),
+        );
+        // Mostra a chegada de ontem e a espera continua contando de lá.
+        $this->assertSame('2026-12-16 08:10', CarbonImmutable::parse($hoje[1]['chegou_em'])->timezone(config('app.timezone'))->format('Y-m-d H:i'));
+
+        // O dia 16 continua como era; a planilha de hoje traz a data em que cada um chegou.
+        $this->assertCount(6, $this->linhas());
+        $xml = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-17']))->getContent());
+        $this->assertStringContainsString('16/12/2026', $xml);
+        $this->assertStringNotContainsString('RECEBIDO TESTE', $xml);
+
+        // Ver um dia que já passou não puxa nada de antes dele.
+        $this->agora('2026-12-18 07:30:00');
+        $this->assertSame([], ChegadasDoDia::caminhoes('2026-12-17'));
+        $this->assertCount(4, ChegadasDoDia::caminhoes('2026-12-18'));
+    }
+
+    public function test_mexer_no_caminhao_de_ontem_pela_tela_de_hoje(): void
+    {
+        $b = $this->nota($this->b, '08:10');
+        $this->liberar($b);
+        $c = $this->nota($this->a, '08:30');
+        $this->liberar($c);
+        $this->iniciar($this->recebimento, [$c])->assertOk();
+        $rc = ChegadaRecebimento::sole();
+        $this->comentar($this->recebimento, ['nota_id' => $b->id, 'texto' => 'NÃO ESTÁ NA PORTA'])->assertOk();
+
+        $this->agora('2026-12-17 09:00:00');
+        // O comentário de ontem vem junto.
+        $this->assertSame(['NÃO ESTÁ NA PORTA'], array_column(collect(ChegadasDoDia::caminhoes('2026-12-17'))->firstWhere('fornecedor', 'BISCOITOS TESTE')['comentarios'], 'texto'));
+
+        // Iniciar o de ontem pela tela de hoje: o recebimento fica em hoje e sai do dia 16.
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.iniciar'), ['data' => '2026-12-17', 'notas' => [$b->id]])->assertOk();
+        $this->assertSame('2026-12-17', ChegadaRecebimento::latest('id')->first()->data->toDateString());
+        $this->assertSame(['LATICINIOS TESTE'], array_column(ChegadasDoDia::caminhoes('2026-12-16'), 'fornecedor'));
+
+        // Terminar hoje o que começou ontem: a resposta é a lista de HOJE, com ele verde.
+        $resposta = $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', $rc), ['data' => '2026-12-17'])->assertOk();
+        $this->assertSame([['BISCOITOS TESTE', 'iniciado'], ['LATICINIOS TESTE', 'recebida']], // em ordem de chegada
+            array_map(fn($x) => [$x['fornecedor'], $x['estado']], $resposta->json('chegadas')));
+
+        // No dia seguinte, o recebido ontem não passa mais.
+        $this->agora('2026-12-18 09:00:00');
+        $this->assertSame(['BISCOITOS TESTE'], array_column(ChegadasDoDia::caminhoes('2026-12-18'), 'fornecedor'));
+    }
+
+    public function test_caminhao_parado_passa_por_ate_7_dias(): void
+    {
+        $this->nota($this->a, '08:00');
+        $this->agora('2026-12-23 09:00:00');
+        $this->assertCount(1, ChegadasDoDia::caminhoes('2026-12-23'));
+        $this->agora('2026-12-24 09:00:00');
+        $this->assertSame([], ChegadasDoDia::caminhoes('2026-12-24'));
+    }
+
+    public function test_nota_de_ontem_lancada_de_novo_hoje_nao_aparece_duas_vezes(): void
+    {
+        $this->agora('2026-12-16 08:00:00');
+        $this->lancar($this->recebimentoSem, '7001', 'recebimento')->assertSuccessful();
+        $n = Nota::where('numero_nota', '7001')->sole();
+        $this->liberar($n, '08:30');
+
+        $this->agora('2026-12-17 09:15:00');
+        $this->lancar($this->recebimentoSem, '7001', 'recebimento')->assertSuccessful(); // "recebida hoje"
+        $hoje = ChegadasDoDia::caminhoes('2026-12-17');
+        $this->assertCount(1, $hoje);
+        $this->assertSame([$n->id], array_column($hoje[0]['notas'], 'id'));
+        $this->assertSame('2026-12-17 09:15', CarbonImmutable::parse($hoje[0]['chegou_em'])->timezone(config('app.timezone'))->format('Y-m-d H:i'));
+    }
+
+    // ── Card de Recusa deixa o caminhão vermelho (pedido de 17/12/2026) ─────
+
+    public function test_card_de_recusa_aberto_deixa_o_caminhao_vermelho(): void
+    {
+        $n1 = $this->nota($this->a, '08:00');
+        $n2 = $this->nota($this->a, '08:20'); // mesmo caminhão
+        $this->liberar($n2);
+        $recusa = Card::create(['nota_id' => $n1->id, 'tipo' => 'recusa', 'status' => Card::STATUS_ABERTO, 'detalhe' => 'Mercadoria avariada']);
+
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame(['cancelada', 1], [$linha['estado'], $linha['fase']]);
+        $this->assertSame(['recusa'], array_column(array_merge(...array_column($linha['notas'], 'cards')), 'tipo'));
+        $xml = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']))->getContent());
+        $this->assertStringContainsString('recusa: Mercadoria avariada', $xml);
+
+        // Recusa ainda aberta passa para o dia seguinte; nota cancelada não.
+        $outro = Fornecedor::create(['nome' => 'CANCELADA TESTE']);
+        $this->nota($outro, '09:00')->forceFill(['cancelada_em' => '2026-12-16 09:30:00'])->saveQuietly();
+        $this->agora('2026-12-17 08:00:00');
+        $this->assertSame([['LATICINIOS TESTE', 'cancelada']], array_map(fn($c) => [$c['fornecedor'], $c['estado']], ChegadasDoDia::caminhoes('2026-12-17')));
+        $this->agora('2026-12-16 11:40:00');
+
+        // Outro card (não recusa) segue amarelo, como sempre.
+        $recusa->update(['tipo' => 'custo']);
+        $this->assertSame('pendente', $this->linhaDe($this->a)['estado']);
+
+        // Recusa resolvida: volta à cor de sempre.
+        $recusa->update(['tipo' => 'recusa', 'status' => Card::STATUS_RESOLVIDO]);
+        $this->assertSame('pendente', $this->linhaDe($this->a)['estado']);
+    }
+
+    public function test_recusa_no_meio_do_recebimento_nao_muda_a_fase_2(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+        Card::create(['nota_id' => $n->id, 'tipo' => 'recusa', 'status' => Card::STATUS_ABERTO, 'detalhe' => 'Parte avariada']);
+
+        $this->assertSame('iniciado', $this->linhaDe($this->a)['estado']);
+    }
+
     // ── Tags que entram nos Caminhões (pedido de 17/12/2026) ─────────────────
 
     public function test_tag_desligada_tira_a_nota_dos_caminhoes(): void
