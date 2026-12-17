@@ -149,7 +149,8 @@ final class PlanilhaDasChegadas
         }
 
         return [
-            $dia->format('d/m/Y'),
+            // A data em que o caminhão chegou (o que passou de outro dia mostra o dia dele).
+            CarbonImmutable::parse($c['chegou_em'])->timezone(config('app.timezone'))->format('d/m/Y'),
             $hora($c['chegou_em']),
             $c['fornecedor'],
             $notas,

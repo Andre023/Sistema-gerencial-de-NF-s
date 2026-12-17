@@ -138,7 +138,7 @@ class ChegadasController extends Controller
             'conferente_id.exists' => 'Este conferente saiu da lista. A lista foi atualizada: escolha de novo.',
         ]);
 
-        $data = $manual->data->toDateString();
+        $data = $this->diaDaTela($request, $manual->data->toDateString());
         $conferente = isset($dados['conferente_id']) ? ChegadaConferente::find($dados['conferente_id']) : null;
 
         $recusa = DB::transaction(function () use ($manual, $conferente, $request) {
@@ -171,7 +171,7 @@ class ChegadasController extends Controller
     {
         Gate::authorize('marcar-chegadas');
 
-        $data = $manual->data->toDateString();
+        $data = $this->diaDaTela($request, $manual->data->toDateString());
 
         $recusa = DB::transaction(function () use ($manual, $request) {
             $m = CaminhaoManual::whereKey($manual->id)->lockForUpdate()->first();
@@ -244,7 +244,7 @@ class ChegadasController extends Controller
     {
         Gate::authorize('marcar-chegadas');
 
-        $data = $comentario->data->toDateString();
+        $data = $this->diaDaTela($request, $comentario->data->toDateString());
 
         if ($comentario->user_id !== $request->user()->id && ! $request->user()->isAdmin()) {
             return $this->recusar($data, 'Só quem escreveu pode apagar o comentário.');
@@ -396,7 +396,7 @@ class ChegadasController extends Controller
     {
         Gate::authorize('marcar-chegadas');
 
-        return $this->mexer($recebimento, function (ChegadaRecebimento $r, string $estado) use ($request) {
+        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r, string $estado) use ($request) {
             if ($estado === ChegadasDoDia::RECEBIDA) {
                 return 'Este caminhão já estava marcado como recebido.';
             }
@@ -414,7 +414,7 @@ class ChegadasController extends Controller
     {
         Gate::authorize('marcar-chegadas');
 
-        return $this->mexer($recebimento, function (ChegadaRecebimento $r) {
+        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r) {
             if ($r->recebido_em) {
                 return 'Este caminhão já foi recebido. Reabra antes de desfazer o início.';
             }
@@ -429,7 +429,7 @@ class ChegadasController extends Controller
     {
         Gate::authorize('marcar-chegadas');
 
-        return $this->mexer($recebimento, function (ChegadaRecebimento $r) {
+        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r) {
             if (! $r->recebido_em) {
                 return 'Este caminhão ainda está em recebimento.';
             }
@@ -446,9 +446,10 @@ class ChegadasController extends Controller
      * Trava o recebimento, confere a situação atual do caminhão e aplica a
      * mudança. A função devolve null quando fez, ou o motivo de não fazer.
      */
-    private function mexer(ChegadaRecebimento $recebimento, callable $mudanca, string $mensagem): JsonResponse
+    private function mexer(Request $request, ChegadaRecebimento $recebimento, callable $mudanca, string $mensagem): JsonResponse
     {
         $data = $recebimento->data->toDateString();
+        $tela = $this->diaDaTela($request, $data);
 
         $recusa = DB::transaction(function () use ($recebimento, $mudanca, $data) {
             $r = ChegadaRecebimento::whereKey($recebimento->id)->lockForUpdate()->first();
@@ -463,7 +464,21 @@ class ChegadasController extends Controller
             return $mudanca($r, $estado);
         });
 
-        return $recusa ? $this->recusar($data, $recusa) : $this->pronto($data, $mensagem);
+        return $recusa ? $this->recusar($tela, $recusa) : $this->pronto($tela, $mensagem);
+    }
+
+    /**
+     * O dia da tela de onde veio a ação (a tela manda `data`). O caminhão de
+     * ontem que passou para hoje é mexido pela tela de hoje: a resposta tem de
+     * ser a lista de hoje, não a do dia em que ele chegou.
+     */
+    private function diaDaTela(Request $request, string $padrao): string
+    {
+        $data = (string) $request->input('data', '');
+
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $data) && checkdate((int) substr($data, 5, 2), (int) substr($data, 8, 2), (int) substr($data, 0, 4))
+            ? $data
+            : $padrao;
     }
 
     private function pronto(string $data, string $mensagem): JsonResponse
