@@ -67,6 +67,8 @@ interface Props {
     conferentes: { id: number; nome: string }[];
     janela: number;
     opcoes: Opcoes;
+    /** O filtro de lojas fixado na conta de quem está usando (vazio = todas). */
+    lojasFixas: number[];
 }
 
 /** Configurações › Caminhões. */
@@ -123,7 +125,6 @@ const DESCRICAO: Record<Estado, string> = {
 const FASE_1: Estado[] = ['pendente', 'cancelada', 'aguardando'];
 const FASE_2: Estado[] = ['iniciado', 'recebida'];
 
-const CHAVE_LOJAS = 'chegadas:lojas';
 
 const hora = (iso: string | null) => (iso ? format(parseISO(iso), 'HH:mm') : '—');
 const minutos = (de: string | null, ate: string | number | null) =>
@@ -136,16 +137,8 @@ const media = (xs: number[]) => (xs.length ? duracao(Math.round(xs.reduce((a, b)
 const avisar = (msg: { sucesso?: string; erro?: string }) =>
     document.dispatchEvent(new CustomEvent('nfs:aviso', { detail: msg }));
 
-function lerLojas(): number[] {
-    try {
-        const v = JSON.parse(localStorage.getItem(CHAVE_LOJAS) ?? '[]');
-        return Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number') : [];
-    } catch {
-        return [];
-    }
-}
 
-export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, janela, opcoes: opcoesIniciais }: Props) {
+export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, janela, opcoes: opcoesIniciais, lojasFixas }: Props) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const { can } = usePage().props.auth;
@@ -158,8 +151,22 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     const [opcoes, setOpcoes] = useState<Opcoes>(opcoesIniciais);
     useEffect(() => setOpcoes(opcoesIniciais), [opcoesIniciais]);
 
-    const [lojasSel, setLojasSel] = useState<number[]>(() => lerLojas().filter(l => lojas.includes(l)));
-    useEffect(() => { localStorage.setItem(CHAVE_LOJAS, JSON.stringify(lojasSel)); }, [lojasSel]);
+    // O filtro de lojas fica fixado na CONTA (não no navegador): toda vez que a
+    // pessoa entra, em qualquer computador, vê só as lojas dela. Cada mudança
+    // é guardada logo em seguida.
+    const [lojasSel, setLojasSel] = useState<number[]>(() => lojasFixas.filter(l => lojas.includes(l)));
+    const [filtroSalvo, setFiltroSalvo] = useState<'ok' | 'salvando' | 'erro'>('ok');
+    const primeiraVez = useRef(true);
+    useEffect(() => {
+        if (primeiraVez.current) { primeiraVez.current = false; return; }
+        setFiltroSalvo('salvando');
+        const t = setTimeout(() => {
+            window.axios.post(route('chegadas.filtro'), { lojas: lojasSel })
+                .then(() => setFiltroSalvo('ok'))
+                .catch(() => setFiltroSalvo('erro'));
+        }, 400);
+        return () => clearTimeout(t);
+    }, [lojasSel]);
 
     const [filtro1, setFiltro1] = useState<Estado | null>(null);
     const [filtro2, setFiltro2] = useState<Estado | null>(null);
@@ -320,7 +327,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
             const faltam = ativas.filter(n => !n.liberada_em);
             const cards = faltam.flatMap(n => n.cards);
             let texto = cards.length ? 'divergência aberta no pré-lote' : 'aguardando análise do pré-lote';
-            if (ativas.length > faltam.length) texto += ` (${ativas.length - faltam.length} de ${ativas.length} notas já liberadas)`;
+            if (ativas.length > faltam.length && !opcoes.esconderNumeros) texto += ` (${ativas.length - faltam.length} de ${ativas.length} notas já liberadas)`;
             return { texto, cards };
         }
         if (c.estado === 'cancelada') {
@@ -336,12 +343,11 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         return { texto: '', cards: [] };
     };
 
-    // Com "não mostrar o número das notas", a linha diz só quantas notas e de quais lojas.
+    // Com "não mostrar o número das notas" (o padrão), a linha diz só de quais lojas:
+    // o que importa é o caminhão, não quantas notas ele trouxe.
     const notasTexto = (c: Caminhao) => {
         if (c.notas.some(n => n.numero === null)) {
-            const canceladas = c.notas.filter(n => n.cancelada_em).length;
-            return `${c.notas.length} ${c.notas.length === 1 ? 'nota' : 'notas'} · ${c.lojas.length === 1 ? 'Loja' : 'Lojas'} ${c.lojas.map(loja2).join(', ')}`
-                + (canceladas ? ` (${canceladas} ${canceladas === 1 ? 'cancelada' : 'canceladas'})` : '');
+            return `${c.lojas.length === 1 ? 'Loja' : 'Lojas'} ${c.lojas.map(loja2).join(', ')}`;
         }
         return c.notas.map(n => `NF ${n.numero} · Loja ${loja2(n.loja)}${n.cancelada_em ? ' (cancelada)' : ''}`).join(', ');
     };
@@ -592,8 +598,12 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                             Mostrar todas
                         </button>
                     )}
-                    <span className="text-[13px] ml-1" style={{ color: p.MUTED }}>
-                        {lojasSel.length ? `Mostrando ${lojasSel.length === 1 ? 'a loja' : 'as lojas'} ${lojasSel.map(loja2).join(', ')}.` : 'Nenhuma marcada: mostrando todas.'}
+                    <span className="text-[13px] ml-1" style={{ color: filtroSalvo === 'erro' ? p.RED : p.MUTED }}>
+                        {filtroSalvo === 'erro'
+                            ? 'Não foi possível fixar o filtro na sua conta. Tente de novo.'
+                            : lojasSel.length
+                                ? `📌 Fixado na sua conta: toda vez que você entrar, vê só ${lojasSel.length === 1 ? 'a loja' : 'as lojas'} ${lojasSel.map(loja2).join(', ')}.`
+                                : 'Nenhuma marcada: mostrando todas. A loja que você marcar fica fixada na sua conta.'}
                     </span>
                 </div>
 
@@ -623,7 +633,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                             <thead>
                                 <tr style={{ color: p.MUTED }}>
                                     <th scope="col" className={thClasse} style={{ width: '7%', borderBottom: `1px solid ${p.BORDER}` }}>Chegada</th>
-                                    <th scope="col" className={thClasse} style={{ width: '24%', borderBottom: `1px solid ${p.BORDER}` }}>Fornecedor e notas</th>
+                                    <th scope="col" className={thClasse} style={{ width: '24%', borderBottom: `1px solid ${p.BORDER}` }}>{opcoes.esconderNumeros ? 'Fornecedor e lojas' : 'Fornecedor e notas'}</th>
                                     <th scope="col" className={thClasse} style={{ width: '19%', borderBottom: `1px solid ${p.BORDER}` }}>Situação</th>
                                     <th scope="col" className={thClasse} style={{ width: '22%', borderBottom: `1px solid ${p.BORDER}` }}>Detalhe</th>
                                     <th scope="col" className={thClasse} style={{ width: '14%', borderBottom: `1px solid ${p.BORDER}` }}>Tempo</th>
@@ -682,7 +692,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                             <thead>
                                 <tr style={{ color: p.MUTED }}>
                                     <th scope="col" className={thClasse} style={{ width: '7%', borderBottom: `1px solid ${p.BORDER}` }}>Chegada</th>
-                                    <th scope="col" className={thClasse} style={{ width: '21%', borderBottom: `1px solid ${p.BORDER}` }}>Fornecedor e notas</th>
+                                    <th scope="col" className={thClasse} style={{ width: '21%', borderBottom: `1px solid ${p.BORDER}` }}>{opcoes.esconderNumeros ? 'Fornecedor e lojas' : 'Fornecedor e notas'}</th>
                                     <th scope="col" className={thClasse} style={{ width: '15%', borderBottom: `1px solid ${p.BORDER}` }}>Situação</th>
                                     <th scope="col" className={thClasse} style={{ width: '11%', borderBottom: `1px solid ${p.BORDER}` }}>Quem recebe</th>
                                     <th scope="col" className={thClasse} style={{ width: '7%', borderBottom: `1px solid ${p.BORDER}` }}>Início</th>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Events\ChegadasAtualizadas;
+use App\Models\CaminhaoFiltro;
 use App\Models\ChegadaConferente;
 use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
@@ -45,7 +46,20 @@ class ChegadasController extends Controller
             'conferentes' => ChegadaConferente::paraEscolher(),
             'janela'      => ChegadasDoDia::JANELA_MINUTOS,
             'opcoes'      => OpcoesDosCaminhoes::paraTela(),
+            // O filtro de lojas fixado na conta: toda vez que entra, vê só estas.
+            'lojasFixas'  => CaminhaoFiltro::lojasDe($request->user()),
         ]);
+    }
+
+    /** Fixa o filtro de lojas na conta de quem está usando (vazio = todas). */
+    public function filtro(Request $request): JsonResponse
+    {
+        $dados = $request->validate([
+            'lojas'   => ['present', 'array', 'max:' . count(Nota::LOJAS)],
+            'lojas.*' => ['integer', Rule::in(Nota::LOJAS)],
+        ]);
+
+        return response()->json(['lojas' => CaminhaoFiltro::fixar($request->user(), $dados['lojas'])]);
     }
 
     /** A lista do dia, para a tela se atualizar sem recarregar a página. */

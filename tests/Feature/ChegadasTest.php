@@ -434,20 +434,20 @@ class ChegadasTest extends TestCase
     {
         $this->actingAs($this->admin)->get(route('configuracoes.caminhoes'))->assertOk()
             ->assertInertia(fn($p) => $p->component('Configuracoes/Caminhoes')
-                ->where('opcoes', ['notasNoInicio' => true, 'esconderNumeros' => false, 'comecaEm' => null]));
+                ->where('opcoes', ['notasNoInicio' => true, 'esconderNumeros' => true, 'comecaEm' => null]));
 
         $this->actingAs($this->recebimento)->get(route('configuracoes.caminhoes'))->assertForbidden();
         $this->actingAs($this->recebimento)->patch(route('configuracoes.caminhoes.update'), ['notasNoInicio' => false, 'esconderNumeros' => true])->assertForbidden();
         $this->actingAs($this->recebimento)->post(route('configuracoes.caminhoes.comeco'), ['acao' => 'agora'])->assertForbidden();
-        $this->assertSame([true, false, null], [OpcoesDosCaminhoes::notasNoInicio(), OpcoesDosCaminhoes::esconderNumeros(), OpcoesDosCaminhoes::comecaEm()]);
+        $this->assertSame([true, true, null], [OpcoesDosCaminhoes::notasNoInicio(), OpcoesDosCaminhoes::esconderNumeros(), OpcoesDosCaminhoes::comecaEm()]);
     }
 
-    public function test_nao_mostrar_o_numero_das_notas(): void
+    public function test_o_numero_das_notas_nao_sai_de_fabrica(): void
     {
         $n = $this->nota($this->a, '08:00', ['numero_nota' => '777111', 'loja' => 2]);
         $this->liberar($n);
 
-        $this->actingAs($this->admin)->patch(route('configuracoes.caminhoes.update'), ['notasNoInicio' => true, 'esconderNumeros' => true])->assertRedirect();
+        // Sem ninguém mexer em Configurações › Caminhões: o número não sai.
 
         $this->actingAs($this->recebimento)->get(route('chegadas.index'))->assertOk()->assertInertia(fn($p) => $p
             ->where('opcoes.esconderNumeros', true)
@@ -459,11 +459,37 @@ class ChegadasTest extends TestCase
 
         $xml = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']))->getContent());
         $this->assertStringNotContainsString('777111', $xml);
-        $this->assertStringContainsString('1 nota', $xml);
+        $this->assertStringNotContainsString('NOTAS', $xml); // a coluna sai
+        $this->assertStringContainsString('LOJAS', $xml);
 
-        // Desligada, o número volta.
-        $this->actingAs($this->admin)->patch(route('configuracoes.caminhoes.update'), ['notasNoInicio' => true, 'esconderNumeros' => false]);
+        // Desligada em Configurações, o número volta (tela e planilha).
+        $this->actingAs($this->admin)->patch(route('configuracoes.caminhoes.update'), ['notasNoInicio' => true, 'esconderNumeros' => false])->assertRedirect();
         $this->assertSame('777111', $this->linhaDe($this->a)['notas'][0]['numero']);
+        $xml = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']))->getContent());
+        $this->assertStringContainsString('777111', $xml);
+        $this->assertStringContainsString('NOTAS', $xml);
+    }
+
+    // ── O filtro de lojas fixado na conta ─────────────────────────────────────
+
+    public function test_cada_um_fixa_o_filtro_de_lojas_na_conta(): void
+    {
+        $this->actingAs($this->recebimento)->get(route('chegadas.index'))->assertInertia(fn($p) => $p->where('lojasFixas', []));
+
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.filtro'), ['lojas' => [99]])->assertStatus(422);
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.filtro'), ['lojas' => [3, 1, 3]])->assertOk()->assertJsonPath('lojas', [1, 3]);
+
+        // Toda vez que entra, vem o filtro dele; o de outra pessoa não muda.
+        $this->actingAs($this->recebimento)->get(route('chegadas.index'))->assertInertia(fn($p) => $p->where('lojasFixas', [1, 3]));
+        $this->actingAs($this->admin)->get(route('chegadas.index'))->assertInertia(fn($p) => $p->where('lojasFixas', []));
+
+        // "Mostrar todas" limpa.
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.filtro'), ['lojas' => []])->assertOk()->assertJsonPath('lojas', []);
+        $this->actingAs($this->recebimento)->get(route('chegadas.index'))->assertInertia(fn($p) => $p->where('lojasFixas', []));
+
+        // Quem não tem a tela não fixa nada.
+        $this->actingAs($this->recebimentoSem)->postJson(route('chegadas.filtro'), ['lojas' => [1]])->assertForbidden();
+        $this->assertSame(1, \App\Models\CaminhaoFiltro::count());
     }
 
     public function test_comecar_do_zero_esconde_o_que_veio_antes_e_mostrar_tudo_desfaz(): void
