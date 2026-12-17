@@ -886,6 +886,49 @@ class ChegadasTest extends TestCase
         $this->assertSame('07:00', CarbonImmutable::parse($linha['chegou_em'])->timezone(config('app.timezone'))->format('H:i'));
     }
 
+    // ── Tags que entram nos Caminhões (pedido de 17/12/2026) ─────────────────
+
+    public function test_tag_desligada_tira_a_nota_dos_caminhoes(): void
+    {
+        $uso = Fornecedor::create(['nome' => 'MATERIAL DE LIMPEZA TESTE', 'uso_consumo' => true]);
+        $feira = Fornecedor::create(['nome' => 'HORTIFRUTI FEIRA TESTE', 'feira' => true]);
+        $this->nota($this->a, '08:00', ['ceasa' => 1]);
+        $this->nota($uso, '08:10');
+        $this->nota($feira, '08:20');
+        $iniciada = $this->nota($this->b, '08:30', ['ceasa' => 1]);
+        $this->liberar($iniciada);
+        $this->iniciar($this->recebimento, [$iniciada])->assertOk();
+
+        // De fábrica todas entram.
+        $this->assertCount(4, $this->linhas());
+        $this->actingAs($this->admin)->get(route('configuracoes.caminhoes'))
+            ->assertInertia(fn($p) => $p->where('tags', fn($tags) => collect($tags)->pluck('chave')->all() === ['ceasa', 'ceasa1', 'ceasa2', 'consignado', 'feira', 'uso_consumo']
+                && collect($tags)->every(fn($t) => $t['entra'])));
+
+        $desligar = fn(string $tag, bool $entra = false) => $this->actingAs($this->admin)
+            ->post(route('configuracoes.caminhoes.tags'), ['tag' => $tag, 'entra' => $entra]);
+
+        $desligar('uso_consumo')->assertSessionHasNoErrors()->assertSessionHas('success');
+        Event::assertDispatched(ChegadasAtualizadas::class);
+        $this->assertSame(['LATICINIOS TESTE', 'HORTIFRUTI FEIRA TESTE', 'BISCOITOS TESTE'], array_column($this->linhas(), 'fornecedor'));
+
+        // CEASA 1 fora: a do LATICINIOS some; a do BISCOITOS, já em recebimento, continua.
+        $desligar('ceasa1')->assertSessionHasNoErrors();
+        $this->assertSame([['HORTIFRUTI FEIRA TESTE', 'aguardando'], ['BISCOITOS TESTE', 'iniciado']],
+            array_map(fn($c) => [$c['fornecedor'], $c['estado'] === 'pendente' ? 'aguardando' : $c['estado']], $this->linhas()));
+        $this->assertSame(['ceasa1', 'uso_consumo'], \App\Support\Chegadas\TagsDosCaminhoes::fora());
+
+        // Religar traz de volta; nada foi apagado.
+        $desligar('uso_consumo', true);
+        $desligar('ceasa1', true);
+        $this->assertCount(4, $this->linhas());
+
+        // Só o admin; tag que não existe é recusada.
+        $this->actingAs($this->recebimento)->post(route('configuracoes.caminhoes.tags'), ['tag' => 'feira', 'entra' => false])->assertForbidden();
+        $desligar('qualquer')->assertSessionHasErrors('tag');
+        $this->assertSame([], \App\Support\Chegadas\TagsDosCaminhoes::fora());
+    }
+
     // ── Comentários (pedido de 17/12/2026) ───────────────────────────────────
 
     private function comentar(User $quem, array $corpo)

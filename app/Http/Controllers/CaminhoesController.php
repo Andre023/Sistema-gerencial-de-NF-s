@@ -6,6 +6,7 @@ use App\Events\ChegadasAtualizadas;
 use App\Models\CaminhaoAcesso;
 use App\Models\User;
 use App\Support\Chegadas\OpcoesDosCaminhoes;
+use App\Support\Chegadas\TagsDosCaminhoes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -29,6 +30,8 @@ class CaminhoesController extends Controller
 
         return Inertia::render('Configuracoes/Caminhoes', [
             'opcoes'  => OpcoesDosCaminhoes::paraTela(),
+            // Quais tags das notas entram na aba (17/12/2026).
+            'tags'    => TagsDosCaminhoes::paraTela(),
             // Todas as contas de gente, menos os admins (veem e mexem sempre).
             'pessoas' => User::query()
                 ->whereNotIn('role', [User::ROLE_ADMIN, User::ROLE_SISTEMA])
@@ -91,6 +94,24 @@ class CaminhoesController extends Controller
         $this->avisarAsTelas();
 
         return back()->with('success', 'Opções dos caminhões salvas.');
+    }
+
+    /** Liga ou desliga uma tag: nota com tag desligada não vira caminhão. */
+    public function tags(Request $request): RedirectResponse
+    {
+        $dados = $request->validate([
+            'tag'   => ['required', Rule::in(array_keys(TagsDosCaminhoes::TAGS))],
+            'entra' => ['required', 'boolean'],
+        ]);
+
+        TagsDosCaminhoes::definir($dados['tag'], (bool) $dados['entra']);
+        $this->avisarAsTelas();
+
+        $selo = TagsDosCaminhoes::TAGS[$dados['tag']][0];
+
+        return back()->with('success', $dados['entra']
+            ? "Notas com {$selo} voltam a entrar nos Caminhões."
+            : "Notas com {$selo} não entram mais nos Caminhões (o que já começou a ser recebido continua).");
     }
 
     /** "Começar do zero" (agora) ou "Mostrar tudo de novo". Nada é apagado. */

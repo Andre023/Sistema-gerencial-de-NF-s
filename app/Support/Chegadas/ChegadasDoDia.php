@@ -7,6 +7,7 @@ use App\Models\CaminhaoManual;
 use App\Models\Card;
 use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
+use App\Models\Fornecedor;
 use App\Models\Nota;
 use App\Models\Ocorrencia;
 use App\Models\User;
@@ -51,6 +52,9 @@ use Illuminate\Support\Collection;
  * novo lá uma nota já liberada), liberar, "Devolver ao recebimento" (que troca
  * a fila sozinho) e trocar a fila no Editar. Ver chegadasPeloRecebimento.
  * As notas que já estão num recebimento deste dia ficam sempre.
+ *
+ * Tags (17/12/2026): nota com uma tag desligada em Configurações › Caminhões
+ * (CEASA, CONSIG., FEIRA, USO/CONS.…) não vira caminhão. Ver TagsDosCaminhoes.
  *
  * ── Caminhão lançado à mão (pedido de 17/12/2026) ──────────────────────────
  * Quem pode mexer nos Caminhões lança um caminhão sem nota ("Lançar
@@ -182,7 +186,8 @@ final class ChegadasDoDia
 
         $notas = Nota::query()
             ->with([
-                'fornecedor:id,nome',
+                // As colunas das marcas: as tags CONSIG., FEIRA e USO/CONS. (TagsDosCaminhoes).
+                'fornecedor:id,nome,' . Fornecedor::colunasDasMarcas(),
                 'liberadaPor:id,name',
                 'canceladaPor:id,name',
                 'cards' => fn($q) => $q->where('status', '!=', Card::STATUS_RESOLVIDO),
@@ -207,9 +212,12 @@ final class ChegadasDoDia
 
         $notas = $notas->reject(fn(Nota $n) => isset($presasEmOutroDia[$n->id]))->keyBy('id');
 
-        // Das que ainda não estão num recebimento, só as que o recebimento lançou.
+        // Das que ainda não estão num recebimento, só as que o recebimento lançou
+        // e que não têm uma tag desligada em Configurações › Caminhões.
+        $tagsFora = TagsDosCaminhoes::fora();
         $chegadas = self::chegadasPeloRecebimento(
-            $notas->reject(fn(Nota $n) => $ligacoesDoDia->has($n->id)),
+            $notas->reject(fn(Nota $n) => $ligacoesDoDia->has($n->id))
+                ->filter(fn(Nota $n) => TagsDosCaminhoes::entra($n, $tagsFora)),
             $inicio,
             $fim,
         );

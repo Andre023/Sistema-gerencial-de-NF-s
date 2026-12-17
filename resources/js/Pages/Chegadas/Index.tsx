@@ -1083,6 +1083,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                         Só entra o caminhão que o recebimento lançou na fila Caminhão na porta, inclusive a nota antecipada lançada de novo ali quando o caminhão chega.
                         O que o pré-lote faz (lançar no Pré-lote, liberar, devolver, trocar a fila) não cria caminhão.
                         Caminhão sem nota: “Lançar caminhão” (entra como aguardando recebimento). Os comentários de cada caminhão saem também na planilha.
+                        Nota com uma tag desligada em Configurações › Caminhões (CEASA, CONSIG., FEIRA, USO/CONS.) não vira caminhão.
                         Dia {dataLonga}.
                     </p>
                 </section>
