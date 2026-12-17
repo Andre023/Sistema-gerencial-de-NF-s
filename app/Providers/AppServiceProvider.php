@@ -97,7 +97,7 @@ class AppServiceProvider extends ServiceProvider
         // ligado. Desligada, a aba não abre nem para quem sabe o endereço.
         Gate::define('usar-campanha',      fn(User $u) => $u->podeUsarCampanha());
         Gate::define('usar-cotacao',       fn(User $u) => $u->podeUsarCotacao());
-        // Chegadas: ver vem do perfil de acesso; marcar a Fase 2, do papel.
+        // Caminhões (chave 'chegadas'): ver e mexer vêm do perfil de acesso.
         Gate::define('usar-chegadas',      fn(User $u) => $u->podeUsarChegadas());
         Gate::define('marcar-chegadas',    fn(User $u) => $u->podeMarcarChegadas());
         Gate::define('gerenciar-configuracoes', fn(User $u) => $u->podeGerenciarConfiguracoes());

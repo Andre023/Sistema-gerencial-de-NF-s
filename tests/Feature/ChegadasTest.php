@@ -10,10 +10,12 @@ use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
 use App\Models\Fornecedor;
 use App\Models\Nota;
+use App\Models\Ocorrencia;
 use App\Models\PerfilAcesso;
 use App\Models\User;
 use App\Support\Chegadas\ChegadasDoDia;
 use App\Support\Chegadas\OpcoesDosCaminhoes;
+use App\Services\Ocorrencias;
 use App\Support\Telas;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -33,9 +35,9 @@ class ChegadasTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
-    private User $recebimento;      // papel recebimento, com a tela Chegadas no perfil
-    private User $recebimentoSem;   // papel recebimento, perfil padrão (sem Chegadas)
-    private User $compras;          // vê Chegadas, mas não marca
+    private User $recebimento;      // papel recebimento, perfil com Caminhões + "pode mexer"
+    private User $recebimentoSem;   // papel recebimento, perfil padrão (sem Caminhões)
+    private User $compras;          // perfil só com Caminhões: só vê
     private User $preLote;
     private Fornecedor $a;
     private Fornecedor $b;
@@ -50,11 +52,12 @@ class ChegadasTest extends TestCase
         $this->recebimentoSem = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
         $this->preLote = User::factory()->create(['role' => User::ROLE_PRE_LOTE]);
 
-        $comChegadas = PerfilAcesso::create(['nome' => 'Recebimento + Chegadas', 'telas' => [Telas::NOTAS, Telas::CHEGADAS]]);
+        $mexe = PerfilAcesso::create(['nome' => 'Recebimento + Caminhões', 'telas' => [Telas::NOTAS, Telas::CHEGADAS, Telas::CHEGADAS_MEXER]]);
+        $soVe = PerfilAcesso::create(['nome' => 'Compras + Caminhões', 'telas' => [Telas::NOTAS, Telas::CHEGADAS]]);
         $this->recebimento = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
-        $this->recebimento->perfisDeAcesso()->sync([$comChegadas->id]);
+        $this->recebimento->perfisDeAcesso()->sync([$mexe->id]);
         $this->compras = User::factory()->create(['role' => User::ROLE_COMPRAS]);
-        $this->compras->perfisDeAcesso()->sync([$comChegadas->id]);
+        $this->compras->perfisDeAcesso()->sync([$soVe->id]);
 
         $this->a = Fornecedor::create(['nome' => 'LATICINIOS TESTE']);
         $this->b = Fornecedor::create(['nome' => 'BISCOITOS TESTE']);
@@ -139,19 +142,52 @@ class ChegadasTest extends TestCase
         $this->assertContains(Telas::CHEGADAS, Telas::chaves());
     }
 
-    public function test_so_o_recebimento_e_o_admin_marcam_a_fase_2(): void
+    public function test_dois_acessos_quem_so_ve_e_quem_pode_mexer(): void
     {
         $n = $this->nota($this->a, '09:00');
         $this->liberar($n);
 
-        $this->assertTrue($this->admin->podeMarcarChegadas());
-        $this->assertTrue($this->recebimento->podeMarcarChegadas());
+        // Só "Caminhões" no perfil: vê a aba, os dados e a planilha, mas não mexe.
+        $this->assertTrue($this->compras->podeUsarChegadas());
         $this->assertFalse($this->compras->podeMarcarChegadas());
-        $this->assertFalse($this->recebimentoSem->podeMarcarChegadas());
-
+        $this->actingAs($this->compras)->get(route('chegadas.index'))->assertOk()
+            ->assertInertia(fn($p) => $p->where('auth.can.usarChegadas', true)->where('auth.can.marcarChegadas', false));
+        $this->actingAs($this->compras)->getJson(route('chegadas.dados', ['data' => '2026-12-16']))->assertOk();
+        $this->actingAs($this->compras)->get(route('chegadas.excel', ['data' => '2026-12-16']))->assertOk();
         $this->iniciar($this->compras, [$n])->assertForbidden();
         $this->iniciar($this->recebimentoSem, [$n])->assertForbidden();
         $this->assertSame(0, ChegadaRecebimento::count());
+
+        // "Pode mexer" vem do perfil, não do papel: o pré-lote com ele mexe;
+        // o recebimento sem ele, não; visitante nunca (é só leitura).
+        $mexe = [Telas::CHEGADAS, Telas::CHEGADAS_MEXER];
+        $this->assertTrue($this->comTelas(User::factory()->create(['role' => User::ROLE_PRE_LOTE]), $mexe)->podeMarcarChegadas());
+        $this->assertFalse($this->comTelas(User::factory()->create(['role' => User::ROLE_RECEBIMENTO]), [Telas::CHEGADAS])->podeMarcarChegadas());
+        $this->assertFalse($this->comTelas(User::factory()->create(['role' => User::ROLE_VISITANTE]), $mexe)->podeMarcarChegadas());
+        $this->assertTrue($this->admin->podeMarcarChegadas());
+
+        $this->actingAs($this->recebimento)->get(route('chegadas.index'))
+            ->assertInertia(fn($p) => $p->where('auth.can.marcarChegadas', true));
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+        $this->assertSame(1, ChegadaRecebimento::count());
+    }
+
+    public function test_pode_mexer_so_vale_junto_com_a_aba_caminhoes(): void
+    {
+        $this->assertSame([], Telas::normalizar([Telas::CHEGADAS_MEXER]));
+        $this->assertSame([Telas::CHEGADAS, Telas::CHEGADAS_MEXER], Telas::normalizar([Telas::CHEGADAS_MEXER, Telas::CHEGADAS]));
+
+        // Perfil antigo com "pode mexer" e sem a aba (não dá para salvar assim,
+        // mas se existisse): nem vê, nem mexe.
+        $perfil = PerfilAcesso::create(['nome' => 'Torto', 'telas' => [Telas::NOTAS, Telas::CHEGADAS_MEXER]]);
+        $u = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
+        $u->perfisDeAcesso()->sync([$perfil->id]);
+        $this->assertFalse($u->fresh()->podeMarcarChegadas());
+
+        $this->actingAs($this->admin)->post(route('perfis.store'), [
+            'nome' => 'Doca', 'telas' => [Telas::NOTAS, Telas::CHEGADAS_MEXER],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame([Telas::NOTAS], PerfilAcesso::where('nome', 'Doca')->sole()->telas);
     }
 
     // ── Fase 1: sozinha, pelas notas ──────────────────────────────────────────
@@ -184,23 +220,118 @@ class ChegadasTest extends TestCase
         $this->assertSame(['custo'], array_column($linha['notas'][0]['cards'], 'tipo'));
     }
 
-    public function test_antecipada_entra_quando_o_caminhao_chega_como_ja_e_hoje(): void
+    /** Lança pela tela de Notas, como a pessoa faz (POST notas.store). */
+    private function lancar(User $quem, string $numero, string $fila, bool $confirmarMover = false)
     {
-        // Lançada e liberada no pré-lote ontem; o caminhão não veio ainda: fora.
-        $antecipada = Nota::create([
-            'numero_nota' => '777', 'fornecedor_id' => $this->a->id, 'user_id' => $this->preLote->id,
-            'loja' => 2, 'origem' => 'pre_lote',
+        return $this->actingAs($quem)->postJson(route('notas.store'), [
+            'numero_nota' => $numero, 'fornecedor_id' => $this->a->id, 'loja' => 2,
+            'origem' => $fila, 'confirmar_mover' => $confirmarMover,
         ]);
-        $antecipada->forceFill(['created_at' => '2026-12-15 15:00:00', 'liberada_em' => '2026-12-15 16:00:00', 'liberada_por' => $this->preLote->id])->saveQuietly();
+    }
+
+    /** Nota lançada e liberada no pré-lote ontem: o caminhão ainda não veio. */
+    private function antecipadaLiberadaOntem(string $numero = '777'): Nota
+    {
+        $this->agora('2026-12-15 15:00:00');
+        $this->lancar($this->preLote, $numero, 'pre_lote')->assertSuccessful();
+        $nota = Nota::where('numero_nota', $numero)->sole();
+        $nota->forceFill(['liberada_em' => '2026-12-15 16:00:00', 'liberada_por' => $this->preLote->id])->saveQuietly();
+        $this->agora('2026-12-16 11:40:00');
+
+        return $nota->fresh();
+    }
+
+    public function test_antecipada_entra_quando_o_recebimento_lanca_de_novo_no_caminhao_na_porta(): void
+    {
+        $antecipada = $this->antecipadaLiberadaOntem();
         $this->assertSame([], $this->linhas());
 
-        // O caminhão chegou: o recebimento relança o número (recebida_em), como já é hoje.
-        $antecipada->forceFill(['recebida_em' => '2026-12-16 10:05:00'])->saveQuietly();
+        // O caminhão chegou: o recebimento lança o número de novo em Caminhão na porta.
+        $this->agora('2026-12-16 10:05:00');
+        $this->lancar($this->recebimentoSem, '777', 'recebimento')->assertSuccessful();
+        $this->assertNotNull($antecipada->fresh()->recebida_em); // a tela de Notas segue igual
+
         $linha = $this->linhaDe($this->a);
         $this->assertSame('aguardando', $linha['estado']);
         $this->assertSame('10:05', CarbonImmutable::parse($linha['chegou_em'])->timezone(config('app.timezone'))->format('H:i'));
         // Já vinha liberada de ontem: a espera pela doca conta da chegada, não da liberação.
         $this->assertSame($linha['chegou_em'], $linha['pronta_em']);
+    }
+
+    // ── Só o recebimento cria caminhão (pedido de 17/12/2026) ────────────────
+
+    public function test_antecipada_lancada_de_novo_no_pre_lote_nao_vira_caminhao(): void
+    {
+        $antecipada = $this->antecipadaLiberadaOntem();
+
+        // O pré-lote lança de novo, na fila Pré-lote: a tela de Notas marca
+        // "recebida hoje" como sempre, mas o caminhão não chegou.
+        $this->lancar($this->preLote, '777', 'pre_lote')->assertSuccessful();
+        $this->assertNotNull($antecipada->fresh()->recebida_em);
+
+        $this->assertSame([], $this->linhas());
+    }
+
+    public function test_relancada_antes_da_mudanca_vale_a_fila_que_o_formulario_traz_para_a_pessoa(): void
+    {
+        // Ocorrências de antes de 17/12 não guardam a fila: o pré-lote abre o
+        // formulário no Pré-lote; o recebimento, no Caminhão na porta.
+        $doPreLote = $this->antecipadaLiberadaOntem('801');
+        $doRecebimento = $this->antecipadaLiberadaOntem('802');
+
+        foreach ([[$doPreLote, $this->preLote], [$doRecebimento, $this->recebimentoSem]] as [$nota, $quem]) {
+            $this->actingAs($quem);
+            Ocorrencias::intencao(Ocorrencia::NOTA_RECEBIDA); // sem a fila, como antes
+            $nota->update(['recebida_em' => now()]);
+        }
+
+        $linhas = $this->linhas();
+        $this->assertCount(1, $linhas);
+        $this->assertSame([$doRecebimento->id], array_column($linhas[0]['notas'], 'id'));
+    }
+
+    public function test_nota_do_pre_lote_devolvida_ao_recebimento_nao_vira_caminhao(): void
+    {
+        // Lançada no pré-lote hoje, liberada e devolvida: o Devolver põe a nota
+        // na fila "Caminhão na porta", mas o caminhão não chegou.
+        $this->agora('2026-12-16 08:00:00');
+        $this->lancar($this->preLote, '901', 'pre_lote')->assertSuccessful();
+        $n = Nota::where('numero_nota', '901')->sole();
+        $n->forceFill(['liberada_em' => '2026-12-16 08:30:00', 'liberada_por' => $this->preLote->id])->saveQuietly();
+        $this->agora('2026-12-16 09:00:00');
+        $this->actingAs($this->preLote)->postJson(route('notas.devolver', $n))->assertSuccessful();
+
+        $this->assertSame('recebimento', $n->fresh()->origem);
+        $this->assertSame([], $this->linhas());
+    }
+
+    public function test_trocar_a_fila_no_editar_nao_vira_caminhao(): void
+    {
+        $this->agora('2026-12-16 08:00:00');
+        $this->lancar($this->preLote, '902', 'pre_lote')->assertSuccessful();
+        $n = Nota::where('numero_nota', '902')->sole();
+
+        $this->actingAs($this->preLote)->patchJson(route('notas.update', $n), ['origem' => 'recebimento'])->assertSuccessful();
+
+        $this->assertSame('recebimento', $n->fresh()->origem);
+        $this->assertSame([], $this->linhas());
+    }
+
+    public function test_nota_do_pre_lote_lancada_no_caminhao_na_porta_entra_na_hora_da_troca(): void
+    {
+        // Esperava no pré-lote desde ontem, sem liberar: fora.
+        $this->agora('2026-12-15 15:00:00');
+        $this->lancar($this->preLote, '903', 'pre_lote')->assertSuccessful();
+        $this->agora('2026-12-16 11:40:00');
+        $this->assertSame([], $this->linhas());
+
+        // O motorista entregou a nota: o recebimento lança em Caminhão na porta e confirma a troca de fila.
+        $this->agora('2026-12-16 09:15:00');
+        $this->lancar($this->recebimentoSem, '903', 'recebimento', confirmarMover: true)->assertSuccessful();
+
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame('pendente', $linha['estado']);
+        $this->assertSame('09:15', CarbonImmutable::parse($linha['chegou_em'])->timezone(config('app.timezone'))->format('H:i'));
     }
 
     public function test_lancar_pelo_caminho_de_sempre_entra_sozinho_como_pendente(): void

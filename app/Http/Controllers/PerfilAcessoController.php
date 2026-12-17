@@ -84,7 +84,7 @@ class PerfilAcessoController extends Controller
         // Sobrou só tela pendurada (Devoluções sem a fila): fica sem tela nenhuma.
         if ($telas === []) {
             throw \Illuminate\Validation\ValidationException::withMessages([
-                'telas' => 'Marque pelo menos uma tela. Devoluções só abre junto com a fila de notas.',
+                'telas' => 'Marque pelo menos uma tela. Devoluções só abre junto com a fila de notas, e "pode mexer" só junto com Caminhões.',
             ]);
         }
 
