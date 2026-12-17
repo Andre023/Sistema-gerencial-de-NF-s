@@ -69,12 +69,14 @@ export default function Lojas({ lojas: iniciais }: { lojas: Loja[] }) {
                 <CabecalhoPadaria titulo="Lojas" descricao="As lojas que recebem as compras da Padaria. O CNPJ escolhe a loja sozinho na importação da DANFE." />
                 {erro && <Aviso>{erro}</Aviso>}
                 <Cartao titulo={editando ? 'Editar loja' : 'Nova loja'}>
-                    <form onSubmit={salvar} className="flex flex-wrap items-end gap-3">
-                        <Campo rotulo="Nome" className="min-w-[14rem] flex-1" erro={erros.nome}><input required maxLength={80} value={form.nome} onChange={e => setForm(f => ({ ...f, nome: e.target.value }))} {...entrada(erros.nome)} /></Campo>
+                    <form onSubmit={salvar} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]">
+                        <Campo rotulo="Nome" className="sm:col-span-2 lg:col-span-1" erro={erros.nome}><input required maxLength={80} value={form.nome} onChange={e => setForm(f => ({ ...f, nome: e.target.value }))} {...entrada(erros.nome)} /></Campo>
                         <Campo rotulo="Código" erro={erros.codigo}><input required inputMode="numeric" value={form.codigo} onChange={e => setForm(f => ({ ...f, codigo: e.target.value }))} {...entrada(erros.codigo)} /></Campo>
                         <Campo rotulo="CNPJ" erro={erros.cnpj}><input inputMode="numeric" value={form.cnpj} onChange={e => setForm(f => ({ ...f, cnpj: e.target.value }))} placeholder="14 dígitos" {...entrada(erros.cnpj)} /></Campo>
-                        <button type="submit" className="rounded-md px-4 py-2 text-sm font-medium text-white" style={{ background: p.ACCENT }}>{editando ? 'Salvar' : 'Adicionar loja'}</button>
-                        {editando && <Botao onClick={() => { setEditando(null); setForm(vazia); setErros({}); }}>Cancelar</Botao>}
+                        <div className="flex gap-2 sm:col-span-2 sm:justify-end lg:col-span-1">
+                            {editando && <Botao onClick={() => { setEditando(null); setForm(vazia); setErros({}); }} className="flex-1 whitespace-nowrap sm:flex-none">Cancelar</Botao>}
+                            <button type="submit" className="flex-1 whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium text-white transition hover:opacity-90 sm:flex-none" style={{ background: p.ACCENT }}>{editando ? 'Salvar' : 'Adicionar loja'}</button>
+                        </div>
                     </form>
                 </Cartao>
                 <Cartao titulo="Lojas cadastradas" detalhe={`${lojas.length} loja(s)`} semPadding>

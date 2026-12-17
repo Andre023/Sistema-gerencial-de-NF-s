@@ -44,11 +44,11 @@ export default function UsoConsumo() {
                         { key: 'gastoTotal', label: 'Gasto (R$)', type: 'money', sum: true }, { key: 'ultimaCompra', label: 'Última compra', type: 'date' },
                     ]} />} />
                 <Cartao>
-                    <div className="flex flex-wrap items-end gap-3">
-                        <Campo rotulo="Produto ou GTIN" className="min-w-[14rem] flex-1">
+                    <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                        <Campo rotulo="Produto ou GTIN">
                             <input placeholder="Buscar insumo ou GTIN…" value={busca} onChange={e => { setBusca(e.target.value); setPagina(1); }} className={classeEntrada} style={estiloEntrada(p)} />
                         </Campo>
-                        <Botao onClick={() => setBusca('')}>Limpar filtro</Botao>
+                        <Botao onClick={() => setBusca('')} className="whitespace-nowrap">Limpar filtro</Botao>
                     </div>
                 </Cartao>
                 {erro && <Aviso>{erro}</Aviso>}

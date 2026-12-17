@@ -103,8 +103,8 @@ export default function Comparador() {
                 <CabecalhoPadaria titulo="Comparador de preços" descricao="Compare as últimas compras de um produto entre fornecedores."
                     acoes={<BotaoRelatorio title="Comparação de preços" subtitle={escolhido?.descricao || busca} rows={historico} columns={comparisonColumns} />} />
                 <Cartao>
-                    <form onSubmit={buscarHistorico} className="relative flex flex-wrap items-end gap-3">
-                        <Campo rotulo="Produto, referência ou código de barras" className="min-w-[16rem] flex-1">
+                    <form onSubmit={buscarHistorico} className="relative grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                        <Campo rotulo="Produto, referência ou código de barras">
                             <input ref={campo} value={busca} autoComplete="off" placeholder="Digite pelo menos 2 caracteres"
                                 onChange={e => { setBusca(e.target.value); setEscolhido(null); setMostrar(true); }}
                                 onFocus={() => sugestoes.length > 0 && setMostrar(true)} onKeyDown={teclado}
@@ -113,7 +113,7 @@ export default function Comparador() {
                                 aria-activedescendant={ativa >= 0 ? `sugestao-${ativa}` : undefined}
                                 className={classeEntrada} style={estiloEntrada(p)} />
                         </Campo>
-                        <button type="submit" disabled={carregando || busca.trim().length < 2} className="rounded-md px-4 py-2 text-sm font-medium text-white disabled:opacity-50" style={{ background: p.ACCENT }}>
+                        <button type="submit" disabled={carregando || busca.trim().length < 2} className="whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50" style={{ background: p.ACCENT }}>
                             {carregando ? 'Comparando…' : 'Comparar'}
                         </button>
                         {mostrar && busca.trim().length >= 2 && (

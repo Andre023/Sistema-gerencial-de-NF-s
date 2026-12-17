@@ -55,19 +55,20 @@ export default function CurvaAbc() {
                 <CabecalhoPadaria titulo="Curva ABC" descricao="Os produtos que concentram o gasto da Padaria."
                     acoes={<BotaoRelatorio title="Curva ABC" subtitle={PERIODOS.find(([v]) => v === periodo)?.[1]} rows={filtrados} columns={abcColumns} />} />
                 <Cartao>
-                    <div className="flex flex-wrap items-end gap-3">
+                    {/* Período | busca (o que sobra) | classe: uma linha no computador, empilhado no celular. */}
+                    <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(11rem,14rem)_minmax(0,1fr)_auto]">
                         <Campo rotulo="Período">
                             <select value={periodo} onChange={e => { setPeriodo(e.target.value); setPagina(1); }} className={classeEntrada} style={estiloEntrada(p)}>
                                 {PERIODOS.map(([v, r]) => <option key={v} value={v}>{r}</option>)}
                             </select>
                         </Campo>
-                        <Campo rotulo="Produto ou GTIN" className="min-w-[14rem] flex-1">
+                        <Campo rotulo="Produto ou GTIN">
                             <input value={busca} onChange={e => { setBusca(e.target.value); setPagina(1); }} placeholder="Buscar produto…" className={classeEntrada} style={estiloEntrada(p)} />
                         </Campo>
-                        <div className="flex flex-wrap gap-1" role="group" aria-label="Classe">
+                        <div className="grid grid-cols-4 gap-1 sm:col-span-2 lg:col-span-1 lg:flex" role="group" aria-label="Classe">
                             {['Todas', 'A', 'B', 'C'].map(c => (
                                 <button key={c} type="button" aria-pressed={classe === c} onClick={() => { setClasse(c); setPagina(1); }}
-                                    className="rounded-md px-3 py-2 text-sm font-medium"
+                                    className="whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium"
                                     style={classe === c ? { background: p.ACCENT, color: '#fff' } : { color: p.TEXT, border: `1px solid ${p.BORDER}` }}>{c === 'Todas' ? 'Todas' : `Classe ${c}`}</button>
                             ))}
                         </div>

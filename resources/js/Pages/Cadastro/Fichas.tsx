@@ -464,14 +464,16 @@ export default function Fichas({ linkPublico, abaInicial }: Props) {
                 </section>
 
                 <section ref={listaRef} className="rounded-xl" style={cartao}>
-                    <div className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
-                        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Situação da ficha">
+                    {/* Abas numa faixa que nunca quebra (rola para o lado no celular);
+                        a busca divide a linha com elas só quando cabe (xl). */}
+                    <div className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center xl:justify-between" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
+                        <div className="-mx-1 flex gap-1 overflow-x-auto px-1 scrollbar-oculta" role="tablist" aria-label="Situação da ficha">
                             {ABAS.map(([valor, rotulo]) => {
                                 const quantas = resumo?.abas?.[valor];
                                 const ativa = status === valor;
                                 return (
                                     <button key={rotulo} type="button" role="tab" aria-selected={ativa} onClick={() => trocarAba(valor)}
-                                        className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition"
+                                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition"
                                         style={ativa ? { background: p.ACCENT, color: '#fff' } : { color: p.MUTED }}>
                                         {rotulo}
                                         {!!quantas && <span className="rounded-full px-1.5 text-xs tabular-nums" style={ativa ? { background: '#ffffff33' } : { background: p.BORDER, color: p.TEXT }}>{quantas}</span>}
@@ -479,33 +481,34 @@ export default function Fichas({ linkPublico, abaInicial }: Props) {
                                 );
                             })}
                         </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <form className="flex gap-2" onSubmit={e => { e.preventDefault(); setTermo(busca.trim()); setPagina(1); }}>
+                        <div className="flex min-w-0 items-center gap-2">
+                            <form className="flex min-w-0 flex-1 gap-2 xl:flex-none" onSubmit={e => { e.preventDefault(); setTermo(busca.trim()); setPagina(1); }}>
                                 <label className="sr-only" htmlFor="fichas-busca">Buscar fichas</label>
                                 <input id="fichas-busca" type="search" placeholder="Fornecedor, produto, comprador, EAN…" value={busca} onChange={e => setBusca(e.target.value)}
-                                    className="w-56 rounded-md px-2.5 py-1.5 text-sm outline-none" style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
-                                <button type="submit" className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
-                                    <Icone path={I.buscar} className="h-4 w-4" /> Buscar
+                                    className="min-w-0 flex-1 rounded-md px-2.5 py-1.5 text-sm outline-none xl:w-72 xl:flex-none" style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
+                                <button type="submit" aria-label="Buscar" className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                                    <Icone path={I.buscar} className="h-4 w-4" /> <span className="hidden sm:inline">Buscar</span>
                                 </button>
                             </form>
-                            <button type="button" onClick={atualizarAgora} disabled={atualizando} title="A lista também se atualiza sozinha a cada 30 segundos e quando você volta para esta aba."
-                                className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm disabled:opacity-60" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
-                                <Icone path={I.atualizar} className={`h-4 w-4 ${atualizando ? 'motion-safe:animate-spin' : ''}`} /> Atualizar
+                            <button type="button" onClick={atualizarAgora} disabled={atualizando} aria-label="Atualizar"
+                                title={`A lista também se atualiza sozinha a cada 30 segundos e quando você volta para esta aba.${atualizadaEm ? ` Atualizada às ${atualizadaEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` : ''}`}
+                                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm disabled:opacity-60" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                                <Icone path={I.atualizar} className={`h-4 w-4 ${atualizando ? 'motion-safe:animate-spin' : ''}`} /> <span className="hidden sm:inline">Atualizar</span>
                             </button>
-                            {atualizadaEm && <span className="text-xs" style={{ color: p.MUTED }}>Atualizada às {atualizadaEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>}
+                            {atualizadaEm && <span className="hidden shrink-0 whitespace-nowrap text-xs md:inline" style={{ color: p.MUTED }}>Atualizada às {atualizadaEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>}
                         </div>
                     </div>
 
                     {abaAberta && (
-                        <div className="flex flex-wrap items-center gap-2 px-4 py-3" role="group" aria-label="Filtrar pelo parecer do comprador" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
-                            <span className="text-xs font-medium" style={{ color: p.MUTED }}>Parecer do comprador:</span>
+                        <div className="flex items-center gap-2 overflow-x-auto px-4 py-3 scrollbar-oculta" role="group" aria-label="Filtrar pelo parecer do comprador" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
+                            <span className="shrink-0 whitespace-nowrap text-xs font-medium" style={{ color: p.MUTED }}>Parecer do comprador:</span>
                             {filtrosParecer(comprador).map(([valor, rotulo]) => {
                                 const quantas = valor ? resumo?.pareceres?.[valor] : resumo?.pareceres?.todas;
                                 const ativo = parecerFiltro === valor;
                                 const cor = valor === 'pode' ? p.GREEN : valor === 'nao' ? p.RED : p.ACCENT;
                                 return (
                                     <button key={valor || 'todas'} type="button" aria-pressed={ativo} onClick={() => { setParecerFiltro(valor); setPagina(1); }}
-                                        className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition"
+                                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition"
                                         style={ativo ? { background: cor + '1f', color: cor, border: `1px solid ${cor}66` } : { color: p.MUTED, border: `1px solid ${p.BORDER}` }}>
                                         {rotulo}{quantas !== undefined && <span className="tabular-nums">{quantas}</span>}
                                     </button>

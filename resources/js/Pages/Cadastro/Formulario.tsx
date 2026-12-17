@@ -116,16 +116,16 @@ export default function Formulario({ config: inicial, camposPadrao }: { config: 
                 </section>
 
                 <section className="rounded-xl" style={cartao}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
+                    <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
                         <h2 className="text-sm font-semibold" style={{ color: p.TEXT }}>Campos do formulário</h2>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex gap-2">
                             {removidos.length > 0 && (
-                                <select aria-label="Restaurar campo original" value="" onChange={e => restaurar(e.target.value)} className="rounded-md px-2.5 py-1.5 text-sm" style={estiloEntrada}>
+                                <select aria-label="Restaurar campo original" value="" onChange={e => restaurar(e.target.value)} className="min-w-0 flex-1 rounded-md px-2.5 py-1.5 text-sm sm:flex-none" style={estiloEntrada}>
                                     <option value="">Restaurar campo original…</option>
                                     {removidos.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
                                 </select>
                             )}
-                            <button type="button" onClick={adicionar} disabled={config.campos.length >= 32} className="rounded-md px-3 py-1.5 text-sm disabled:opacity-50" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                            <button type="button" onClick={adicionar} disabled={config.campos.length >= 32} className="shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm disabled:opacity-50" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
                                 Adicionar campo
                             </button>
                         </div>
@@ -145,7 +145,7 @@ export default function Formulario({ config: inicial, camposPadrao }: { config: 
                                         <label className="block"><Rotulo>Nome do campo</Rotulo>
                                             <input required maxLength={80} value={c.label} onChange={e => mudar(i, { label: e.target.value })} className={entrada} style={estiloEntrada} />
                                         </label>
-                                        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                                        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 xl:flex xl:flex-wrap">
                                             <Marca checked={!!c.required} onChange={v => mudar(i, { required: v })}>Obrigatório</Marca>
                                             <Marca checked={!!c.important} onChange={v => mudar(i, { important: v })}>Destaque</Marca>
                                             <Marca checked={!!c.fullRow} onChange={v => mudar(i, { fullRow: v })}>Linha inteira</Marca>

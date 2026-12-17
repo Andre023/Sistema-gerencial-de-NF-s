@@ -82,13 +82,16 @@ export default function Relatorios({ visao, lojas, tipos, inicial }: { visao: st
 
                 <Cartao>
                     <FiltrosCompras valor={filtros} aoAplicar={setFiltros} carregando={carregando} lojas={lojas} tipos={tipos} />
-                    <div className="mt-4 flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-medium" style={{ color: p.MUTED }}>Visualizar como</span>
-                        {Object.entries(TITULOS).map(([k, r]) => (
-                            <button key={k} type="button" aria-pressed={tipo === k} onClick={() => setTipo(k)}
-                                className="rounded-md px-3 py-1.5 text-sm font-medium"
-                                style={tipo === k ? { background: p.ACCENT, color: '#fff' } : { color: p.TEXT, border: `1px solid ${p.BORDER}` }}>{r}</button>
-                        ))}
+                    {/* Controle segmentado numa linha só (rola para o lado no celular). */}
+                    <div className="mt-4 flex items-center gap-3 overflow-x-auto scrollbar-oculta">
+                        <span className="shrink-0 text-xs font-medium" style={{ color: p.MUTED }}>Visualizar como</span>
+                        <div className="inline-flex shrink-0 gap-0.5 rounded-lg p-0.5" role="group" aria-label="Visualizar como" style={{ background: p.HOVER_ROW, border: `1px solid ${p.BORDER}` }}>
+                            {Object.entries(TITULOS).map(([k, r]) => (
+                                <button key={k} type="button" aria-pressed={tipo === k} onClick={() => setTipo(k)}
+                                    className="whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition"
+                                    style={tipo === k ? { background: p.ACCENT, color: '#fff' } : { color: p.TEXT }}>{r}</button>
+                            ))}
+                        </div>
                     </div>
                 </Cartao>
 
