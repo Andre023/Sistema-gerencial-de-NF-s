@@ -350,7 +350,7 @@ export default function Index({
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-[380px_minmax(0,1fr)] gap-5 items-start">
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(360px,32%)_minmax(0,1fr)] 2xl:grid-cols-[minmax(420px,28%)_minmax(0,1fr)] gap-5 items-start">
 
                     {/* ── Coluna da esquerda: os dados e o texto ── */}
                     <div className="space-y-5">
@@ -440,20 +440,21 @@ export default function Index({
                                 </p>
                             )}
 
-                            <div className="flex flex-wrap items-center gap-2 mt-3">
+                            {/* Arquivo e botões numa linha só: o nome do arquivo encolhe, os botões não. */}
+                            <div className="flex items-center gap-2 mt-3">
                                 <input
                                     ref={campoArquivo}
                                     type="file"
                                     accept=".xlsx"
                                     onChange={e => { setPlanilha(e.target.files?.[0] ?? null); setErroPlanilha(''); }}
-                                    className="block w-full text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:cursor-pointer"
+                                    className="block min-w-0 flex-1 truncate text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:cursor-pointer"
                                     style={{ color: p.MUTED }}
                                 />
 
                                 <button
                                     onClick={enviarPlanilha}
                                     disabled={!planilha || ocupado}
-                                    className="text-sm font-medium px-3 py-2 rounded-lg transition disabled:opacity-40"
+                                    className="shrink-0 whitespace-nowrap text-sm font-medium px-3 py-2 rounded-lg transition disabled:opacity-40"
                                     style={{ background: p.ACCENT, color: '#fff' }}
                                 >
                                     {ocupado && planilha ? 'Lendo…' : base ? 'Substituir base' : 'Enviar planilha'}
@@ -463,7 +464,7 @@ export default function Index({
                                     <button
                                         onClick={removerBase}
                                         disabled={ocupado}
-                                        className="text-xs px-2.5 py-2 rounded-lg transition disabled:opacity-40"
+                                        className="shrink-0 whitespace-nowrap text-xs px-2.5 py-2 rounded-lg transition disabled:opacity-40"
                                         style={{ color: p.RED, border: `1px solid ${p.RED}55` }}
                                     >
                                         Remover
@@ -483,13 +484,14 @@ export default function Index({
                                 acima — clique para inserir no ponto do cursor.
                             </p>
 
-                            <div className="flex flex-wrap gap-1.5 mb-2.5">
+                            {/* Os três marcadores numa linha só (rola para o lado se a coluna estreitar). */}
+                            <div className="flex gap-1.5 mb-2.5 overflow-x-auto scrollbar-oculta">
                                 {Object.values(MARCADORES).map(marcador => (
                                     <button
                                         key={marcador}
                                         type="button"
                                         onClick={() => inserirMarcador(marcador)}
-                                        className="text-xs px-1.5 py-1 rounded transition"
+                                        className="shrink-0 whitespace-nowrap text-xs px-1.5 py-1 rounded transition"
                                         style={{
                                             background: isDark ? 'rgba(47,129,247,0.12)' : '#eaf2ff',
                                             color: p.ACCENT,
@@ -511,41 +513,44 @@ export default function Index({
                                 style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }}
                             />
 
-                            <div className="flex flex-wrap items-center gap-2 mt-3">
-                                <button
-                                    onClick={salvarTexto}
-                                    disabled={ocupado || !textoMudou}
-                                    className="text-sm font-medium px-3 py-2 rounded-lg transition disabled:opacity-40"
-                                    style={{ background: p.ACCENT, color: '#fff' }}
-                                >
-                                    Salvar meu texto
-                                </button>
-
-                                {confirmandoRestauro ? (
-                                    <span className="flex items-center gap-2 text-xs" style={{ color: p.MUTED }}>
-                                        Apagar o seu texto salvo?
-                                        <button onClick={restaurarTexto} className="px-2 py-1 rounded-md" style={{ color: p.RED, border: `1px solid ${p.RED}55` }}>
-                                            Sim, restaurar
-                                        </button>
-                                        <button onClick={() => setConfirmandoRestauro(false)} className="px-2 py-1 rounded-md" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
-                                            Não
-                                        </button>
-                                    </span>
-                                ) : (
+                            {/* O estado do texto fica colado no campo; os dois botões dividem a
+                                linha em partes iguais. Confirmar a restauração troca a linha
+                                inteira por uma pergunta, em vez de espremer tudo junto. */}
+                            <p className="mt-1.5 text-right text-xs" style={{ color: textoMudou ? p.AMBER : p.MUTED }}>
+                                {textoMudou ? 'não salvo' : temPerfil ? 'seu texto salvo' : 'texto padrão'}
+                            </p>
+                            {confirmandoRestauro ? (
+                                <div className="mt-2 flex items-center gap-2 rounded-lg px-3 py-2" role="alertdialog" aria-label="Restaurar o texto padrão"
+                                    style={{ background: p.RED + '0d', border: `1px solid ${p.RED}33` }}>
+                                    <span className="min-w-0 flex-1 text-xs" style={{ color: p.TEXT }}>Apagar o seu texto salvo?</span>
+                                    <button onClick={() => setConfirmandoRestauro(false)} className="shrink-0 rounded-md px-2.5 py-1.5 text-xs" style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                                        Não
+                                    </button>
+                                    <button onClick={restaurarTexto} className="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium" style={{ color: p.RED, border: `1px solid ${p.RED}55` }}>
+                                        Sim, restaurar
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="mt-2 grid grid-cols-2 gap-2">
+                                    <button
+                                        onClick={salvarTexto}
+                                        disabled={ocupado || !textoMudou}
+                                        className="whitespace-nowrap text-sm font-medium px-3 py-2 rounded-lg transition disabled:opacity-40"
+                                        style={{ background: p.ACCENT, color: '#fff' }}
+                                    >
+                                        Salvar meu texto
+                                    </button>
                                     <button
                                         onClick={() => (temPerfil ? setConfirmandoRestauro(true) : setTexto(padrao))}
                                         disabled={ocupado || (!temPerfil && texto === padrao)}
-                                        className="text-sm px-3 py-2 rounded-lg transition disabled:opacity-40"
+                                        title="Restaurar texto padrão"
+                                        className="whitespace-nowrap text-sm px-3 py-2 rounded-lg transition disabled:opacity-40"
                                         style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}
                                     >
-                                        Restaurar texto padrão
+                                        Restaurar padrão
                                     </button>
-                                )}
-
-                                <span className="text-xs ml-auto" style={{ color: textoMudou ? p.AMBER : p.MUTED }}>
-                                    {textoMudou ? 'não salvo' : temPerfil ? 'seu texto salvo' : 'texto padrão'}
-                                </span>
-                            </div>
+                                </div>
+                            )}
                         </section>
                     </div>
 
@@ -590,12 +595,14 @@ export default function Index({
                                 </div>
                             </div>
 
-                            <div className="px-4 py-3 flex flex-wrap items-center gap-2"
+                            {/* Os dois botões andam juntos; o aviso ao lado é texto e pode quebrar. */}
+                            <div className="px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center"
                                 style={{ borderTop: `1px solid ${p.BORDER}` }}>
+                                <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex">
                                 <button
                                     onClick={baixar}
                                     disabled={!completo || ocupado}
-                                    className="inline-flex items-center gap-2 text-sm font-medium px-4 py-2.5 rounded-lg transition disabled:opacity-40"
+                                    className="inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium px-4 py-2.5 rounded-lg transition disabled:opacity-40"
                                     style={{ background: p.GREEN, color: '#fff' }}
                                 >
                                     <Icone path="M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
@@ -605,14 +612,15 @@ export default function Index({
                                 <button
                                     onClick={copiar}
                                     disabled={!completo}
-                                    className="text-sm px-3.5 py-2.5 rounded-lg transition disabled:opacity-40"
+                                    className="whitespace-nowrap text-sm px-3.5 py-2.5 rounded-lg transition disabled:opacity-40"
                                     style={{ color: p.TEXT, border: `1px solid ${p.BORDER}` }}
                                 >
                                     {copiado ? 'Copiado!' : 'Copiar texto'}
                                 </button>
+                                </div>
 
                                 {!completo && (
-                                    <span className="text-xs" style={{ color: p.MUTED }}>
+                                    <span className="min-w-0 text-xs" style={{ color: p.MUTED }}>
                                         Falta preencher fornecedor, faturamento e investimento.
                                     </span>
                                 )}

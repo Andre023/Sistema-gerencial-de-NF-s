@@ -72,22 +72,24 @@ export default function PainelRelatorio({ title, subtitle = '', rows, columns, d
 
     return (
         <section className="rounded-xl" style={{ background: p.SURFACE, border: borda }} aria-label={`Configurar ${title}`}>
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5" style={{ borderBottom: borda }}>
+            <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5" style={{ borderBottom: borda }}>
                 <div className="min-w-0">
                     <h2 className="text-sm font-semibold" style={{ color: p.TEXT }}>{title}</h2>
                     <p className="text-xs" style={{ color: p.MUTED }}>{escolhidas.length} de {encontradas.length} registros selecionados{subtitle ? ` · ${subtitle}` : ''}</p>
                 </div>
-                <div className="flex gap-2">
-                    <Botao icone={ICONES.baixar} disabled={bloqueado} onClick={() => baixar('xlsx')}>{gerando === 'xlsx' ? 'Preparando…' : 'Baixar Excel'}</Botao>
-                    <Botao primario icone={ICONES.baixar} disabled={bloqueado} onClick={() => baixar('pdf')}>{gerando === 'pdf' ? 'Preparando…' : 'Baixar PDF'}</Botao>
+                <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex">
+                    <Botao icone={ICONES.baixar} disabled={bloqueado} onClick={() => baixar('xlsx')} className="whitespace-nowrap">{gerando === 'xlsx' ? 'Preparando…' : 'Baixar Excel'}</Botao>
+                    <Botao primario icone={ICONES.baixar} disabled={bloqueado} onClick={() => baixar('pdf')} className="whitespace-nowrap">{gerando === 'pdf' ? 'Preparando…' : 'Baixar PDF'}</Botao>
                 </div>
             </div>
 
             <div className="space-y-3 px-4 py-4 sm:px-5">
                 {erro && <Aviso>{erro}</Aviso>}
                 <form onSubmit={aplicar} className="space-y-3">
-                    <div className="flex flex-wrap items-end gap-3">
-                        <Campo rotulo="Buscar neste resultado" className="min-w-[14rem] flex-1">
+                    {/* Grade: a busca ocupa o que sobra, as datas têm largura de data e os
+                        botões ficam juntos no fim da linha (ou embaixo, alinhados, quando falta espaço). */}
+                    <div className={`grid grid-cols-1 items-end gap-3 sm:grid-cols-2 ${temData ? 'xl:grid-cols-[minmax(0,1fr)_repeat(2,minmax(9.5rem,11rem))_auto]' : 'lg:grid-cols-[minmax(0,1fr)_auto]'}`}>
+                        <Campo rotulo="Buscar neste resultado" className={temData ? 'sm:col-span-2 xl:col-span-1' : ''}>
                             <input value={rascunho.search} onChange={e => setRascunho(a => ({ ...a, search: e.target.value }))} placeholder="Produto, fornecedor ou número" className={classeEntrada} style={estiloEntrada(p)} />
                         </Campo>
                         {temData && (
@@ -96,12 +98,16 @@ export default function PainelRelatorio({ title, subtitle = '', rows, columns, d
                                 <Campo rotulo="Data final da seleção"><input type="date" value={rascunho.dateRange.to || ''} onChange={e => mudarRascunho('dateRange', 'to', e.target.value)} className={classeEntrada} style={estiloEntrada(p)} /></Campo>
                             </>
                         )}
-                        <button type="submit" disabled={datasInvalidas} className="rounded-md px-3 py-2 text-sm font-medium text-white disabled:opacity-50" style={{ background: p.ACCENT }}>Aplicar filtros na tabela</button>
-                        <Botao onClick={limpar}>Limpar filtros</Botao>
+                        <div className={`grid grid-cols-2 gap-2 sm:flex sm:justify-end ${temData ? 'sm:col-span-2 xl:col-span-1' : 'lg:col-span-1'}`}>
+                            <Botao onClick={limpar} className="whitespace-nowrap">Limpar filtros</Botao>
+                            <button type="submit" disabled={datasInvalidas}
+                                className="whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                                style={{ background: p.ACCENT, outlineColor: p.ACCENT }}>Aplicar filtros na tabela</button>
+                        </div>
                     </div>
                     <details>
                         <summary className="cursor-pointer text-sm font-medium" style={{ color: p.TEXT }}>Filtrar por campo</summary>
-                        <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                        <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
                             {columns.map(c => (
                                 <Campo key={c.key} rotulo={c.label}>
                                     <input aria-label={`Filtrar ${c.label}`} value={rascunho.filters[c.key] || ''} onChange={e => mudarRascunho('filters', c.key, e.target.value)} placeholder="Contém…" className={classeEntrada} style={estiloEntrada(p)} />
@@ -120,9 +126,10 @@ export default function PainelRelatorio({ title, subtitle = '', rows, columns, d
                         <Botao onClick={() => setSelecionadas(columns.map(c => c.key))}>Todas as colunas</Botao>
                         <Botao onClick={() => setSelecionadas([])}>Nenhuma coluna</Botao>
                     </div>
-                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
+                    {/* Colunas em grade (alinhadas), não em fileira torta. */}
+                    <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-7">
                         {columns.map(c => (
-                            <label key={c.key} className="flex items-center gap-1.5 text-sm" style={{ color: p.TEXT }}>
+                            <label key={c.key} className="flex min-w-0 items-center gap-1.5 text-sm" style={{ color: p.TEXT }}>
                                 <input type="checkbox" checked={selecionadas.includes(c.key)} style={{ accentColor: p.ACCENT }}
                                     onChange={() => setSelecionadas(a => (a.includes(c.key) ? a.filter(k => k !== c.key) : [...a, c.key]))} />
                                 {c.label}
@@ -181,9 +188,9 @@ export default function PainelRelatorio({ title, subtitle = '', rows, columns, d
                 </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs" style={{ borderTop: borda, color: p.MUTED }}>
+            <div className="flex flex-col gap-3 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between" style={{ borderTop: borda, color: p.MUTED }}>
                 <span>A prévia mostra {POR_PAGINA} linhas por página. O arquivo inclui todos os registros selecionados.</span>
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center justify-end gap-2">
                     <Botao disabled={atual <= 1} onClick={() => setPagina(atual - 1)}>Anterior</Botao>
                     <span className="tabular-nums">{atual} / {totalPaginas}</span>
                     <Botao disabled={atual >= totalPaginas} onClick={() => setPagina(atual + 1)}>Próxima</Botao>

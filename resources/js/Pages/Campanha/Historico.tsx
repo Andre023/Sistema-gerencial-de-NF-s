@@ -77,12 +77,14 @@ export default function Historico() {
                     acoes={<LinkBotao href={route('campanha.notas.nova')} primario icone={ICONES.mais}>Nova nota</LinkBotao>} />
                 {erro && <Aviso>{erro}</Aviso>}
                 <Cartao>
-                    <form onSubmit={aplicar} className="flex flex-wrap items-end gap-3">
-                        <Campo rotulo="Pesquisar" className="min-w-[14rem] flex-1"><input value={rascunho.q} placeholder="NF-e, fornecedor, CNPJ ou produto" onChange={e => setRascunho(r => ({ ...r, q: e.target.value }))} {...entrada} /></Campo>
+                    <form onSubmit={aplicar} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_repeat(2,minmax(9.5rem,11rem))_auto]">
+                        <Campo rotulo="Pesquisar" className="sm:col-span-2 lg:col-span-1"><input value={rascunho.q} placeholder="NF-e, fornecedor, CNPJ ou produto" onChange={e => setRascunho(r => ({ ...r, q: e.target.value }))} {...entrada} /></Campo>
                         <Campo rotulo="De"><input type="date" value={rascunho.inicio} onChange={e => setRascunho(r => ({ ...r, inicio: e.target.value }))} {...entrada} /></Campo>
                         <Campo rotulo="Até"><input type="date" value={rascunho.fim} onChange={e => setRascunho(r => ({ ...r, fim: e.target.value }))} {...entrada} /></Campo>
-                        <button type="submit" className="rounded-md px-3 py-2 text-sm font-medium text-white" style={{ background: p.ACCENT }}>Aplicar filtros</button>
-                        <Botao onClick={() => { const v = { q: '', inicio: '', fim: '' }; setRascunho(v); setFiltros(v); setPagina(1); }}>Limpar</Botao>
+                        <div className="grid grid-cols-2 gap-2 sm:col-span-2 sm:flex sm:justify-end lg:col-span-1">
+                            <Botao onClick={() => { const v = { q: '', inicio: '', fim: '' }; setRascunho(v); setFiltros(v); setPagina(1); }} className="whitespace-nowrap">Limpar</Botao>
+                            <button type="submit" className="whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium text-white transition hover:opacity-90" style={{ background: p.ACCENT }}>Aplicar filtros</button>
+                        </div>
                     </form>
                 </Cartao>
                 <Cartao titulo={carregando ? 'Consultando…' : `${dados?.total ?? 0} notas encontradas`} detalhe={`Valor que abate acordos: ${dinheiro(dados?.amount ?? 0)}`} semPadding>

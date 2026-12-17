@@ -199,11 +199,12 @@ export default function Acordos({ compradores, percentualSugerido }: { comprador
                             <input type="search" value={busca} maxLength={80} placeholder="Empresa, CNPJ/CPF, nº do acordo (#12) ou nº da nota de bonificação"
                                 onChange={e => { setBusca(e.target.value); setPagina(1); }} {...entrada} />
                         </Campo>
-                        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar por comprador">
-                            <span className="mr-1 text-xs font-medium" style={{ color: p.MUTED }}>Comprador</span>
+                        {/* Uma linha só, que rola para o lado quando há muitos compradores. */}
+                        <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 scrollbar-oculta" role="group" aria-label="Filtrar por comprador">
+                            <span className="mr-1 shrink-0 text-xs font-medium" style={{ color: p.MUTED }}>Comprador</span>
                             {[['todos', 'Todos'], ...opcoesDeComprador, ...(acordos.some(a => chaveDoComprador(a) === 'sem') ? [['sem', 'Não registrado']] : [])].map(([v, r]) => (
                                 <button key={v} type="button" aria-pressed={comprador === v} onClick={() => { setComprador(v); setPagina(1); }}
-                                    className="rounded-md px-2.5 py-1 text-xs font-medium"
+                                    className="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium"
                                     style={comprador === v ? { background: p.ACCENT, color: '#fff' } : { color: p.TEXT, border: `1px solid ${p.BORDER}` }}>{r}</button>
                             ))}
                         </div>

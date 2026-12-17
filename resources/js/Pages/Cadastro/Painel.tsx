@@ -88,10 +88,10 @@ export default function Painel({ periodos }: { periodos: number[] }) {
                             <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Painel das fichas</h1>
                             <p className="mt-1 text-sm" style={{ color: p.MUTED }}>Como o cadastro de produtos está andando: quantas fichas chegam, quanto demoram para ser tratadas e quem trata.</p>
                         </div>
-                        <div className="flex gap-1" role="group" aria-label="Período">
+                        <div className="flex max-w-full gap-1 overflow-x-auto scrollbar-oculta" role="group" aria-label="Período">
                             {[...periodos, 0].map(d => (
                                 <button key={d} type="button" aria-pressed={dias === d} onClick={() => setDias(d)}
-                                    className="rounded-md px-3 py-1.5 text-sm font-medium"
+                                    className="shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium"
                                     style={dias === d ? { background: p.ACCENT, color: '#fff' } : { color: p.MUTED, border: `1px solid ${p.BORDER}` }}>
                                     {ROTULO_PERIODO[String(d)]}
                                 </button>
