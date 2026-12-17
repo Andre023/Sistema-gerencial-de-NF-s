@@ -1,9 +1,23 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useMemo, useState } from 'react';
 import { Head, router } from '@inertiajs/react';
 import { format, parseISO } from 'date-fns';
 import Secoes, { Cartao } from '@/Components/configuracoes/Secoes';
 import { useTheme } from '@/Contexts/ThemeContext';
-import { DARK, LIGHT, Palette } from '@/lib/tema';
+import { DARK, LIGHT, PAPEL_LABEL, Palette } from '@/lib/tema';
+
+type Nivel = 'nenhum' | 'ver' | 'mexer';
+
+/** Uma conta na lista "Quem usa a aba Caminhões" (os admins ficam de fora: veem e mexem sempre). */
+interface Pessoa { id: number; nome: string; email: string; papel: string; nivel: Nivel; podeMexer: boolean }
+
+const NIVEIS: { valor: Nivel; rotulo: string }[] = [
+    { valor: 'nenhum', rotulo: 'Não vê' },
+    { valor: 'ver', rotulo: 'Só vê' },
+    { valor: 'mexer', rotulo: 'Pode mexer' },
+];
+
+/** Busca sem acento e sem diferença de maiúscula. */
+const normalizar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 interface Opcoes {
     notasNoInicio: boolean;
@@ -30,15 +44,39 @@ function Interruptor({ ligado, onMudar, p, desabilitado, rotulo }: {
 /**
  * Configurações › Caminhões — só o admin.
  *
- * As opções da tela de Caminhões (Chegadas do dia): mostrar as notas no
+ * Quem usa a aba, pessoa por pessoa (17/12/2026): não vê, só vê (e baixa a
+ * planilha) ou pode mexer (lançar caminhão, iniciar e terminar o recebimento,
+ * comentar). E as opções da tela de Caminhões (Chegadas do dia): mostrar as notas no
  * "Iniciar recebimento", não mostrar o número das notas e "começar do zero".
  * Cada mudança vale na hora para todas as telas abertas.
  */
-export default function Caminhoes({ opcoes }: { opcoes: Opcoes }) {
+export default function Caminhoes({ opcoes, pessoas, admins }: { opcoes: Opcoes; pessoas: Pessoa[]; admins: string[] }) {
     const { isDark } = useTheme();
     const p = isDark ? DARK : LIGHT;
     const [salvando, setSalvando] = useState(false);
     const [confirmandoZero, setConfirmandoZero] = useState(false);
+
+    // ── Quem usa a aba ────────────────────────────────────────────────────────
+    const [busca, setBusca] = useState('');
+    const [soLiberadas, setSoLiberadas] = useState(false);
+    const [mudando, setMudando] = useState<number | null>(null);
+
+    const liberadas = pessoas.filter(x => x.nivel !== 'nenhum').length;
+    const mexem = pessoas.filter(x => x.nivel === 'mexer').length;
+    const lista = useMemo(() => {
+        const termo = normalizar(busca.trim());
+        return pessoas.filter(x => (!soLiberadas || x.nivel !== 'nenhum') && (!termo || normalizar(`${x.nome} ${x.email}`).includes(termo)));
+    }, [pessoas, busca, soLiberadas]);
+
+    const liberar = (pessoa: Pessoa, nivel: Nivel) => {
+        if (nivel === pessoa.nivel || mudando !== null) return;
+        setMudando(pessoa.id);
+        router.post(route('configuracoes.caminhoes.acesso'), { user_id: pessoa.id, nivel }, {
+            preserveScroll: true, preserveState: true, onFinish: () => setMudando(null),
+        });
+    };
+
+    const corDoNivel = (n: Nivel) => (n === 'mexer' ? p.GREEN : n === 'ver' ? p.ACCENT : p.MUTED);
 
     const mudar = (campo: 'notasNoInicio' | 'esconderNumeros', valor: boolean) => {
         setSalvando(true);
@@ -72,6 +110,66 @@ export default function Caminhoes({ opcoes }: { opcoes: Opcoes }) {
             <Head title="Configurações — Caminhões" />
 
             <div className="space-y-5">
+                <Cartao titulo="Quem usa a aba Caminhões"
+                    descricao="Libere pessoa por pessoa. Só vê: vê a aba e baixa a planilha. Pode mexer: também lança caminhão, inicia e termina o recebimento e comenta. Vale na próxima tela que a pessoa abrir."
+                    p={p}>
+                    <p className="text-xs mb-3" style={{ color: p.MUTED }}>
+                        {admins.length > 0 && <>Administradores veem e mexem sempre ({admins.map(a => a.split(' ')[0]).join(', ')}). </>}
+                        Liberadas agora: <strong style={{ color: p.TEXT }}>{liberadas}</strong> {liberadas === 1 ? 'pessoa' : 'pessoas'}, {mexem} {mexem === 1 ? 'pode' : 'podem'} mexer.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                        <input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar pessoa…"
+                            aria-label="Buscar pessoa"
+                            className="flex-1 min-w-[12rem] rounded-lg text-sm px-3 py-2 outline-none"
+                            style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
+                        <label className="flex items-center gap-2 text-sm cursor-pointer select-none" style={{ color: p.MUTED }}>
+                            <input type="checkbox" checked={soLiberadas} onChange={e => setSoLiberadas(e.target.checked)} style={{ accentColor: p.ACCENT }} />
+                            Só as liberadas
+                        </label>
+                    </div>
+                    <ul aria-label="Pessoas">
+                        {lista.length === 0 && (
+                            <li className="text-sm text-center py-6" style={{ color: p.MUTED }}>
+                                {soLiberadas && !busca ? 'Ninguém liberado ainda.' : 'Ninguém com esse nome.'}
+                            </li>
+                        )}
+                        {lista.map(pessoa => (
+                            <li key={pessoa.id} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 py-2.5"
+                                style={{ borderTop: `1px solid ${p.BORDER}` }}>
+                                <div className="flex-1 min-w-0">
+                                    <div className="text-sm font-medium truncate" style={{ color: p.TEXT }}>{pessoa.nome}</div>
+                                    <div className="text-xs truncate" style={{ color: p.MUTED }}>
+                                        {PAPEL_LABEL[pessoa.papel] ?? pessoa.papel} · {pessoa.email}
+                                    </div>
+                                </div>
+                                <div role="group" aria-label={`Aba Caminhões para ${pessoa.nome}`}
+                                    className="inline-flex shrink-0 rounded-lg overflow-hidden self-start sm:self-auto"
+                                    style={{ border: `1px solid ${p.BORDER}`, opacity: mudando === pessoa.id ? 0.6 : 1 }}>
+                                    {NIVEIS.map((n, i) => {
+                                        const on = pessoa.nivel === n.valor;
+                                        const bloqueado = n.valor === 'mexer' && !pessoa.podeMexer;
+                                        return (
+                                            <button key={n.valor} type="button" aria-pressed={on}
+                                                disabled={bloqueado || mudando !== null}
+                                                title={bloqueado ? 'Visitante só olha: no máximo "Só vê".' : undefined}
+                                                onClick={() => liberar(pessoa, n.valor)}
+                                                className="px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition disabled:cursor-not-allowed"
+                                                style={{
+                                                    background: on ? corDoNivel(n.valor) : 'transparent',
+                                                    color: on ? '#fff' : bloqueado ? p.MUTED : p.TEXT,
+                                                    borderLeft: i ? `1px solid ${p.BORDER}` : undefined,
+                                                    opacity: bloqueado ? 0.45 : 1,
+                                                }}>
+                                                {n.rotulo}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </Cartao>
+
                 <Cartao titulo="Números das notas"
                     descricao="Como as notas aparecem na tela de Caminhões. Vale na hora para todas as telas abertas."
                     p={p}>

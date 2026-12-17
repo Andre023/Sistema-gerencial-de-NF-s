@@ -467,30 +467,53 @@ class User extends Authenticatable
     }
 
     /**
-     * Ver a tela de Chegadas (a planilha de chegada dos caminhões).
+     * Ver a aba Caminhões (a planilha de chegada dos caminhões).
      *
-     * Vem do perfil de acesso como as outras telas. Nenhum perfil nasce com
-     * ela: no começo só o administrador vê (decisão de 16/12/2026).
+     * Liberada PESSOA POR PESSOA em Configurações › Caminhões (pedido de
+     * 17/12/2026; antes vinha do perfil de acesso). O admin vê sempre.
      */
     public function podeUsarChegadas(): bool
     {
-        return $this->pelaTela(Telas::CHEGADAS);
+        if ($this->isAdmin()) {
+            return true;
+        }
+
+        return ! $this->ehHipermon() && $this->nivelNosCaminhoes() !== null;
     }
 
     /**
-     * Mexer nos Caminhões (iniciar o recebimento, marcar como recebida,
-     * desfazer, reabrir): "Caminhões: pode mexer" no perfil de acesso, que só
-     * vale junto com a tela Caminhões (Telas::DEPENDE_DE). O admin mexe sempre;
-     * visitante nunca (é só leitura).
+     * Mexer nos Caminhões (lançar caminhão, iniciar e terminar o recebimento,
+     * desfazer, reabrir, comentar): "Pode mexer" em Configurações › Caminhões.
+     * O admin mexe sempre; visitante nunca (é só leitura).
      *
-     * Até 17/12/2026 vinha do papel (recebimento, ou pré-lote que acumula o
-     * recebimento). Pedido do Samuell: "tem quem só vê e quem pode mexer" —
-     * agora quem decide é o perfil, como as outras telas.
+     * Histórico: até a manhã de 17/12/2026 vinha do papel (recebimento); depois
+     * do perfil ("Caminhões: pode mexer"); agora, da pessoa.
      */
     public function podeMarcarChegadas(): bool
     {
-        return $this->podeUsarChegadas() && $this->pelaTela(Telas::CHEGADAS_MEXER, soQuemAge: true);
+        if ($this->isAdmin()) {
+            return true;
+        }
+
+        return $this->ehDoTime() && $this->nivelNosCaminhoes() === CaminhaoAcesso::MEXER;
     }
+
+    /** O que a pessoa tem na aba Caminhões: 'ver', 'mexer' ou null (lido uma vez por conta carregada). */
+    public function nivelNosCaminhoes(): ?string
+    {
+        if (! $this->nivelNosCaminhoesLido) {
+            $this->nivelNosCaminhoes = $this->exists
+                ? CaminhaoAcesso::query()->where('user_id', $this->id)->value('nivel')
+                : null;
+            $this->nivelNosCaminhoesLido = true;
+        }
+
+        return in_array($this->nivelNosCaminhoes, CaminhaoAcesso::NIVEIS, true) ? $this->nivelNosCaminhoes : null;
+    }
+
+    private ?string $nivelNosCaminhoes = null;
+
+    private bool $nivelNosCaminhoesLido = false;
 
     /**
      * As seções ADMINISTRATIVAS de Configurações — Usuários, Campanha de
