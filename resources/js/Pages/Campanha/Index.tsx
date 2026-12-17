@@ -336,7 +336,7 @@ export default function Index({
         <AuthenticatedLayout header={null}>
             <Head title="Campanha" />
 
-            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 max-w-screen-2xl mx-auto transition-colors duration-200"
+            <div className="flex-1 w-full py-6 px-4 sm:px-6 lg:px-8 mx-auto transition-colors duration-200"
                 style={{ background: p.BG }}>
 
                 <div className="mb-4">

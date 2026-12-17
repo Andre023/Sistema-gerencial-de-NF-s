@@ -17,7 +17,7 @@ import { BotaoTema, MarcaSolicitacoes, useQuemEsta } from './ui';
  *
  * Nas duas, o caminho tem o botão Voltar e cada parte leva àquela tela.
  */
-export default function LayoutPublico({ titulo, caminho, children, largura = 'max-w-4xl' }: {
+export default function LayoutPublico({ titulo, caminho, children, largura = 'max-w-none' }: {
     titulo: string; caminho: Passo[]; children: ReactNode; largura?: string;
 }) {
     const { p } = usePaletas();
@@ -39,7 +39,7 @@ export default function LayoutPublico({ titulo, caminho, children, largura = 'ma
                 </div>
             }>
                 <Head title={titulo} />
-                <div className="flex-1 px-4 py-6 sm:px-6" style={{ background: p.BG }}>
+                <div className="flex-1 px-4 py-6 sm:px-6 lg:px-8" style={{ background: p.BG }}>
                     <div className={`mx-auto ${largura} space-y-5`}>{children}</div>
                 </div>
             </AuthenticatedLayout>
@@ -47,7 +47,7 @@ export default function LayoutPublico({ titulo, caminho, children, largura = 'ma
     }
 
     return (
-        <main className="min-h-screen px-4 pb-12 pt-4 sm:pt-6" style={{ background: p.BG }}>
+        <main className="min-h-screen px-4 pb-12 pt-4 sm:px-6 sm:pt-6 lg:px-8" style={{ background: p.BG }}>
             <Head title={titulo} />
             <div className={`mx-auto ${largura} space-y-5`}>
                 <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pb-1" style={{ borderBottom: `1px solid ${p.BORDER}` }}>

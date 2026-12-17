@@ -68,7 +68,7 @@ export default function Formulario({ config: inicial, camposPadrao }: { config: 
     return (
         <AuthenticatedLayout>
             <Head title="Formulário da ficha" />
-            <form onSubmit={salvar} className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+            <form onSubmit={salvar} className="mx-auto w-full space-y-5 px-4 py-6 sm:px-6 lg:px-8">
                 <header className="space-y-3">
                     <AbasCadastro atual="formulario" p={p} />
                     <div>

@@ -80,7 +80,7 @@ export default function Painel({ periodos }: { periodos: number[] }) {
     return (
         <AuthenticatedLayout>
             <Head title="Painel das fichas" />
-            <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+            <div className="mx-auto w-full space-y-5 px-4 py-6 sm:px-6 lg:px-8">
                 <header className="space-y-3">
                     <AbasCadastro atual="painel" p={p} />
                     <div className="flex flex-wrap items-end justify-between gap-3">

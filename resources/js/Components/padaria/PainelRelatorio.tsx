@@ -204,7 +204,7 @@ export function BotaoRelatorio(props: { title: string; subtitle?: string; rows: 
             {aberto && (
                 <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-2 sm:p-6" role="dialog" aria-modal="true" aria-label={props.title}>
                     <div className="fixed inset-0 bg-black/50" onClick={() => setAberto(false)} />
-                    <div className="relative w-full max-w-6xl">
+                    <div className="relative w-full max-w-[96vw]">
                         <div className="mb-2 flex justify-end">
                             <button type="button" onClick={() => setAberto(false)} className="rounded-md px-3 py-1.5 text-sm font-medium" style={{ background: p.SURFACE, color: p.TEXT }}>Fechar</button>
                         </div>
