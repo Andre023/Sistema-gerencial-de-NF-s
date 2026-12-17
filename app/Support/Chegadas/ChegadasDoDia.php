@@ -19,10 +19,14 @@ use Illuminate\Support\Collection;
  *
  * ── Uma linha por caminhão ─────────────────────────────────────────────────
  * O recebimento lança uma nota por NF; um caminhão traz uma ou várias. As
- * notas do mesmo fornecedor lançadas com até JANELA_MINUTOS de diferença uma
- * da outra viram a mesma linha. Quando o recebimento do caminhão começa, as
- * notas daquela linha ficam presas a ele (ChegadaRecebimentoNota): nota do
- * mesmo fornecedor que chegar depois vira outra linha.
+ * notas do mesmo fornecedor E DA MESMA LOJA lançadas com até JANELA_MINUTOS
+ * de diferença uma da outra viram a mesma linha. Loja diferente é sempre outro
+ * caminhão (pedido de 17/12/2026: um caminhão entregou na loja 2, a nota foi
+ * liberada, e outro do mesmo fornecedor chegou minutos depois na loja 12; as
+ * duas viravam uma linha só, "pendente", escondendo que a da loja 2 já podia
+ * ser recebida). Quando o recebimento do caminhão começa, as notas daquela
+ * linha ficam presas a ele (ChegadaRecebimentoNota): nota do mesmo fornecedor
+ * que chegar depois vira outra linha.
  *
  * O agrupamento é uma DEDUÇÃO (ninguém informa o caminhão ao lançar a nota).
  * Com a opção "mostrar as notas no Iniciar recebimento" (Configurações ›
@@ -82,7 +86,7 @@ use Illuminate\Support\Collection;
  */
 final class ChegadasDoDia
 {
-    /** Notas do mesmo fornecedor lançadas até esta distância uma da outra são o mesmo caminhão. */
+    /** Notas do mesmo fornecedor e da mesma loja lançadas até esta distância uma da outra são o mesmo caminhão. */
     public const JANELA_MINUTOS = 60;
 
     public const PENDENTE   = 'pendente';
@@ -249,9 +253,9 @@ final class ChegadasDoDia
             ->sortBy(fn(array $x) => sprintf('%012d-%012d', $x['chegou_em']->getTimestamp(), $x['nota']->id))
             ->values();
 
-        $abertos = []; // fornecedor => índice do último grupo dele em $grupos
+        $abertos = []; // fornecedor + loja => índice do último grupo deles em $grupos
         foreach ($soltas as $item) {
-            $chaveFornecedor = 'f' . ($item['nota']->fornecedor_id ?? 0);
+            $chaveFornecedor = 'f' . ($item['nota']->fornecedor_id ?? 0) . '-l' . (int) $item['nota']->loja;
             $i = $abertos[$chaveFornecedor] ?? null;
 
             if ($i !== null) {

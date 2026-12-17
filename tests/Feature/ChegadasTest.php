@@ -379,19 +379,39 @@ class ChegadasTest extends TestCase
 
     // ── Uma linha por caminhão ────────────────────────────────────────────────
 
-    public function test_notas_do_mesmo_fornecedor_perto_uma_da_outra_sao_o_mesmo_caminhao(): void
+    public function test_notas_do_mesmo_fornecedor_e_da_mesma_loja_perto_uma_da_outra_sao_o_mesmo_caminhao(): void
     {
         $this->nota($this->a, '08:00', ['loja' => 2]);
-        $this->nota($this->a, '08:40', ['loja' => 3]);   // 40 min depois: mesmo caminhão
-        $this->nota($this->b, '08:10');                  // outro fornecedor: outra linha
-        $this->nota($this->a, '10:00');                  // 80 min depois da última: outro caminhão
+        $this->nota($this->a, '08:40', ['loja' => 2]);   // 40 min depois, mesma loja: mesmo caminhão
+        $this->nota($this->a, '08:20', ['loja' => 3]);   // mesmo fornecedor, outra loja: outro caminhão
+        $this->nota($this->b, '08:10', ['loja' => 2]);   // outro fornecedor: outra linha
+        $this->nota($this->a, '10:00', ['loja' => 2]);   // 80 min depois da última: outro caminhão
 
         $linhas = $this->linhas();
         $this->assertSame(
-            [['LATICINIOS TESTE', 2], ['BISCOITOS TESTE', 1], ['LATICINIOS TESTE', 1]],
-            array_map(fn($c) => [$c['fornecedor'], count($c['notas'])], $linhas),
+            [['LATICINIOS TESTE', [2], 2], ['BISCOITOS TESTE', [2], 1], ['LATICINIOS TESTE', [3], 1], ['LATICINIOS TESTE', [2], 1]],
+            array_map(fn($c) => [$c['fornecedor'], $c['lojas'], count($c['notas'])], $linhas),
         );
-        $this->assertSame([2, 3], $linhas[0]['lojas']);
+    }
+
+    public function test_mesmo_fornecedor_em_lojas_diferentes_cada_um_com_a_sua_situacao(): void
+    {
+        // Caso real (17/12/2026): entregou na loja 2, a nota foi tratada e
+        // liberada; minutos depois, outro caminhão do mesmo fornecedor entregou
+        // na loja 12. A da loja 2 não pode ficar "pendente" por causa da 12.
+        $loja2 = $this->nota($this->a, '09:00', ['loja' => 2]);
+        $this->liberar($loja2, '09:20');
+        $this->nota($this->a, '09:25', ['loja' => 12]);
+
+        $linhas = $this->linhas();
+        $this->assertSame(
+            [[[2], 'aguardando'], [[12], 'pendente']],
+            array_map(fn($c) => [$c['lojas'], $c['estado']], $linhas),
+        );
+
+        // A da loja 2 já pode ser iniciada sozinha.
+        $this->iniciar($this->recebimento, [$loja2])->assertOk();
+        $this->assertSame(['iniciado', 'pendente'], array_column($this->linhas(), 'estado')); // em ordem de chegada
     }
 
     public function test_caminhao_so_fica_azul_quando_todas_as_notas_foram_liberadas(): void
