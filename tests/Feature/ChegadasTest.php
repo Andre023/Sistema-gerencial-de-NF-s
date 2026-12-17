@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Events\AvisosDeSetorAlterados;
 use App\Events\ChegadasAtualizadas;
+use App\Models\CaminhaoAcesso;
 use App\Models\CaminhaoComentario;
 use App\Models\CaminhaoManual;
 use App\Models\Card;
@@ -37,9 +38,9 @@ class ChegadasTest extends TestCase
     use RefreshDatabase;
 
     private User $admin;
-    private User $recebimento;      // papel recebimento, perfil com Caminhões + "pode mexer"
-    private User $recebimentoSem;   // papel recebimento, perfil padrão (sem Caminhões)
-    private User $compras;          // perfil só com Caminhões: só vê
+    private User $recebimento;      // papel recebimento, liberado: "Pode mexer"
+    private User $recebimentoSem;   // papel recebimento, não liberado
+    private User $compras;          // liberado: "Só vê"
     private User $preLote;
     private Fornecedor $a;
     private Fornecedor $b;
@@ -54,12 +55,9 @@ class ChegadasTest extends TestCase
         $this->recebimentoSem = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
         $this->preLote = User::factory()->create(['role' => User::ROLE_PRE_LOTE]);
 
-        $mexe = PerfilAcesso::create(['nome' => 'Recebimento + Caminhões', 'telas' => [Telas::NOTAS, Telas::CHEGADAS, Telas::CHEGADAS_MEXER]]);
-        $soVe = PerfilAcesso::create(['nome' => 'Compras + Caminhões', 'telas' => [Telas::NOTAS, Telas::CHEGADAS]]);
-        $this->recebimento = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
-        $this->recebimento->perfisDeAcesso()->sync([$mexe->id]);
-        $this->compras = User::factory()->create(['role' => User::ROLE_COMPRAS]);
-        $this->compras->perfisDeAcesso()->sync([$soVe->id]);
+        // A aba Caminhões é liberada por pessoa (Configurações › Caminhões).
+        $this->recebimento = $this->liberarCaminhoes(User::factory()->create(['role' => User::ROLE_RECEBIMENTO]), CaminhaoAcesso::MEXER);
+        $this->compras = $this->liberarCaminhoes(User::factory()->create(['role' => User::ROLE_COMPRAS]), CaminhaoAcesso::VER);
 
         $this->a = Fornecedor::create(['nome' => 'LATICINIOS TESTE']);
         $this->b = Fornecedor::create(['nome' => 'BISCOITOS TESTE']);
@@ -70,6 +68,13 @@ class ChegadasTest extends TestCase
         Carbon::setTestNow();
         CarbonImmutable::setTestNow();
         parent::tearDown();
+    }
+
+    private function liberarCaminhoes(User $u, string $nivel): User
+    {
+        CaminhaoAcesso::updateOrCreate(['user_id' => $u->id], ['nivel' => $nivel]);
+
+        return $u->fresh();
     }
 
     private function agora(string $quando): void
@@ -125,13 +130,15 @@ class ChegadasTest extends TestCase
 
     // ── Quem vê e quem marca ──────────────────────────────────────────────────
 
-    public function test_so_quem_tem_a_tela_no_perfil_ve_e_no_comeco_e_so_o_admin(): void
+    public function test_so_quem_foi_liberado_ve_e_no_comeco_e_so_o_admin(): void
     {
         $this->actingAs($this->admin)->get(route('chegadas.index'))
             ->assertOk()
             ->assertInertia(fn($p) => $p->component('Chegadas/Index')->where('data', '2026-12-16'));
 
-        // Perfil padrão de cada papel não traz a tela nova.
+        // A aba saiu dos perfis: nenhum perfil traz Caminhões.
+        $this->assertNotContains(Telas::CHEGADAS, Telas::chaves());
+        $this->assertNotContains(Telas::CHEGADAS_MEXER, Telas::chaves());
         foreach (PerfilAcesso::PADRAO_DOS_PAPEIS as [, $telas]) {
             $this->assertNotContains(Telas::CHEGADAS, $telas);
         }
@@ -139,9 +146,14 @@ class ChegadasTest extends TestCase
         $this->actingAs($this->recebimentoSem)->getJson(route('chegadas.dados'))->assertForbidden();
         $this->assertFalse($this->recebimentoSem->podeUsarChegadas());
 
-        // Marcada no perfil, abre.
+        // Perfil antigo com as chaves guardadas não dá mais acesso.
+        $perfil = PerfilAcesso::create(['nome' => 'Antigo', 'telas' => [Telas::NOTAS, Telas::CHEGADAS, Telas::CHEGADAS_MEXER]]);
+        $u = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
+        $u->perfisDeAcesso()->sync([$perfil->id]);
+        $this->assertFalse($u->fresh()->podeUsarChegadas());
+
+        // Liberado por pessoa, abre.
         $this->actingAs($this->recebimento)->get(route('chegadas.index'))->assertOk();
-        $this->assertContains(Telas::CHEGADAS, Telas::chaves());
     }
 
     public function test_dois_acessos_quem_so_ve_e_quem_pode_mexer(): void
@@ -149,7 +161,7 @@ class ChegadasTest extends TestCase
         $n = $this->nota($this->a, '09:00');
         $this->liberar($n);
 
-        // Só "Caminhões" no perfil: vê a aba, os dados e a planilha, mas não mexe.
+        // "Só vê": vê a aba, os dados e a planilha, mas não mexe.
         $this->assertTrue($this->compras->podeUsarChegadas());
         $this->assertFalse($this->compras->podeMarcarChegadas());
         $this->actingAs($this->compras)->get(route('chegadas.index'))->assertOk()
@@ -160,12 +172,13 @@ class ChegadasTest extends TestCase
         $this->iniciar($this->recebimentoSem, [$n])->assertForbidden();
         $this->assertSame(0, ChegadaRecebimento::count());
 
-        // "Pode mexer" vem do perfil, não do papel: o pré-lote com ele mexe;
-        // o recebimento sem ele, não; visitante nunca (é só leitura).
-        $mexe = [Telas::CHEGADAS, Telas::CHEGADAS_MEXER];
-        $this->assertTrue($this->comTelas(User::factory()->create(['role' => User::ROLE_PRE_LOTE]), $mexe)->podeMarcarChegadas());
-        $this->assertFalse($this->comTelas(User::factory()->create(['role' => User::ROLE_RECEBIMENTO]), [Telas::CHEGADAS])->podeMarcarChegadas());
-        $this->assertFalse($this->comTelas(User::factory()->create(['role' => User::ROLE_VISITANTE]), $mexe)->podeMarcarChegadas());
+        // "Pode mexer" é da pessoa, não do papel: o pré-lote liberado mexe; o
+        // recebimento com "só vê", não; visitante nunca (é só leitura).
+        $this->assertTrue($this->liberarCaminhoes(User::factory()->create(['role' => User::ROLE_PRE_LOTE]), CaminhaoAcesso::MEXER)->podeMarcarChegadas());
+        $this->assertFalse($this->liberarCaminhoes(User::factory()->create(['role' => User::ROLE_RECEBIMENTO]), CaminhaoAcesso::VER)->podeMarcarChegadas());
+        $visitante = $this->liberarCaminhoes(User::factory()->create(['role' => User::ROLE_VISITANTE]), CaminhaoAcesso::MEXER);
+        $this->assertTrue($visitante->podeUsarChegadas());
+        $this->assertFalse($visitante->podeMarcarChegadas());
         $this->assertTrue($this->admin->podeMarcarChegadas());
 
         $this->actingAs($this->recebimento)->get(route('chegadas.index'))
@@ -174,22 +187,41 @@ class ChegadasTest extends TestCase
         $this->assertSame(1, ChegadaRecebimento::count());
     }
 
-    public function test_pode_mexer_so_vale_junto_com_a_aba_caminhoes(): void
+    public function test_admin_libera_por_pessoa_em_configuracoes_caminhoes(): void
     {
-        $this->assertSame([], Telas::normalizar([Telas::CHEGADAS_MEXER]));
-        $this->assertSame([Telas::CHEGADAS, Telas::CHEGADAS_MEXER], Telas::normalizar([Telas::CHEGADAS_MEXER, Telas::CHEGADAS]));
+        $ana = User::factory()->create(['role' => User::ROLE_PRE_LOTE, 'name' => 'Ana Teste']);
+        $liberar = fn(User $quem, User $pessoa, string $nivel) => $this->actingAs($quem)
+            ->post(route('configuracoes.caminhoes.acesso'), ['user_id' => $pessoa->id, 'nivel' => $nivel]);
 
-        // Perfil antigo com "pode mexer" e sem a aba (não dá para salvar assim,
-        // mas se existisse): nem vê, nem mexe.
-        $perfil = PerfilAcesso::create(['nome' => 'Torto', 'telas' => [Telas::NOTAS, Telas::CHEGADAS_MEXER]]);
-        $u = User::factory()->create(['role' => User::ROLE_RECEBIMENTO]);
-        $u->perfisDeAcesso()->sync([$perfil->id]);
-        $this->assertFalse($u->fresh()->podeMarcarChegadas());
+        // A lista: todas as contas de gente menos os admins, com o nível de cada uma.
+        $this->actingAs($this->admin)->get(route('configuracoes.caminhoes'))->assertOk()
+            ->assertInertia(fn($p) => $p->component('Configuracoes/Caminhoes')
+                ->where('pessoas', fn($lista) => collect($lista)->firstWhere('id', $ana->id)['nivel'] === 'nenhum'
+                    && collect($lista)->firstWhere('id', $this->recebimento->id)['nivel'] === 'mexer'
+                    && collect($lista)->firstWhere('id', $this->compras->id)['nivel'] === 'ver'
+                    && ! collect($lista)->contains('id', $this->admin->id)));
 
-        $this->actingAs($this->admin)->post(route('perfis.store'), [
-            'nome' => 'Doca', 'telas' => [Telas::NOTAS, Telas::CHEGADAS_MEXER],
-        ])->assertSessionHasNoErrors();
-        $this->assertSame([Telas::NOTAS], PerfilAcesso::where('nome', 'Doca')->sole()->telas);
+        $liberar($this->admin, $ana, 'ver')->assertSessionHasNoErrors()->assertSessionHas('success');
+        $this->assertSame([true, false], [$ana->fresh()->podeUsarChegadas(), $ana->fresh()->podeMarcarChegadas()]);
+        $liberar($this->admin, $ana, 'mexer')->assertSessionHasNoErrors();
+        $this->assertSame([true, true], [$ana->fresh()->podeUsarChegadas(), $ana->fresh()->podeMarcarChegadas()]);
+        $this->assertSame($this->admin->id, CaminhaoAcesso::where('user_id', $ana->id)->value('liberado_por'));
+        $liberar($this->admin, $ana, 'nenhum')->assertSessionHasNoErrors();
+        $this->assertFalse($ana->fresh()->podeUsarChegadas());
+        $this->assertSame(0, CaminhaoAcesso::where('user_id', $ana->id)->count());
+
+        // Só o admin libera; visitante no máximo "só vê"; admin não precisa.
+        $liberar($this->recebimento, $ana, 'ver')->assertForbidden();
+        $visitante = User::factory()->create(['role' => User::ROLE_VISITANTE]);
+        $liberar($this->admin, $visitante, 'mexer')->assertSessionHasErrors('nivel');
+        $liberar($this->admin, $visitante, 'ver')->assertSessionHasNoErrors();
+        $liberar($this->admin, $this->admin, 'ver')->assertSessionHasErrors('nivel');
+        $liberar($this->admin, $ana, 'tudo')->assertSessionHasErrors('nivel');
+
+        // A conta apagada leva a liberação junto.
+        $liberar($this->admin, $ana, 'mexer');
+        $ana->delete();
+        $this->assertSame(0, CaminhaoAcesso::where('user_id', $ana->id)->count());
     }
 
     // ── Fase 1: sozinha, pelas notas ──────────────────────────────────────────
@@ -899,7 +931,7 @@ class ChegadasTest extends TestCase
         $c = CaminhaoComentario::sole();
         $apagar = fn(User $quem) => $this->actingAs($quem)->postJson(route('chegadas.comentario.apagar', $c));
 
-        $outro = $this->comTelas(User::factory()->create(['role' => User::ROLE_PRE_LOTE]), [Telas::CHEGADAS, Telas::CHEGADAS_MEXER]);
+        $outro = $this->liberarCaminhoes(User::factory()->create(['role' => User::ROLE_PRE_LOTE]), CaminhaoAcesso::MEXER);
         $apagar($outro)->assertStatus(409);
         $apagar($this->compras)->assertForbidden();
         $this->assertCount(1, $this->linhaDe($this->a)['comentarios']);

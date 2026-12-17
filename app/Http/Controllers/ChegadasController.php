@@ -33,9 +33,9 @@ use Symfony\Component\HttpFoundation\Response as RespostaHttp;
  * sozinha das notas — aqui ninguém mexe nela. Fase 2 (recebimento iniciado,
  * nota recebida) é marcada por quem está no recebimento.
  *
- * Quem vê: quem tem a tela "Caminhões" no perfil de acesso. Quem mexe
- * (Fase 2, lançar caminhão à mão, comentar): quem tem também "Caminhões: pode
- * mexer" (e o admin).
+ * Quem vê e quem mexe (Fase 2, lançar caminhão à mão, comentar): liberado
+ * pessoa por pessoa em Configurações › Caminhões ("Só vê" / "Pode mexer");
+ * o admin vê e mexe sempre.
  */
 class ChegadasController extends Controller
 {

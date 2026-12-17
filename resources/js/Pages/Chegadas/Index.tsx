@@ -16,8 +16,9 @@ import { Card, Fornecedor } from '@/types';
  * Fase 1 (nota): sai sozinha da tela de Notas. Lançar nota como "Caminhão na
  * porta" → nota pendente (amarelo); o pré-lote liberar → aguardando
  * recebimento (azul); cancelar → recusada ou recolhida (vermelho).
- * Fase 2 (recebimento): quem tem "Caminhões: pode mexer" no perfil de acesso
- * marca o início (salmão) e o fim (verde); quem só tem "Caminhões" só vê.
+ * Fase 2 (recebimento): quem tem "Pode mexer" (liberado por pessoa em
+ * Configurações › Caminhões) marca o início (salmão) e o fim (verde); quem tem
+ * "Só vê", só vê.
  * Só entra caminhão que o recebimento lançou (ver ChegadasDoDia).
  *
  * 17/12/2026: "Lançar caminhão" (sem nota, entra como aguardando recebimento)

@@ -244,8 +244,8 @@ class PerfisDeAcessoTest extends TestCase
     public function test_admin_cria_edita_e_exclui_perfil(): void
     {
         $this->actingAs($this->admin)->get(route('perfis.index'))->assertOk()
-            // 10 desde 16/12/2026: entrou "Chegadas"; 11 desde 17/12: "Caminhões: pode mexer".
-            ->assertInertia(fn ($page) => $page->component('Configuracoes/Perfis')->has('telas', 11));
+            // 9: Caminhões saiu dos perfis em 17/12/2026 (é liberada por pessoa em Configurações › Caminhões).
+            ->assertInertia(fn ($page) => $page->component('Configuracoes/Perfis')->has('telas', 9));
 
         $this->actingAs($this->admin)->post(route('perfis.store'), [
             'nome' => 'Compras', 'telas' => ['solicitacoes', 'notas', 'inventada'],

@@ -119,9 +119,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // ── Chegadas (a planilha de chegada dos caminhões) ─────────────────────────
-    // Ver: quem tem a tela no perfil de acesso (no começo, só o admin). As
-    // ações da Fase 2 conferem 'marcar-chegadas' ("Caminhões: pode mexer" no
-    // perfil) no controller; sem ele, a pessoa só vê.
+    // Ver: quem foi liberado em Configurações › Caminhões (e o admin). As
+    // ações conferem 'marcar-chegadas' ("Pode mexer", liberado por pessoa em
+    // Configurações › Caminhões) no controller; sem ele, a pessoa só vê.
     Route::middleware(TelaLiberada::class . ':usar-chegadas')->prefix('chegadas')->name('chegadas.')->group(function () {
         Route::get('/',       [ChegadasController::class, 'index'])->name('index');
         Route::get('/dados',  [ChegadasController::class, 'dados'])->name('dados');
@@ -434,6 +434,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/caminhoes',          [\App\Http\Controllers\CaminhoesController::class, 'index'])->name('caminhoes');
         Route::patch('/caminhoes',        [\App\Http\Controllers\CaminhoesController::class, 'update'])->name('caminhoes.update');
         Route::post('/caminhoes/comeco',  [\App\Http\Controllers\CaminhoesController::class, 'comeco'])->name('caminhoes.comeco');
+        // Quem usa a aba Caminhões, pessoa por pessoa (17/12/2026).
+        Route::post('/caminhoes/acesso',  [\App\Http\Controllers\CaminhoesController::class, 'acesso'])->name('caminhoes.acesso');
 
         // Conferentes: quem recebe os caminhões (o "Iniciar recebimento" de Chegadas escolhe daqui)
         Route::get('/conferentes',                  [\App\Http\Controllers\ConferentesController::class, 'index'])->name('conferentes');

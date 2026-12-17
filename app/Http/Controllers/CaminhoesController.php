@@ -3,26 +3,81 @@
 namespace App\Http\Controllers;
 
 use App\Events\ChegadasAtualizadas;
+use App\Models\CaminhaoAcesso;
+use App\Models\User;
 use App\Support\Chegadas\OpcoesDosCaminhoes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
  * Configurações › Caminhões — só o admin (o Gate está no grupo de rotas).
  *
- * As opções da tela de Caminhões (ver OpcoesDosCaminhoes): mostrar as notas
- * no "Iniciar recebimento", não mostrar o número das notas e "começar do
- * zero". Cada mudança avisa as telas abertas, que buscam a lista de novo.
+ * Quem usa a aba, pessoa por pessoa (17/12/2026): não vê, só vê ou pode
+ * mexer (CaminhaoAcesso). E as opções da tela (ver OpcoesDosCaminhoes):
+ * mostrar as notas no "Iniciar recebimento", não mostrar o número das notas e
+ * "começar do zero". Cada mudança de opção avisa as telas abertas.
  */
 class CaminhoesController extends Controller
 {
     public function index(): Response
     {
+        $niveis = CaminhaoAcesso::query()->pluck('nivel', 'user_id');
+
         return Inertia::render('Configuracoes/Caminhoes', [
-            'opcoes' => OpcoesDosCaminhoes::paraTela(),
+            'opcoes'  => OpcoesDosCaminhoes::paraTela(),
+            // Todas as contas de gente, menos os admins (veem e mexem sempre).
+            'pessoas' => User::query()
+                ->whereNotIn('role', [User::ROLE_ADMIN, User::ROLE_SISTEMA])
+                ->orderBy('name')
+                ->get(['id', 'name', 'email', 'role'])
+                ->map(fn(User $u) => [
+                    'id'        => $u->id,
+                    'nome'      => $u->name,
+                    'email'     => $u->email,
+                    'papel'     => $u->role,
+                    'nivel'     => in_array($niveis[$u->id] ?? null, CaminhaoAcesso::NIVEIS, true) ? $niveis[$u->id] : 'nenhum',
+                    // Visitante é só leitura: no máximo "só vê".
+                    'podeMexer' => $u->role !== User::ROLE_VISITANTE,
+                ])->values(),
+            'admins'  => User::query()->where('role', User::ROLE_ADMIN)->orderBy('name')->pluck('name'),
         ]);
+    }
+
+    /** Libera (só vê / pode mexer) ou tira a aba Caminhões de uma pessoa. */
+    public function acesso(Request $request): RedirectResponse
+    {
+        $dados = $request->validate([
+            'user_id' => ['required', 'integer', Rule::exists('users', 'id')],
+            'nivel'   => ['required', Rule::in(['nenhum', ...CaminhaoAcesso::NIVEIS])],
+        ]);
+
+        $pessoa = User::findOrFail($dados['user_id']);
+
+        if ($pessoa->isAdmin() || $pessoa->ehHipermon()) {
+            throw ValidationException::withMessages(['nivel' => 'O administrador vê e mexe sempre: não precisa liberar.']);
+        }
+        if ($dados['nivel'] === CaminhaoAcesso::MEXER && $pessoa->ehVisitante()) {
+            throw ValidationException::withMessages(['nivel' => 'Visitante só olha: no máximo "Só vê".']);
+        }
+
+        if ($dados['nivel'] === 'nenhum') {
+            CaminhaoAcesso::where('user_id', $pessoa->id)->delete();
+            $mensagem = "{$pessoa->name} não vê mais a aba Caminhões.";
+        } else {
+            CaminhaoAcesso::updateOrCreate(
+                ['user_id' => $pessoa->id],
+                ['nivel' => $dados['nivel'], 'liberado_por' => $request->user()->id],
+            );
+            $mensagem = $dados['nivel'] === CaminhaoAcesso::MEXER
+                ? "{$pessoa->name} vê e pode mexer na aba Caminhões."
+                : "{$pessoa->name} só vê a aba Caminhões.";
+        }
+
+        return back()->with('success', $mensagem . ' Vale na próxima tela que a pessoa abrir.');
     }
 
     public function update(Request $request): RedirectResponse
