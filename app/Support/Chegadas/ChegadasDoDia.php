@@ -63,6 +63,8 @@ use Illuminate\Support\Collection;
  *
  * Tags (17/12/2026): nota com uma tag desligada em Configurações › Caminhões
  * (CEASA, CONSIG., FEIRA, USO/CONS.…) não vira caminhão. Ver TagsDosCaminhoes.
+ * Fornecedores (17/12/2026): nota de um fornecedor tirado em Configurações ›
+ * Caminhões (ou de uma filial dele) também não. Ver FornecedoresForaDosCaminhoes.
  *
  * ── Caminhão lançado à mão (pedido de 17/12/2026) ──────────────────────────
  * Quem pode mexer nos Caminhões lança um caminhão sem nota ("Lançar
@@ -272,12 +274,14 @@ final class ChegadasDoDia
 
         $notas = $notas->reject(fn(Nota $n) => isset($presasEmOutroDia[$n->id]))->keyBy('id');
 
-        // Das que ainda não estão num recebimento, só as que o recebimento lançou
-        // e que não têm uma tag desligada em Configurações › Caminhões.
+        // Das que ainda não estão num recebimento, só as que o recebimento lançou,
+        // sem tag desligada e de fornecedor que não foi tirado em Configurações › Caminhões.
         $tagsFora = TagsDosCaminhoes::fora();
+        $fornecedoresFora = FornecedoresForaDosCaminhoes::idsFora();
         $chegadas = self::chegadasPeloRecebimento(
             $notas->reject(fn(Nota $n) => $ligacoesDoDia->has($n->id))
-                ->filter(fn(Nota $n) => TagsDosCaminhoes::entra($n, $tagsFora)),
+                ->filter(fn(Nota $n) => TagsDosCaminhoes::entra($n, $tagsFora))
+                ->reject(fn(Nota $n) => isset($fornecedoresFora[(int) $n->fornecedor_id])),
             $inicio,
             $fim,
         );

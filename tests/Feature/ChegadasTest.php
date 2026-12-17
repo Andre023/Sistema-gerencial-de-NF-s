@@ -1067,6 +1067,48 @@ class ChegadasTest extends TestCase
         $this->assertSame([], \App\Support\Chegadas\TagsDosCaminhoes::fora());
     }
 
+    // ── Fornecedores fora dos Caminhões (pedido de 17/12/2026) ───────────────
+
+    public function test_fornecedor_tirado_nao_vira_caminhao(): void
+    {
+        $filial = Fornecedor::create(['nome' => 'LATICINIOS TESTE FILIAL', 'matriz_id' => $this->a->id]);
+        $outro = Fornecedor::create(['nome' => 'OUTRO TESTE']);
+        $this->nota($this->a, '08:00');
+        $this->nota($filial, '08:10', ['loja' => 4]);
+        $this->nota($outro, '08:20');
+        $iniciada = $this->nota($this->a, '07:00', ['loja' => 9]);
+        $this->liberar($iniciada);
+        $this->iniciar($this->recebimento, [$iniciada])->assertOk();
+        $this->assertCount(4, $this->linhas());
+
+        $tirar = fn(Fornecedor $f, bool $fora = true) => $this->actingAs($this->admin)
+            ->post(route('configuracoes.caminhoes.fornecedores'), ['fornecedor_id' => $f->id, 'fora' => $fora]);
+
+        // A matriz fora leva a filial junto; o que já começou a ser recebido continua.
+        $tirar($this->a)->assertSessionHasNoErrors()->assertSessionHas('success');
+        Event::assertDispatched(ChegadasAtualizadas::class);
+        $this->assertSame([['LATICINIOS TESTE', 'iniciado'], ['OUTRO TESTE', 'pendente']],
+            array_map(fn($c) => [$c['fornecedor'], $c['estado']], $this->linhas()));
+        $this->actingAs($this->admin)->get(route('configuracoes.caminhoes'))
+            ->assertInertia(fn($p) => $p->where('fornecedoresFora', [['id' => $this->a->id, 'nome' => 'LATICINIOS TESTE', 'filiais' => ['LATICINIOS TESTE FILIAL']]]));
+
+        // Só a filial: a matriz volta, a filial continua fora.
+        $tirar($filial);
+        $tirar($this->a, false);
+        $this->assertSame(['LATICINIOS TESTE', 'LATICINIOS TESTE', 'OUTRO TESTE'], array_column($this->linhas(), 'fornecedor'));
+        $this->assertSame([$filial->id], \App\Support\Chegadas\FornecedoresForaDosCaminhoes::escolhidos());
+
+        // Tirar duas vezes não duplica; caminhão à mão continua possível.
+        $tirar($filial);
+        $this->assertSame([$filial->id], \App\Support\Chegadas\FornecedoresForaDosCaminhoes::escolhidos());
+
+        // Só o admin; fornecedor que não existe é recusado.
+        $this->actingAs($this->recebimento)->post(route('configuracoes.caminhoes.fornecedores'), ['fornecedor_id' => $outro->id, 'fora' => true])->assertForbidden();
+        $this->actingAs($this->admin)->post(route('configuracoes.caminhoes.fornecedores'), ['fornecedor_id' => 999999, 'fora' => true])->assertSessionHasErrors('fornecedor_id');
+        $tirar($filial, false);
+        $this->assertCount(4, $this->linhas());
+    }
+
     // ── Comentários (pedido de 17/12/2026) ───────────────────────────────────
 
     private function comentar(User $quem, array $corpo)
