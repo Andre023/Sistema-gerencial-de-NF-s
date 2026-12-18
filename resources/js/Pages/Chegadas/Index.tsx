@@ -159,6 +159,14 @@ const ha = (m: number) => (m < 1 ? 'agora mesmo' : `há ${duracao(m)}`);
 const loja2 = (l: number) => String(l).padStart(2, '0');
 const media = (xs: number[]) => (xs.length ? duracao(Math.round(xs.reduce((a, b) => a + b, 0) / xs.length)) : '—');
 
+/** Para a busca: sem acento e sem maiúscula ("açougue" acha "ACOUGUE"). */
+const semAcento = (t: string | null | undefined) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** O caminhão bate com a busca pelo fornecedor, pelo número da nota, por quem recebe ou pela observação do lançado à mão. */
+const bateComBusca = (c: Caminhao, termo: string) =>
+    [c.fornecedor, c.conferente, c.iniciado_por, c.manual?.observacao, ...c.notas.flatMap(n => [n.fornecedor, n.numero])]
+        .some(v => semAcento(v).includes(termo));
+
 const avisar = (msg: { sucesso?: string; erro?: string }) =>
     document.dispatchEvent(new CustomEvent('nfs:aviso', { detail: msg }));
 
@@ -262,8 +270,17 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     const aguardando = f1.filter(c => c.estado === 'aguardando');
     const proximo = aguardando[0] ?? null;
 
-    const fase1 = filtro1 ? f1.filter(c => c.estado === filtro1) : f1;
-    const fase2 = (filtro2 ? f2.filter(c => c.estado === filtro2) : f2).slice().sort((a, b) => {
+    // ── Busca ────────────────────────────────────────────────────────────────
+    // Procura um caminhão nas duas fases. Os números do dia (os quadros de
+    // cima) e o PRÓXIMO não mudam com a busca: eles falam do dia inteiro.
+    const [busca, setBusca] = useState('');
+    const termo = semAcento(busca.trim());
+    const achados = useMemo(() => (termo ? daLoja.filter(c => bateComBusca(c, termo)) : daLoja), [daLoja, termo]);
+    const v1 = termo ? achados.filter(c => c.fase === 1) : f1;
+    const v2 = termo ? achados.filter(c => c.fase === 2) : f2;
+
+    const fase1 = filtro1 ? v1.filter(c => c.estado === filtro1) : v1;
+    const fase2 = (filtro2 ? v2.filter(c => c.estado === filtro2) : v2).slice().sort((a, b) => {
         const ia = a.estado === 'iniciado' ? 0 : 1, ib = b.estado === 'iniciado' ? 0 : 1;
         if (ia !== ib) return ia - ib;
         return a.estado === 'iniciado'
@@ -556,7 +573,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 return (
                     <button key={e} type="button" onClick={() => mudar(on ? null : e)} aria-pressed={on}
                         title={on ? 'Mostrar todas' : `Mostrar só: ${ROTULO[e]}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition"
+                        className="inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs sm:text-[13px] font-medium transition"
                         style={{ background: on ? k.fundo : p.SURFACE, color: on ? k.texto : p.TEXT, border: `1px solid ${on ? k.ponto : p.BORDER}` }}>
                         <span className="w-2 h-2 rounded-full" style={{ background: k.ponto }} />
                         {ROTULO[e]}
@@ -567,13 +584,16 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
         </div>
     );
 
-    const botao = (tipo: 'pri' | 'ok' | 'fant', rotulo: string, onClick: () => void, desligado: boolean) => {
+    /** `celular`: o botão do cartão, alto o bastante para o dedo e dividindo a largura com os outros. */
+    const botao = (tipo: 'pri' | 'ok' | 'fant', rotulo: string, onClick: () => void, desligado: boolean, celular = false) => {
         const estilo = tipo === 'pri' ? { background: p.ACCENT, color: '#fff', border: `1px solid ${p.ACCENT}` }
             : tipo === 'ok' ? { background: isDark ? '#238636' : '#1f883d', color: '#fff', border: `1px solid ${isDark ? '#238636' : '#1f883d'}` }
-                : { background: 'transparent', color: p.ACCENT, border: '1px solid transparent' };
+                : celular ? { background: p.SURFACE, color: p.ACCENT, border: `1px solid ${p.BORDER}` }
+                    : { background: 'transparent', color: p.ACCENT, border: '1px solid transparent' };
         return (
             <button type="button" onClick={onClick} disabled={desligado}
-                className="rounded-lg px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition disabled:opacity-50 hover:brightness-110"
+                className={`rounded-lg font-medium whitespace-nowrap transition disabled:opacity-50 hover:brightness-110 ${celular
+                    ? 'flex-1 px-3 py-2.5 text-sm text-center' : 'px-3 py-1.5 text-[13px]'}`}
                 style={estilo}>
                 {rotulo}
             </button>
@@ -583,21 +603,28 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     const thClasse = 'px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap';
     const tdClasse = 'px-4 py-2.5 text-sm align-middle';
 
-    const secao = (fase: 1 | 2, titulo: string, sub: string, filtros: ReactNode, vazio: boolean, conteudo: ReactNode) => (
+    /** `tabela` no computador; abaixo de 1024px, os `cartoes` empilhados (como na tela de Notas). */
+    const secao = (fase: 1 | 2, titulo: string, sub: string, filtros: ReactNode, linhas: Caminhao[], tabela: ReactNode) => (
         <section className="rounded-xl overflow-hidden" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 sm:px-5 py-3 sm:py-3.5" style={{ borderBottom: `1px solid ${p.BORDER}` }}>
                 <span className="text-xs font-bold tracking-wide px-2 py-0.5 rounded-md"
                     style={{ background: isDark ? '#e6edf3' : '#1f2328', color: isDark ? '#0d1117' : '#fff' }}>
                     FASE {fase}
                 </span>
                 <h2 className="text-[15px] font-semibold" style={{ color: p.TEXT }}>{titulo}</h2>
-                <span className="text-[13px]" style={{ color: p.MUTED }}>{sub}</span>
+                <span className="hidden sm:inline text-[13px]" style={{ color: p.MUTED }}>{sub}</span>
                 {filtros}
             </div>
-            <div className="relative overflow-x-auto">{conteudo}</div>
-            {vazio && (
+            {linhas.length > 0 && (
+                <>
+                    <div className="hidden lg:block relative overflow-x-auto">{tabela}</div>
+                    <div className="lg:hidden">{linhas.map(cartao)}</div>
+                </>
+            )}
+            {linhas.length === 0 && (
                 <p className="px-4 py-8 text-center text-sm" style={{ color: p.MUTED }}>
-                    {lojasSel.length || filtro1 || filtro2 ? 'Nada nesta fase com esse filtro.' : 'Nada nesta fase neste dia.'}
+                    {termo ? <>Nenhum caminhão com “{busca.trim()}” nesta fase.</>
+                        : lojasSel.length || filtro1 || filtro2 ? 'Nada nesta fase com esse filtro.' : 'Nada nesta fase neste dia.'}
                 </p>
             )}
         </section>
@@ -629,25 +656,108 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     };
 
     /** O botão dos comentários: mostra quantos; quem só vê também abre para ler. */
-    const botaoComentarios = (c: Caminhao) => {
+    const botaoComentarios = (c: Caminhao, celular = false) => {
         const n = c.comentarios.length;
         if (!n && !can.marcarChegadas) return null;
         return (
             <button type="button" onClick={() => abrirComentarios(c)}
                 aria-label={n ? `Comentários (${n})` : 'Comentar'} title={n ? `${n} ${n === 1 ? 'comentário' : 'comentários'}` : 'Comentar'}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium whitespace-nowrap transition hover:brightness-110"
-                style={{ color: n ? p.ACCENT : p.MUTED, border: `1px solid ${n ? p.ACCENT + '66' : 'transparent'}`, background: n ? p.SURFACE : 'transparent' }}>
+                className={`inline-flex items-center justify-center gap-1 rounded-lg font-medium whitespace-nowrap transition hover:brightness-110 ${celular
+                    ? 'shrink-0 px-3 py-2.5 text-sm' : 'px-2 py-1.5 text-[13px]'}`}
+                style={celular
+                    ? { color: n ? p.ACCENT : p.MUTED, border: `1px solid ${n ? p.ACCENT + '66' : p.BORDER}`, background: p.SURFACE }
+                    : { color: n ? p.ACCENT : p.MUTED, border: `1px solid ${n ? p.ACCENT + '66' : 'transparent'}`, background: n ? p.SURFACE : 'transparent' }}>
                 <Icone path="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
                 {n > 0 && <span className="tabular-nums">{n}</span>}
             </button>
         );
     };
 
+    // ── Ações de cada linha — as mesmas na tabela e no cartão do celular ──────
+    const acoesFase1 = (c: Caminhao, celular = false) => {
+        const excluir = c.manual && c.estado === 'aguardando' && can.marcarChegadas
+            ? botao('fant', 'Excluir', () => excluirManual(c), ocupado === c.chave, celular) : null;
+        const principal = c.estado === 'aguardando' && can.marcarChegadas ? (
+            botao('pri', 'Iniciar recebimento', () => abrirInicio(c), ocupado === c.chave, celular)
+        ) : can.verFila && !c.manual ? (
+            <a href={route('notas.index', ehHoje ? {} : { data })}
+                className={`rounded-lg font-medium whitespace-nowrap ${celular ? 'flex-1 px-3 py-2.5 text-sm text-center' : 'px-3 py-1.5 text-[13px]'}`}
+                style={celular ? { color: p.ACCENT, background: p.SURFACE, border: `1px solid ${p.BORDER}` } : { color: p.ACCENT }}>
+                Abrir em Notas
+            </a>
+        ) : null;
+        return excluir || principal ? <>{excluir}{principal}</> : null;
+    };
+
+    const acoesFase2 = (c: Caminhao, celular = false) =>
+        can.marcarChegadas && c.recebimento_id ? (c.estado === 'iniciado' ? (
+            <>
+                {botao('ok', 'Marcar como recebida', () => agir(c.chave, route('chegadas.receber', c.recebimento_id!)), ocupado === c.chave, celular)}
+                {botao('fant', 'Desfazer início', () => agir(c.chave, route('chegadas.desfazer', c.recebimento_id!)), ocupado === c.chave, celular)}
+            </>
+        ) : (
+            botao('fant', 'Reabrir', () => agir(c.chave, route('chegadas.reabrir', c.recebimento_id!)), ocupado === c.chave, celular)
+        )) : null;
+
+    // ── Cartão do caminhão (celular) ─────────────────────────────────────────
+    // O mesmo caminhão da tabela, empilhado, como os cartões da tela de Notas:
+    // abaixo de 1024px as colunas só cabiam rolando para o lado. Botões com
+    // altura de dedo, na largura toda.
+    const cartao = (c: Caminhao) => {
+        const k = cor(c.estado), t = tempoDe(c);
+        const d = c.fase === 1 ? detalheDe(c) : { texto: '', cards: [] as Card[] };
+        const quem = c.conferente || c.iniciado_por;
+        const acoes = c.fase === 1 ? acoesFase1(c, true) : acoesFase2(c, true);
+        const comentarios = botaoComentarios(c, true);
+        return (
+            <div key={c.chave} className="px-4 py-3 space-y-2"
+                style={{ background: k.fundo, borderBottom: `1px solid ${p.BORDER}`, borderLeft: `4px solid ${k.ponto}`, color: p.TEXT }}>
+                <div className="flex items-start gap-3">
+                    <div className="text-base leading-tight">{chegada(c)}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {pilula(c.estado)}
+                        {proximo?.chave === c.chave && (
+                            <span className="text-[11px] font-bold tracking-wide px-2 py-0.5 rounded-full text-white" style={{ background: p.ACCENT }}>
+                                PRÓXIMO
+                            </span>
+                        )}
+                    </div>
+                </div>
+
+                {fornecedor(c)}
+
+                {(d.texto || d.cards.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-1 text-[13px]">
+                        {d.cards.map(card => <CardBadge key={card.id} card={card} isDark={isDark} />)}
+                        <span className="break-words">{d.texto}</span>
+                    </div>
+                )}
+
+                {c.fase === 2 && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[13px]">
+                        {quem && <span><span style={{ color: p.MUTED }}>Quem recebe:</span> <span className="font-medium">{quem}</span></span>}
+                        <span><span style={{ color: p.MUTED }}>Início</span> <span className="tabular-nums font-medium">{hora(c.iniciado_em)}</span></span>
+                        {c.recebido_em && <span><span style={{ color: p.MUTED }}>Fim</span> <span className="tabular-nums font-medium">{hora(c.recebido_em)}</span></span>}
+                    </div>
+                )}
+
+                <div className={`text-[13px] ${t.forte ? 'font-semibold' : ''}`} style={{ color: t.cor }}>{t.texto}</div>
+
+                {(acoes || comentarios) && (
+                    <div className="flex items-stretch gap-2 pt-1">
+                        {comentarios}
+                        {acoes}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
     const tile = (titulo: string, valor: ReactNode, sub: string, destaque?: string) => (
-        <div className="rounded-xl px-4 py-3.5" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
-            <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: p.MUTED }}>{titulo}</div>
-            <div className="text-2xl font-bold mt-1" style={{ color: destaque ?? p.TEXT }}>{valor}</div>
-            <div className="text-[13px]" style={{ color: p.MUTED }}>{sub}</div>
+        <div className="rounded-xl px-3 py-3 sm:px-4 sm:py-3.5 min-w-0" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
+            <div className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide" style={{ color: p.MUTED }}>{titulo}</div>
+            <div className="text-xl sm:text-2xl font-bold mt-1" style={{ color: destaque ?? p.TEXT }}>{valor}</div>
+            <div className="text-xs sm:text-[13px] line-clamp-2 sm:line-clamp-none" style={{ color: p.MUTED }} title={sub}>{sub}</div>
         </div>
     );
 
@@ -719,15 +829,15 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                 Fica gravado também quem apertou o botão. O caminhão passa para a Fase 2, em salmão.
                             </p>
                         </fieldset>
-                        <div className="flex justify-end gap-2">
+                        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                             <button type="button" onClick={() => setIniciando(null)}
-                                className="rounded-lg px-4 py-2 text-sm font-medium"
+                                className="w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium"
                                 style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
                                 Cancelar
                             </button>
                             <button type="submit" disabled={ocupado === iniciando.chave || (opcoes.notasNoInicio && !iniciando.manual && ativasMarcadas === 0)}
                                 title={opcoes.notasNoInicio && !iniciando.manual && ativasMarcadas === 0 ? 'Marque pelo menos uma nota' : undefined}
-                                className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                                className="w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium text-white disabled:opacity-50"
                                 style={{ background: p.ACCENT }}>
                                 {ocupado === iniciando.chave ? 'Iniciando…'
                                     : opcoes.notasNoInicio && !iniciando.manual ? `Iniciar recebimento (${ativasMarcadas} ${ativasMarcadas === 1 ? 'nota' : 'notas'})` : 'Iniciar recebimento'}
@@ -803,13 +913,13 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                 style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${errosCaminhao.observacao ? p.RED : p.INPUT_BORDER}` }} />
                         </div>
                     </div>
-                    <div className="flex justify-end gap-2 pt-1">
-                        <button type="button" onClick={() => setLancando(false)} className="rounded-lg px-4 py-2 text-sm font-medium"
+                    <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+                        <button type="button" onClick={() => setLancando(false)} className="w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium"
                             style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
                             Cancelar
                         </button>
                         <button type="submit" disabled={salvandoCaminhao}
-                            className="rounded-lg px-4 py-2 text-sm font-medium text-white disabled:opacity-50" style={{ background: p.ACCENT }}>
+                            className="w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium text-white disabled:opacity-50" style={{ background: p.ACCENT }}>
                             {salvandoCaminhao ? 'Lançando…' : 'Lançar caminhão'}
                         </button>
                     </div>
@@ -901,48 +1011,68 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                             Voltar para hoje
                         </button>
                     )}
-                    <h1 className="text-lg font-semibold ml-1" style={{ color: p.TEXT }}>Chegadas do dia</h1>
-                    <span className="text-[13px]" style={{ color: p.MUTED }}>
+                    <h1 className="w-full sm:w-auto text-lg font-semibold sm:ml-1" style={{ color: p.TEXT }}>Chegadas do dia</h1>
+                    <span className="hidden sm:inline text-[13px]" style={{ color: p.MUTED }}>
                         uma linha por caminhão, em ordem de chegada
                     </span>
-                    {can.marcarChegadas && ehHoje && (
-                        <button type="button" onClick={abrirLancar}
-                            className="sm:ml-auto inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition hover:brightness-110"
-                            style={{ background: p.SURFACE, color: p.ACCENT, border: `1px solid ${p.ACCENT}` }}>
-                            <Icone path="M12 4v16m8-8H4" /> Lançar caminhão
-                        </button>
-                    )}
-                    <a href={excelUrl}
-                        className={`${can.marcarChegadas && ehHoje ? '' : 'sm:ml-auto '}inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white rounded-lg transition hover:brightness-110`}
-                        style={{ background: p.ACCENT }}>
-                        <Icone path="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" /> Baixar planilha do dia
-                    </a>
+                    {/* No celular os dois botões dividem uma linha inteira. */}
+                    <div className="flex w-full sm:w-auto sm:ml-auto gap-2">
+                        {can.marcarChegadas && ehHoje && (
+                            <button type="button" onClick={abrirLancar}
+                                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 text-sm font-medium rounded-lg transition hover:brightness-110 whitespace-nowrap"
+                                style={{ background: p.SURFACE, color: p.ACCENT, border: `1px solid ${p.ACCENT}` }}>
+                                <Icone path="M12 4v16m8-8H4" /> Lançar caminhão
+                            </button>
+                        )}
+                        <a href={excelUrl}
+                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 text-sm font-medium text-white rounded-lg transition hover:brightness-110 whitespace-nowrap"
+                            style={{ background: p.ACCENT }}>
+                            <Icone path="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
+                            <span className="sm:hidden">Planilha do dia</span>
+                            <span className="hidden sm:inline">Baixar planilha do dia</span>
+                        </a>
+                    </div>
                 </div>
 
-                {/* ── Lojas ─────────────────────────────────────────────────── */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-sm mr-0.5" style={{ color: p.MUTED }}>Lojas:</span>
-                    {lojas.map(l => {
-                        const on = lojasSel.includes(l);
-                        return (
-                            <button key={l} type="button" onClick={() => alternarLoja(l)} aria-pressed={on}
-                                title={on ? `Desmarcar loja ${loja2(l)}` : 'Mostrar só as lojas marcadas'}
-                                className="text-sm px-2.5 py-2 rounded-lg transition font-medium"
-                                style={{
-                                    background: on ? p.ACCENT + '22' : 'transparent',
-                                    border: `1px solid ${on ? p.ACCENT : p.BORDER}`,
-                                    color: on ? p.ACCENT : p.TEXT,
-                                }}>
-                                {loja2(l)}
+                {/* ── Busca e lojas ─────────────────────────────────────────────
+                    No celular: a busca na largura toda e as lojas numa faixa
+                    que rola para o lado (são muitas para 375px), como em Notas. */}
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                    <div className="relative w-full sm:w-72">
+                        <input type="search" value={busca} onChange={e => setBusca(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Escape') setBusca(''); }}
+                            placeholder={opcoes.esconderNumeros ? 'Buscar fornecedor ou conferente…' : 'Buscar fornecedor, nota ou conferente…'}
+                            aria-label="Buscar caminhão"
+                            className="w-full rounded-lg text-sm pl-8 pr-3 py-2.5 sm:py-2 outline-none"
+                            style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${termo ? p.ACCENT : p.INPUT_BORDER}` }} />
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: p.MUTED }}>
+                            <Icone path="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 max-w-full rolagem-x scrollbar-oculta -my-1 py-1">
+                        <span className="text-sm mr-0.5 shrink-0" style={{ color: p.MUTED }}>Lojas:</span>
+                        {lojas.map(l => {
+                            const on = lojasSel.includes(l);
+                            return (
+                                <button key={l} type="button" onClick={() => alternarLoja(l)} aria-pressed={on}
+                                    title={on ? `Desmarcar loja ${loja2(l)}` : 'Mostrar só as lojas marcadas'}
+                                    className="text-sm px-2.5 py-2 rounded-lg transition font-medium shrink-0"
+                                    style={{
+                                        background: on ? p.ACCENT + '22' : 'transparent',
+                                        border: `1px solid ${on ? p.ACCENT : p.BORDER}`,
+                                        color: on ? p.ACCENT : p.TEXT,
+                                    }}>
+                                    {loja2(l)}
+                                </button>
+                            );
+                        })}
+                        {lojasSel.length > 0 && (
+                            <button type="button" onClick={() => setLojasSel([])} className="text-sm px-2 py-2 font-medium shrink-0 whitespace-nowrap" style={{ color: p.ACCENT }}>
+                                Mostrar todas
                             </button>
-                        );
-                    })}
-                    {lojasSel.length > 0 && (
-                        <button type="button" onClick={() => setLojasSel([])} className="text-sm px-2 py-2 font-medium" style={{ color: p.ACCENT }}>
-                            Mostrar todas
-                        </button>
-                    )}
-                    <span className="text-[13px] ml-1" style={{ color: filtroSalvo === 'erro' ? p.RED : p.MUTED }}>
+                        )}
+                    </div>
+                    <span className="w-full lg:w-auto text-xs sm:text-[13px] lg:ml-1" style={{ color: filtroSalvo === 'erro' ? p.RED : p.MUTED }}>
                         {filtroSalvo === 'erro'
                             ? 'Não foi possível fixar o filtro na sua conta. Tente de novo.'
                             : lojasSel.length
@@ -950,6 +1080,19 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                 : 'Nenhuma marcada: mostrando todas. A loja que você marcar fica fixada na sua conta.'}
                     </span>
                 </div>
+
+                {termo && (
+                    <div className="flex flex-wrap items-center gap-2 text-[13px]" role="status" style={{ color: p.TEXT }}>
+                        <span>
+                            {achados.length === 0 ? <>Nenhum caminhão com “<strong>{busca.trim()}</strong>”</>
+                                : <><strong>{achados.length}</strong> {achados.length === 1 ? 'caminhão encontrado' : 'caminhões encontrados'} com “<strong>{busca.trim()}</strong>”</>}
+                            {lojasSel.length > 0 && <span style={{ color: p.MUTED }}> (só nas lojas marcadas)</span>}
+                        </span>
+                        <button type="button" onClick={() => setBusca('')} className="font-medium underline" style={{ color: p.ACCENT }}>
+                            Limpar busca
+                        </button>
+                    </div>
+                )}
 
                 {/* ── "Começar do zero" (Configurações › Caminhões) ────────────── */}
                 {opcoes.comecaEm && format(parseISO(opcoes.comecaEm), 'yyyy-MM-dd') >= data && (
@@ -962,7 +1105,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 )}
 
                 {/* ── Números do dia ────────────────────────────────────────── */}
-                <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid gap-2 sm:gap-3 grid-cols-2 xl:grid-cols-4">
                     {tile('Notas pendentes', f1.filter(c => c.estado === 'pendente').length, 'na porta, esperando o pré-lote liberar')}
                     {tile('Aguardando recebimento', aguardando.length,
                         proximo ? `Próximo: ${proximo.fornecedor}, pronto desde ${hora(proximo.pronta_em)}` : 'ninguém esperando a doca',
@@ -972,7 +1115,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 </div>
 
                 {/* ── Fase 1 ────────────────────────────────────────────────── */}
-                {secao(1, 'Nota', 'atualiza sozinha pela tela de Notas', chips(f1, FASE_1, filtro1, setFiltro1), fase1.length === 0, fase1.length > 0 && (
+                {secao(1, 'Nota', 'atualiza sozinha pela tela de Notas', chips(v1, FASE_1, filtro1, setFiltro1), fase1, (
                         <table className="min-w-[1000px] w-full border-separate border-spacing-0">
                             <thead>
                                 <tr style={{ color: p.MUTED }}>
@@ -1014,15 +1157,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                             <td className={tdClasse} style={td}>
                                                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                                                     {botaoComentarios(c)}
-                                                    {c.manual && c.estado === 'aguardando' && can.marcarChegadas && botao('fant', 'Excluir', () => excluirManual(c), ocupado === c.chave)}
-                                                    {c.estado === 'aguardando' && can.marcarChegadas ? (
-                                                        botao('pri', 'Iniciar recebimento', () => abrirInicio(c), ocupado === c.chave)
-                                                    ) : can.verFila && !c.manual ? (
-                                                        <a href={route('notas.index', ehHoje ? {} : { data })}
-                                                            className="rounded-lg px-3 py-1.5 text-[13px] font-medium whitespace-nowrap" style={{ color: p.ACCENT }}>
-                                                            Abrir em Notas
-                                                        </a>
-                                                    ) : null}
+                                                    {acoesFase1(c)}
                                                 </div>
                                             </td>
                                         </tr>
@@ -1033,7 +1168,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 ))}
 
                 {/* ── Fase 2 ────────────────────────────────────────────────── */}
-                {secao(2, 'Recebimento', 'quem está no recebimento marca quando inicia e quando termina', chips(f2, FASE_2, filtro2, setFiltro2), fase2.length === 0, fase2.length > 0 && (
+                {secao(2, 'Recebimento', 'quem está no recebimento marca quando inicia e quando termina', chips(v2, FASE_2, filtro2, setFiltro2), fase2, (
                         <table className="min-w-[1000px] w-full border-separate border-spacing-0">
                             <thead>
                                 <tr style={{ color: p.MUTED }}>
@@ -1070,14 +1205,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                             <td className={tdClasse} style={td}>
                                                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                                                     {botaoComentarios(c)}
-                                                    {can.marcarChegadas && c.recebimento_id && (c.estado === 'iniciado' ? (
-                                                            <>
-                                                                {botao('ok', 'Marcar como recebida', () => agir(c.chave, route('chegadas.receber', c.recebimento_id!)), ocupado === c.chave)}
-                                                                {botao('fant', 'Desfazer início', () => agir(c.chave, route('chegadas.desfazer', c.recebimento_id!)), ocupado === c.chave)}
-                                                            </>
-                                                    ) : (
-                                                        botao('fant', 'Reabrir', () => agir(c.chave, route('chegadas.reabrir', c.recebimento_id!)), ocupado === c.chave)
-                                                    ))}
+                                                    {acoesFase2(c)}
                                                 </div>
                                             </td>
                                         </tr>
