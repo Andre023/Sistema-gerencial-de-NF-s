@@ -9,6 +9,7 @@ use App\Models\Card;
 use App\Models\Devolucao;
 use App\Models\Fornecedor;
 use App\Models\Nota;
+use App\Models\NotaFiltro;
 use App\Models\Ocorrencia;
 use App\Services\Notificador;
 use App\Services\Ocorrencias;
@@ -31,6 +32,17 @@ class NotaController extends Controller
     use RespondeAcaoDeNota;
 
     // ─── INDEX ────────────────────────────────────────────────────────────────
+
+    /** Salva na conta as lojas marcadas na tela de Notas (vazio = todas). */
+    public function filtro(Request $request): JsonResponse
+    {
+        $dados = $request->validate([
+            'lojas'   => ['present', 'array', 'max:' . count(Nota::LOJAS)],
+            'lojas.*' => ['integer', Rule::in(Nota::LOJAS)],
+        ]);
+
+        return response()->json(['lojas' => NotaFiltro::fixar($request->user(), $dados['lojas'])]);
+    }
 
     public function index(Request $request): Response
     {
@@ -57,8 +69,18 @@ class NotaController extends Controller
         }
 
         // Lojas marcadas: aceita array (loja[]=2&loja[]=3) ou um valor só (compat
-        // com link antigo). Mantém apenas lojas válidas; vazio = todas as lojas.
-        $lojaEntrada = $request->input('loja', []);
+        // com link antigo). Mantém apenas lojas válidas; vazio = todas as lojas
+        // ("loja=todas", que a própria tela manda quando nenhuma está marcada).
+        //
+        // Sem "loja" no endereço (entrar pelo menu, voltar à aba), valem as lojas
+        // salvas na conta (pedido de 18/12/2026; a tela salva a cada mudança em
+        // notas.filtro). Exceção: o link de uma nota específica (o sino manda
+        // "busca") mostra todas as lojas, para a nota não sumir pelo filtro.
+        if (! $request->has('loja') && ! filled($busca)) {
+            $lojaEntrada = NotaFiltro::lojasDe($request->user());
+        } else {
+            $lojaEntrada = $request->input('loja', []);
+        }
         $lojas = array_values(array_filter(
             array_map('intval', is_array($lojaEntrada)
                 ? $lojaEntrada

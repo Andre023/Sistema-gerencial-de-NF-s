@@ -1583,7 +1583,8 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
     const paramsAtuais = () => ({
         data: dataFiltro,
         busca: buscaLocal || undefined,
-        loja: lojasSel.length ? lojasSel : undefined,
+        // 'todas' = nenhuma marcada: sem o parâmetro, o servidor usaria as lojas salvas na conta.
+        loja: lojasSel.length ? lojasSel : 'todas',
         nivel: filtros.nivel || undefined,
         status: filtros.status || undefined,
         tipo: filtros.tipo || undefined,
@@ -1596,17 +1597,24 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
     const filtrarNivel = (n: Nivel | null) => irPara({ nivel: n ?? undefined });
     const filtrarStatus = (s: string | null) => irPara({ status: s ?? undefined });
     const filtrarTipo = (t: TipoCard | null) => irPara({ tipo: t ?? undefined });
+    // As lojas marcadas ficam salvas na conta (18/12/2026): ao entrar de novo
+    // em Notas, em qualquer aparelho, a fila já abre só com elas.
+    const salvarLojas = (lojas: number[]) => {
+        window.axios.post(route('notas.filtro'), { lojas }).catch(() => { /* a tela segue filtrada; salva na próxima mudança */ });
+    };
     const alternarLoja = (l: number) => {
         const novo = lojasSel.includes(l) ? lojasSel.filter(x => x !== l) : [...lojasSel, l];
         setLojasSel(novo);
-        irPara({ loja: novo.length ? novo : undefined });
+        salvarLojas(novo);
+        irPara({ loja: novo.length ? novo : 'todas' });
     };
     const diaAnterior = () => mudarData(format(subDays(parseISO(dataFiltro), 1), 'yyyy-MM-dd'));
     const diaSeguinte = () => mudarData(format(addDays(parseISO(dataFiltro), 1), 'yyyy-MM-dd'));
     const aplicarFiltros = () => irPara();
     const limparFiltros = () => {
         setBuscaLocal(''); setLojasSel([]);
-        router.get(route('notas.index'), { data: dataFiltro }, { preserveState: true, replace: true });
+        if (lojasSel.length) salvarLojas([]);
+        router.get(route('notas.index'), { data: dataFiltro, loja: 'todas' }, { preserveState: true, replace: true });
     };
     const filtrosAtivos = !!(filtros.busca || filtros.loja?.length || filtros.nivel || filtros.status || filtros.tipo);
 
@@ -2034,7 +2042,10 @@ export default function Index({ recebimento, preLote, liberadas, canceladas, dev
                         </div>
 
                         <div className="flex items-center gap-1.5 max-w-full rolagem-x scrollbar-oculta -my-1 py-1">
-                            <span className="text-sm shrink-0" style={{ color: p.MUTED }}>Lojas:</span>
+                            <span className="text-sm shrink-0" style={{ color: p.MUTED }}
+                                title="As lojas marcadas ficam salvas na sua conta: ao entrar de novo, a fila já abre só com elas.">
+                                Lojas{lojasSel.length > 0 && <span aria-hidden> 📌</span>}:
+                            </span>
                             {opcoes.lojas.map(l => {
                                 const ativo = lojasSel.includes(l);
                                 return (
