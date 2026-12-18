@@ -149,6 +149,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // De quem tem a fila no perfil de acesso (e do admin).
     Route::middleware(TelaLiberada::class . ':ver-fila')->prefix('notas')->name('notas.')->group(function () {
         Route::get('/',              [NotaController::class, 'index'])->name('index');
+        // As lojas marcadas ficam salvas na conta (18/12/2026).
+        Route::post('/filtro',       [NotaController::class, 'filtro'])->middleware('throttle:60,1')->name('filtro');
         // Os cards Padaria / Sushi / Restaurante sozinhos: a tela busca aqui
         // quando eles mudam, em vez de recarregar a tela de Notas inteira.
         Route::get('/avisos-setor',  fn() => response()->json(['cards' => \App\Services\AvisosDeSetor::paraNotas()]))->name('avisos-setor');
