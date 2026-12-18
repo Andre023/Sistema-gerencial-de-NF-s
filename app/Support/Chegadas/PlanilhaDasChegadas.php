@@ -123,6 +123,11 @@ final class PlanilhaDasChegadas
                 $tempo = 'na porta desde ' . $hora($c['chegou_em']);
                 break;
             case ChegadasDoDia::CANCELADA:
+                if ($c['recusa'] ?? null) { // "Recusado / recolhido" marcado na aba Caminhões
+                    $detalhe = 'recusado / recolhido: ' . $c['recusa']['motivo'] . ($c['recusa']['por'] ? ' · por ' . $c['recusa']['por'] : '');
+                    $tempo = 'marcado às ' . $hora($c['recusa']['em']);
+                    break;
+                }
                 $n = collect($c['notas'])->first(fn($x) => $x['cancelada_em']);
                 if (! $n) { // card de Recusa aberto (a nota não foi cancelada)
                     $recusas = collect($c['notas'])->flatMap(fn($x) => $x['cards'])->where('tipo', 'recusa')->pluck('detalhe')->filter()->values()->all();

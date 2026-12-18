@@ -140,6 +140,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/manual/{manual}/excluir', [ChegadasController::class, 'excluirManual'])->name('manual.excluir');
         Route::post('/comentarios', [ChegadasController::class, 'comentar'])->middleware('throttle:60,1')->name('comentar');
         Route::post('/comentarios/{comentario}/apagar', [ChegadasController::class, 'excluirComentario'])->name('comentario.apagar');
+        // "Recusado / recolhido" (18/12/2026): marca só o caminhão.
+        Route::post('/recusa', [ChegadasController::class, 'marcarRecusa'])->middleware('throttle:60,1')->name('recusar');
+        Route::post('/desfazer-recusa', [ChegadasController::class, 'desfazerRecusa'])->middleware('throttle:60,1')->name('recusa.desfazer');
     });
 
     // ── Notas (a fila do dia) ──────────────────────────────────────────────────
