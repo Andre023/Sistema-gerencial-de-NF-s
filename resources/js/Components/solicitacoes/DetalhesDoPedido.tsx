@@ -9,9 +9,14 @@ import { dataHora, EventoSolicitacao, haQuanto, itensDoErp, numeroDaLoja, ROTULO
  * ler com calma (pedido do Samuell, 14/12/2026). A descrição vem toda; num
  * tipo do ERP, os itens vêm numa tabela de código e quantidade.
  *
- * O que aparece segue quem está vendo: quem pediu (visão "publica") nunca vê
- * quem está fazendo nem o histórico; o setor, a conta de quem está no setor e
- * o administrador (visão "setor") veem tudo.
+ * O que aparece segue quem está vendo: o setor, a conta de quem está no setor
+ * e o administrador (visão "setor") veem tudo. Quem pediu (visão "publica")
+ * vê quem está fazendo e o histórico só com `comNomes` — a tela de
+ * Solicitações da conta, decisão de 18/12/2026 ("com os nomes"); em "Feitos
+ * pelo setor", não.
+ *
+ * O histórico fica junto, logo acima dos comentários: tudo do pedido numa
+ * janela só (18/12/2026).
  *
  * Só para ver: as ações (assumir, resolver, editar) continuam no cartão.
  * Abre com um clique em qualquer parte do cartão (cliqueNoCartao) ou, pelo
@@ -60,13 +65,16 @@ export interface PedidoParaVer extends SolicitacaoPublica {
     eventos?: EventoSolicitacao[];
 }
 
-export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, rodape, conversa, focarConversa = false }: {
+export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, rodape, conversa, focarConversa = false, comNomes = false }: {
     s: PedidoParaVer; visao: 'publica' | 'setor'; doErp?: boolean; aoFechar: () => void; rodape?: ReactNode;
     conversa?: OndeConversa; focarConversa?: boolean;
+    /** Quem pediu, pela conta: vê quem está fazendo e o histórico, com os nomes. */
+    comNomes?: boolean;
 }) {
     const { p } = usePaletas();
     const doSetor = visao === 'setor';
-    const fazendo = doSetor ? (s.pessoa?.nome ?? s.fazendo ?? null) : null;
+    const veNomes = doSetor || comNomes;
+    const fazendo = veNomes ? (s.pessoa?.nome ?? s.fazendo ?? null) : null;
     const itens = doErp ? itensDoErp(s.descricao) : null;
     const concluida = s.status === 'resolvida' || s.status === 'recusada';
     // Só o número de cada loja: "2, 12", ou "Todas as lojas".
@@ -77,7 +85,7 @@ export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, ro
         // Pedido feito antes da escolha de lojas não tem loja: a linha não aparece.
         ...(lojas ? [{ rotulo: s.lojas?.todas ? 'Lojas' : (s.lojas?.lojas.length === 1 ? 'Loja' : 'Lojas'), valor: lojas }] : []),
         { rotulo: 'Para quem', valor: s.paraVoce ? 'Você' : (s.paraQuem ?? 'Qualquer pessoa do setor') },
-        ...(doSetor ? [{ rotulo: 'Quem está fazendo', valor: fazendo ?? '—' }] : []),
+        ...(veNomes ? [{ rotulo: 'Quem está fazendo', valor: fazendo ?? '—' }] : []),
         { rotulo: 'Feito em', valor: <>{dataHora(s.criadaEm)} <span style={{ color: p.MUTED }}>({haQuanto(s.criadaEm)})</span></> },
         { rotulo: 'Começou em', valor: s.assumidaEm ? dataHora(s.assumidaEm) : '—' },
         { rotulo: concluida ? (s.status === 'recusada' ? 'Recusado em' : 'Resolvido em') : 'Concluído em', valor: s.concluidaEm ? dataHora(s.concluidaEm) : '—' },
@@ -144,14 +152,8 @@ export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, ro
                 </section>
             )}
 
-            {conversa && (
-                <div className="pt-1" style={{ borderTop: `1px solid ${p.BORDER}` }}>
-                    <div className="pt-3"><ConversaDoPedido onde={conversa} focar={focarConversa} /></div>
-                </div>
-            )}
-
-            {doSetor && s.eventos && s.eventos.length > 0 && (
-                <section>
+            {veNomes && s.eventos && s.eventos.length > 0 && (
+                <section aria-label="Histórico">
                     <h3 className="mb-1.5 text-xs font-medium" style={{ color: p.MUTED }}>Histórico</h3>
                     <ol className="space-y-1.5 border-l pl-4 text-sm" style={{ borderColor: p.BORDER }}>
                         {s.eventos.map((e, i) => (
@@ -166,6 +168,12 @@ export default function DetalhesDoPedido({ s, visao, doErp = false, aoFechar, ro
                         ))}
                     </ol>
                 </section>
+            )}
+
+            {conversa && (
+                <div className="pt-1" style={{ borderTop: `1px solid ${p.BORDER}` }}>
+                    <div className="pt-3"><ConversaDoPedido onde={conversa} focar={focarConversa} /></div>
+                </div>
             )}
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

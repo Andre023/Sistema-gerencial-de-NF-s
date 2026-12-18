@@ -423,9 +423,62 @@ class SolicitacoesTest extends TestCase
         $this->get(route('solicitacoes.index'))->assertOk()
             ->assertInertia(fn (Assert $p) => $p->component('Solicitacoes/Index')->where('ver', 'meus')
                 ->has('pedidos.dados', 1)->where('pedidos.dados.0.codigo', $s->codigo)
-                ->missing('pedidos.dados.0.pessoa')->where('pedidos.dados.0.fazendo', null));
+                ->where('pedidos.dados.0.fazendo', null)->where('pedidos.dados.0.eventos.0.tipo', 'criada'));
         $this->actingAs($bruno)->get(route('solicitacoes.index'))
             ->assertInertia(fn (Assert $p) => $p->has('pedidos.dados', 0));
+    }
+
+    // ── Tudo numa tela só (18/12/2026) ────────────────────────────────────────
+
+    public function test_quem_pediu_pela_conta_ve_quem_esta_fazendo_e_o_historico(): void
+    {
+        $ana = User::factory()->create(['role' => User::ROLE_COMPRAS, 'name' => 'Ana Compras']);
+        $this->actingAs($ana);
+        $s = $this->pedir($this->eficiencia, ['nome' => 'Ana Compras']);
+        $this->comoSetor($this->eficiencia)->postJson(route('solicitacoes.setor.acoes.assumir', $s), ['pessoa_id' => $this->maria->id])->assertOk();
+        Auth::guard('setor')->logout();
+
+        // Na tela de Solicitações da conta: com os nomes (decisão dele).
+        $this->actingAs($ana)->get(route('solicitacoes.index'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->where('pedidos.dados.0.fazendo', 'Maria')
+                ->where('pedidos.dados.0.eventos', fn ($e) => collect($e)->pluck('tipo')->all() === ['criada', 'assumida']
+                    && collect($e)->firstWhere('tipo', 'assumida')['pessoa'] === 'Maria'));
+
+        // A página pública do pedido (sem conta) continua sem nomes.
+        auth()->logout();
+        $pagina = $this->get(route('solicitacoes.publico.acompanhar', $s->codigo))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->missing('solicitacao.pessoa')->missing('solicitacao.eventos'));
+        $this->assertStringNotContainsString('Maria', $pagina->getContent());
+    }
+
+    public function test_novo_pedido_na_tela_de_solicitacoes(): void
+    {
+        $ana = User::factory()->create(['role' => User::ROLE_COMPRAS, 'name' => 'Ana Compras']);
+
+        // A janela busca o formulário do setor (o mesmo da página pública).
+        $this->actingAs($ana)->getJson(route('solicitacoes.novo', 'eficiencia-operacional'))->assertOk()
+            ->assertJsonPath('setor.nome', 'Eficiência Operacional')
+            ->assertJsonPath('conta.nome', 'Ana Compras')
+            ->assertJsonPath('pessoas.0.nome', 'João');
+        $this->getJson(route('solicitacoes.novo', 'nao-existe'))->assertNotFound();
+        $this->eficiencia->update(['ativo' => false]);
+        $this->getJson(route('solicitacoes.novo', 'eficiencia-operacional'))->assertNotFound();
+        $this->eficiencia->update(['ativo' => true]);
+
+        // Enviado da janela: volta para a lista, com o pedido novo aberto.
+        $r = $this->post(route('solicitacoes.publico.enviar', 'eficiencia-operacional'), [
+            'nome' => 'Ana Compras', 'descricao' => 'Conferir o preço do café.', 'voltar_para_lista' => 1,
+        ]);
+        $s = Solicitacao::latest('id')->firstOrFail();
+        $r->assertRedirect(route('solicitacoes.index', ['abrir' => $s->codigo, 'novo' => 1]))->assertSessionHas('sucesso');
+        $this->assertSame($ana->id, $s->solicitante_user_id);
+
+        // Sem conta, o "voltar para a lista" não vale: vai para a página do pedido, como sempre.
+        auth()->logout();
+        $this->post(route('solicitacoes.publico.enviar', 'eficiencia-operacional'), [
+            'nome' => 'Carlos', 'descricao' => 'Outro pedido.', 'voltar_para_lista' => 1,
+        ])->assertRedirect(route('solicitacoes.publico.acompanhar', Solicitacao::latest('id')->first()->codigo));
+        $this->getJson(route('solicitacoes.novo', 'eficiencia-operacional'))->assertUnauthorized();
     }
 
     public function test_setor_logado_aparece_na_barra_do_sistema(): void

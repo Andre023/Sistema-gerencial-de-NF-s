@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Cartao, classeEntrada, estiloEntrada, LinkBotao, Pagina, Paginacao, usePaletas, usePermissoes, Vazio } from '@/Components/padaria/ui';
+import { Botao, classeEntrada, estiloEntrada, ICONES, LinkBotao, Pagina, Paginacao, usePaletas, usePermissoes, Vazio } from '@/Components/padaria/ui';
+import FormularioDoPedido, { DadosDoFormulario } from '@/Components/solicitacoes/FormularioDoPedido';
 import DetalhesDoPedido, { CARTAO_CLICAVEL, cliqueNoCartao, TituloQueAbre } from '@/Components/solicitacoes/DetalhesDoPedido';
 import { BotaoDaConversa, codigoParaAbrir, OndeConversa } from '@/Components/solicitacoes/Conversa';
 import { BarraDoErp } from '@/Components/solicitacoes/Erp';
 import { FiltroDeTipos, ValorDoTipo } from '@/Components/solicitacoes/FiltroDeTipos';
 import { FiltroDeLojas } from '@/Components/solicitacoes/FiltroDeLojas';
-import { ChipPrioridade, ChipStatus, estiloDoCartao, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
+import { ChipPrioridade, ChipStatus, Dialogo, estiloDoCartao, SeloDaDemora, SeloDasLojas, useRelogio } from '@/Components/solicitacoes/ui';
 import DesfazerPedido from '@/Components/solicitacoes/DesfazerPedido';
 import { dataHora, EventoSolicitacao, LojaDoFiltro, ResumoDoErp, SolicitacaoPublica, StatusSolicitacao, TipoDoFiltro } from '@/lib/solicitacoes';
 
@@ -28,6 +29,12 @@ import { dataHora, EventoSolicitacao, LojaDoFiltro, ResumoDoErp, SolicitacaoPubl
  *
  * Cada pedido tem os comentários: nos próprios pedidos, a pessoa escreve como
  * quem pediu; nas listas do setor, como a pessoa do setor ligada à conta.
+ *
+ * Tudo numa tela só (18/12/2026: "o fluxo está chato e complexo"): o "Novo
+ * pedido" abre o formulário do setor numa janela aqui mesmo; enviado, o pedido
+ * aparece na lista já aberto (?abrir=código&novo=1). A janela do pedido junta a
+ * situação, a descrição, quem está fazendo, o histórico e os comentários; não
+ * há mais o "Acompanhar" que levava para a página pública do pedido.
  */
 
 type Ver = 'meus' | 'para-mim' | 'fila';
@@ -61,88 +68,142 @@ interface Props {
 
 const ROTULO_DA_VISAO: Record<Ver, string> = { meus: 'Feitos por mim', 'para-mim': 'Para mim', fila: 'Fila do setor' };
 
+/** Voltou do "Novo pedido" (?novo=1): o pedido abre na janela do pedido, não na conversa. */
+const pedidoNovo = () => { try { return new URLSearchParams(window.location.search).get('novo') === '1'; } catch { return false; } };
+
 export default function Index({ setores, setorLogado, noSetor, ver, visoes, filtros, contagens, tipos, erp, lojasDoFiltro, pedidos }: Props) {
     const { p } = usePaletas();
     const can = usePermissoes();
+
+    const [novo, setNovo] = useState(false);
+    const podePedir = setores.length > 0;
 
     return (
         <AuthenticatedLayout>
             <Head title="Solicitações" />
             <Pagina largo>
-                <header className="flex flex-wrap items-end justify-between gap-3">
+                <header className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                         <h1 className="text-xl font-semibold" style={{ color: p.TEXT }}>Solicitações</h1>
                         <p className="mt-1 max-w-2xl text-sm" style={{ color: p.MUTED }}>
-                            Peça algo a outro setor e acompanhe até ficar pronto. Quem atende vê o pedido na hora, com aviso.
+                            Peça algo a outro setor e acompanhe aqui mesmo: cada pedido mostra em que pé está, o histórico e os comentários.
                         </p>
                     </div>
-                    {can.gerenciarSolicitacoes && (
-                        <div className="flex flex-wrap gap-2">
-                            <LinkBotao href={route('solicitacoes.todas.index')}>Todas as solicitações</LinkBotao>
-                            <LinkBotao href={route('solicitacoes.setores.index')}>Setores e senhas</LinkBotao>
-                            <LinkBotao href={route('solicitacoes.lojas.index')}>Lojas</LinkBotao>
-                        </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                        {can.gerenciarSolicitacoes && (
+                            <>
+                                <LinkBotao href={route('solicitacoes.todas.index')}>Todas as solicitações</LinkBotao>
+                                <LinkBotao href={route('solicitacoes.setores.index')}>Setores e senhas</LinkBotao>
+                                <LinkBotao href={route('solicitacoes.lojas.index')}>Lojas</LinkBotao>
+                            </>
+                        )}
+                        {podePedir && <Botao primario icone={ICONES.mais} onClick={() => setNovo(true)}>Novo pedido</Botao>}
+                    </div>
                 </header>
 
-                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                    <div className="min-w-0 space-y-5">
-                        <Cartao titulo="Fazer um pedido">
-                            {setores.length === 0 ? (
-                                <p className="text-sm" style={{ color: p.MUTED }}>
-                                    Nenhum setor recebe pedidos ainda.{can.gerenciarSolicitacoes && ' Crie o primeiro em “Setores e senhas”.'}
-                                </p>
-                            ) : (
-                                <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                                    {setores.map(s => (
-                                        <li key={s.slug}>
-                                            <Link href={route('solicitacoes.publico.formulario', s.slug)}
-                                                className="flex items-center justify-between gap-3 rounded-lg px-3 py-3 text-sm font-medium transition-opacity hover:opacity-85"
-                                                style={{ background: p.BG, border: `1px solid ${p.BORDER}`, color: p.TEXT }}>
-                                                {s.nome}
-                                                <span aria-hidden style={{ color: p.MUTED }}>›</span>
-                                            </Link>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </Cartao>
+                {!podePedir && (
+                    <p className="rounded-lg px-4 py-3 text-sm" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}`, color: p.MUTED }}>
+                        Nenhum setor recebe pedidos ainda.{can.gerenciarSolicitacoes && ' Crie o primeiro em “Setores e senhas”.'}
+                    </p>
+                )}
 
-                        <ListaDePedidos ver={ver} visoes={visoes} noSetor={noSetor} filtros={filtros} contagens={contagens}
-                            tipos={tipos} erp={erp} lojasDoFiltro={lojasDoFiltro} pedidos={pedidos} setorLogado={!!setorLogado && setorLogado.nome === noSetor?.setor} />
+                {/* Quem atende pedidos: uma faixa só, com o caminho para a fila do setor. */}
+                {(setorLogado || noSetor) && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3 text-sm"
+                        style={{ background: p.ACCENT + '12', border: `1px solid ${p.ACCENT}40`, color: p.TEXT }}>
+                        {setorLogado ? (
+                            <span>
+                                Este navegador está conectado como o setor <strong>{setorLogado.nome}</strong>
+                                <span style={{ color: p.MUTED }}> · {setorLogado.abertas === 0 ? 'nenhum pedido na fila' : setorLogado.abertas === 1 ? '1 pedido na fila' : `${setorLogado.abertas} pedidos na fila`}</span>
+                            </span>
+                        ) : (
+                            <span>
+                                Você atende pedidos do setor <strong>{noSetor!.setor}</strong>. Os pedidos para você chegam em qualquer tela; para assumir e resolver, entre na fila do setor.
+                            </span>
+                        )}
+                        <LinkBotao href={setorLogado ? route('solicitacoes.setor.painel') : route('solicitacoes.setor.entrar')} primario={!!setorLogado}>
+                            {setorLogado ? 'Abrir a fila do setor' : 'Entrar como setor'}
+                        </LinkBotao>
                     </div>
+                )}
 
-                    <div>
-                        <Cartao titulo="Para quem atende">
-                            {setorLogado ? (
-                                <>
-                                    <p className="text-sm" style={{ color: p.TEXT }}>Este navegador está conectado como o setor <strong>{setorLogado.nome}</strong>.</p>
-                                    <p className="mt-1 text-sm" style={{ color: p.MUTED }}>
-                                        {setorLogado.abertas === 0 ? 'Nenhum pedido na fila.' : setorLogado.abertas === 1 ? '1 pedido na fila.' : `${setorLogado.abertas} pedidos na fila.`}
-                                    </p>
-                                    <div className="mt-3"><LinkBotao href={route('solicitacoes.setor.painel')} primario>Abrir a fila do setor</LinkBotao></div>
-                                </>
-                            ) : noSetor ? (
-                                <>
-                                    <p className="text-sm" style={{ color: p.TEXT }}>Você está na lista do setor <strong>{noSetor.setor}</strong>.</p>
-                                    <p className="mt-1 text-sm" style={{ color: p.MUTED }}>
-                                        Os pedidos para você (e os do setor sem ninguém escolhido) chegam na tela, em qualquer página do sistema. Em “Fila do setor” você vê todos os pedidos do setor. Para assumir e resolver, entre na fila com a senha do setor.
-                                    </p>
-                                    <div className="mt-3"><LinkBotao href={route('solicitacoes.setor.entrar')}>Entrar como setor</LinkBotao></div>
-                                </>
-                            ) : (
-                                <>
-                                    <p className="text-sm" style={{ color: p.MUTED }}>
-                                        Trabalha num setor que atende pedidos? Entre com a senha do setor. Os avisos de pedido novo passam a chegar também aqui, em qualquer tela do sistema.
-                                    </p>
-                                    <div className="mt-3"><LinkBotao href={route('solicitacoes.setor.entrar')}>Entrar como setor</LinkBotao></div>
-                                </>
-                            )}
-                        </Cartao>
+                <ListaDePedidos ver={ver} visoes={visoes} noSetor={noSetor} filtros={filtros} contagens={contagens}
+                    tipos={tipos} erp={erp} lojasDoFiltro={lojasDoFiltro} pedidos={pedidos} setorLogado={!!setorLogado && setorLogado.nome === noSetor?.setor}
+                    aoPedir={podePedir ? () => setNovo(true) : undefined} />
+
+                {!setorLogado && !noSetor && (
+                    <p className="text-xs" style={{ color: p.MUTED }}>
+                        Atende pedidos de um setor? <Link href={route('solicitacoes.setor.entrar')} className="font-medium underline" style={{ color: p.ACCENT }}>Entrar como setor</Link>
+                    </p>
+                )}
+            </Pagina>
+
+            {novo && <NovoPedido setores={setores} aoFechar={() => setNovo(false)} />}
+        </AuthenticatedLayout>
+    );
+}
+
+/**
+ * "Novo pedido": escolher o setor (se houver mais de um) e preencher o
+ * formulário dele, numa janela, sem sair da tela. Enviado, o servidor volta
+ * para esta tela com o pedido novo aberto.
+ */
+function NovoPedido({ setores, aoFechar }: { setores: { nome: string; slug: string }[]; aoFechar: () => void }) {
+    const { p } = usePaletas();
+    const [slug, setSlug] = useState<string | null>(setores.length === 1 ? setores[0].slug : null);
+    const [dados, setDados] = useState<DadosDoFormulario | null>(null);
+    const [erro, setErro] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
+
+    useEffect(() => {
+        setDados(null);
+        setErro(false);
+        if (!slug) return;
+        let vivo = true;
+        window.axios.get(route('solicitacoes.novo', slug))
+            .then(r => { if (vivo) setDados(r.data); })
+            .catch(() => { if (vivo) setErro(true); });
+        return () => { vivo = false; };
+    }, [slug, tentativa]);
+
+    const nome = dados?.setor.nome ?? setores.find(x => x.slug === slug)?.nome;
+
+    return (
+        <Dialogo largo titulo={slug && nome ? `Novo pedido para ${nome}` : 'Novo pedido'} aoFechar={aoFechar}
+            subtitulo={slug ? undefined : 'Escolha o setor que vai atender.'}>
+            {!slug ? (
+                <ul className="grid gap-2 sm:grid-cols-2">
+                    {setores.map(x => (
+                        <li key={x.slug}>
+                            <button type="button" onClick={() => setSlug(x.slug)}
+                                className="flex w-full items-center justify-between gap-3 rounded-lg px-4 py-3 text-left text-sm font-medium transition-opacity hover:opacity-85"
+                                style={{ background: p.BG, border: `1px solid ${p.BORDER}`, color: p.TEXT }}>
+                                {x.nome}
+                                <span aria-hidden style={{ color: p.MUTED }}>›</span>
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            ) : erro ? (
+                <div className="space-y-3 text-sm" style={{ color: p.TEXT }}>
+                    <p>Não foi possível abrir o formulário deste setor. Confira a internet e tente de novo.</p>
+                    <div className="flex gap-2">
+                        <Botao primario onClick={() => setTentativa(t => t + 1)}>Tentar de novo</Botao>
+                        {setores.length > 1 && <Botao onClick={() => setSlug(null)}>Escolher outro setor</Botao>}
                     </div>
                 </div>
-            </Pagina>
-        </AuthenticatedLayout>
+            ) : !dados ? (
+                <p className="py-6 text-center text-sm" style={{ color: p.MUTED }}>Abrindo o formulário…</p>
+            ) : (
+                <FormularioDoPedido {...dados} naLista
+                    rodape={(
+                        <>
+                            {setores.length > 1 && <Botao onClick={() => setSlug(null)}>Trocar o setor</Botao>}
+                            <Botao onClick={aoFechar}>Cancelar</Botao>
+                        </>
+                    )} />
+            )}
+        </Dialogo>
     );
 }
 
@@ -150,7 +211,7 @@ export default function Index({ setores, setorLogado, noSetor, ver, visoes, filt
  * As listas de pedidos da conta, com as abas (Feitos por mim, Para mim, Fila do
  * setor), a situação, o tipo e a busca.
  */
-function ListaDePedidos({ ver, visoes, noSetor, filtros, contagens, tipos, erp, lojasDoFiltro, pedidos, setorLogado }: Omit<Props, 'setores' | 'setorLogado'> & { setorLogado: boolean }) {
+function ListaDePedidos({ ver, visoes, noSetor, filtros, contagens, tipos, erp, lojasDoFiltro, pedidos, setorLogado, aoPedir }: Omit<Props, 'setores' | 'setorLogado'> & { setorLogado: boolean; aoPedir?: () => void }) {
     const { p } = usePaletas();
     const [termo, setTermo] = useState(filtros.busca);
     const primeira = useRef(true);
@@ -255,7 +316,12 @@ function ListaDePedidos({ ver, visoes, noSetor, filtros, contagens, tipos, erp, 
             )}
 
             {pedidos.dados.length === 0 ? (
-                <div className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}><Vazio>{vazio}</Vazio></div>
+                <div className="rounded-xl" style={{ background: p.SURFACE, border: `1px solid ${p.BORDER}` }}>
+                    <Vazio>{vazio}</Vazio>
+                    {ver === 'meus' && !filtros.busca && filtros.tipo === null && aoPedir && (
+                        <div className="-mt-4 flex justify-center pb-6"><Botao primario icone={ICONES.mais} onClick={aoPedir}>Novo pedido</Botao></div>
+                    )}
+                </div>
             ) : (
                 <ul className="space-y-2.5">
                     {pedidos.dados.map(s => <Pedido key={s.codigo} s={s} doSetor={doSetor} doErp={s.tipoId !== null && tiposDoErp.has(s.tipoId)} />)}
@@ -287,8 +353,9 @@ function ListaDePedidos({ ver, visoes, noSetor, filtros, contagens, tipos, erp, 
 function Pedido({ s, doSetor, doErp }: { s: PedidoDaLista; doSetor: boolean; doErp: boolean }) {
     const { p } = usePaletas();
     const [inteiro, setInteiro] = useState(false);
-    // O aviso de comentário novo abre a lista já com a conversa deste pedido aberta.
-    const [vendo, setVendo] = useState<false | 'pedido' | 'conversa'>(() => (codigoParaAbrir() === s.codigo ? 'conversa' : false));
+    // O aviso de comentário novo abre a lista já com a conversa deste pedido aberta;
+    // o pedido que acabou de ser enviado (?novo=1) abre a janela do pedido.
+    const [vendo, setVendo] = useState<false | 'pedido' | 'conversa'>(() => (codigoParaAbrir() === s.codigo ? (pedidoNovo() ? 'pedido' : 'conversa') : false));
     const longo = s.descricao.length > 240 || s.descricao.split('\n').length > 3;
     const titulo = doSetor ? (s.tipo ?? 'Pedido') : `${s.setor ?? ''}${s.tipo ? ` · ${s.tipo}` : ''}`;
     // Nos próprios pedidos, escreve como quem pediu (pelo código); nas listas do setor, como a pessoa do setor.
@@ -336,25 +403,19 @@ function Pedido({ s, doSetor, doErp }: { s: PedidoDaLista; doSetor: boolean; doE
                     <span>{dataHora(s.criadaEm)}</span>
                     <span className="ml-auto flex flex-wrap items-center gap-3">
                         <BotaoDaConversa resumo={s.conversa} lado={doSetor ? 'setor' : 'quem_pediu'} onClick={() => setVendo('conversa')} />
-                        {!doSetor && (
-                            <>
-                                {/* Ninguém do setor pegou ainda: dá para desfazer (não há editar). */}
-                                <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista compacto />
-                                <Link href={route('solicitacoes.publico.acompanhar', s.codigo)} className="font-medium" style={{ color: p.ACCENT }}>Acompanhar</Link>
-                            </>
-                        )}
+                        {/* Ninguém do setor pegou ainda: dá para desfazer (não há editar). */}
+                        {!doSetor && <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista compacto />}
+                        <button type="button" onClick={() => setVendo('pedido')} className="font-medium" style={{ color: p.ACCENT }}
+                            title="Abrir o pedido: situação, histórico e comentários">
+                            Abrir
+                        </button>
                     </span>
                 </p>
             </div>
             {vendo && (
-                <DetalhesDoPedido s={s} visao={doSetor ? 'setor' : 'publica'} doErp={doErp} aoFechar={() => setVendo(false)}
+                <DetalhesDoPedido s={s} visao={doSetor ? 'setor' : 'publica'} comNomes doErp={doErp} aoFechar={() => setVendo(false)}
                     conversa={conversa} focarConversa={vendo === 'conversa'}
-                    rodape={!doSetor && (
-                        <>
-                            <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista />
-                            <LinkBotao href={route('solicitacoes.publico.acompanhar', s.codigo)}>Abrir a página do pedido</LinkBotao>
-                        </>
-                    )} />
+                    rodape={!doSetor && <DesfazerPedido codigo={s.codigo} codigoLegivel={s.codigoLegivel} setor={s.setor} pode={s.status === 'aberta'} voltarParaLista />} />
             )}
         </li>
     );

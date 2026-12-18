@@ -83,6 +83,9 @@ Route::middleware(['auth', 'verified'])->prefix('solicitacoes')->name('solicitac
     Route::get('/arquivo-erp', [MinhasSolicitacoesController::class, 'erp'])
         ->middleware([\App\Http\Middleware\TelaLiberada::class . ':usar-solicitacoes', 'throttle:30,1'])
         ->name('erp');
+    // "Novo pedido" dentro da tela (18/12/2026): os dados do formulário do setor.
+    Route::get('/novo/{slug}', [MinhasSolicitacoesController::class, 'formulario'])
+        ->middleware([\App\Http\Middleware\TelaLiberada::class . ':usar-solicitacoes', 'throttle:60,1'])->name('novo');
 
     // Os avisos de pedido novo na tela de quem está na lista de um setor. Sem a
     // trava da tela: o aviso chega em qualquer tela do sistema.
