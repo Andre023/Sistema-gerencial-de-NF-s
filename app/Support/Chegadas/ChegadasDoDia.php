@@ -4,6 +4,7 @@ namespace App\Support\Chegadas;
 
 use App\Models\CaminhaoComentario;
 use App\Models\CaminhaoManual;
+use App\Models\CaminhaoRecusa;
 use App\Models\Card;
 use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
@@ -82,7 +83,9 @@ use Illuminate\Support\Collection;
  *   pendente   — alguma nota do caminhão ainda não foi liberada pelo pré-lote;
  *   cancelada  — todas as notas foram canceladas (recusada ou recolhida), ou
  *                há um card de Recusa aberto numa nota de um caminhão que ainda
- *                não começou a ser recebido (pedido de 17/12/2026);
+ *                não começou a ser recebido (pedido de 17/12/2026), ou quem
+ *                pode mexer apertou "Recusado / recolhido" na linha (pedido
+ *                de 18/12/2026: só o caminhão; a nota em Notas não muda);
  *   aguardando — todas liberadas, esperando a doca.
  * Fase 2 (recebimento, marcado à mão):
  *   iniciado   — alguém começou a receber;
@@ -203,8 +206,13 @@ final class ChegadasDoDia
             $estado = self::estado($g);
             $recebidoHoje = $estado === self::RECEBIDA && $g['recebimento']?->recebido_em?->gte($inicio);
             // Vermelho por Recusa ainda aberta (nota não cancelada) também é assunto pendente.
-            $recusaAberta = $estado === self::CANCELADA && array_filter($g['notas'], fn($x) => $x['nota']->cancelada_em === null) !== [];
-            if (in_array($estado, [self::PENDENTE, self::AGUARDANDO, self::INICIADO], true) || $recebidoHoje || $recusaAberta) {
+            $recusaAberta = $estado === self::CANCELADA && ! $g['recusa']
+                && array_filter($g['notas'], fn($x) => $x['nota']->cancelada_em === null) !== [];
+            // "Recusado / recolhido" é caminhão terminado: não passa de dia. Só
+            // fica na lista do dia em que foi marcado (marcar o de ontem pela
+            // tela de hoje não pode fazer ele sumir da tela na hora).
+            $recusadoHoje = $estado === self::CANCELADA && $g['recusa'] && $g['recusa']->created_at->gte($inicio);
+            if (in_array($estado, [self::PENDENTE, self::AGUARDANDO, self::INICIADO], true) || $recebidoHoje || $recusaAberta || $recusadoHoje) {
                 $grupos[] = $g;
             }
         }
@@ -388,13 +396,64 @@ final class ChegadasDoDia
         usort($grupos, fn($a, $b) => [self::primeiraChegada($a)->getTimestamp(), $a['chave']]
             <=> [self::primeiraChegada($b)->getTimestamp(), $b['chave']]);
 
+        return self::comRecusas($grupos);
+    }
+
+    /**
+     * Põe em cada grupo a marca "Recusado / recolhido" que vale para ele
+     * (`recusa`, a mais recente, ou null): a de uma das suas notas, ou a do
+     * lançado à mão, ainda não desfeita e marcada DEPOIS que o caminhão chegou
+     * (a nota lançada de novo outro dia é outro caminhão).
+     */
+    private static function comRecusas(array $grupos): array
+    {
+        $notas = collect($grupos)->flatMap(fn($g) => array_map(fn($x) => $x['nota']->id, $g['notas']))->all();
+        $manuais = collect($grupos)->map(fn($g) => $g['manual']?->id)->filter()->values()->all();
+
+        $marcas = $notas === [] && $manuais === [] ? collect() : CaminhaoRecusa::query()
+            ->whereNull('desfeita_em')
+            ->where(fn($q) => $q->whereIn('nota_id', $notas)->orWhereIn('caminhao_manual_id', $manuais))
+            ->orderBy('id')
+            ->get();
+        $porNota = $marcas->whereNotNull('nota_id')->groupBy('nota_id');
+        $porManual = $marcas->whereNotNull('caminhao_manual_id')->groupBy('caminhao_manual_id');
+
+        foreach ($grupos as $i => $g) {
+            $dele = $g['manual']
+                ? $porManual->get($g['manual']->id, collect())
+                : collect($g['notas'])->flatMap(fn($x) => $porNota->get($x['nota']->id, collect()));
+            $chegou = self::primeiraChegada($g);
+            $grupos[$i]['recusa'] = $dele->filter(fn(CaminhaoRecusa $r) => $r->created_at->gte($chegou))->sortBy('id')->last();
+        }
+
         return $grupos;
+    }
+
+    /**
+     * As marcas "Recusado / recolhido" que valem para um caminhão (para
+     * desfazer): as mesmas regras de comRecusas.
+     *
+     * @return Collection<int, CaminhaoRecusa>
+     */
+    public static function recusasDe(array $grupo): Collection
+    {
+        $q = CaminhaoRecusa::query()->whereNull('desfeita_em')
+            ->where('created_at', '>=', self::primeiraChegada($grupo));
+
+        return ($grupo['manual'] ?? null)
+            ? $q->where('caminhao_manual_id', $grupo['manual']->id)->get()
+            : $q->whereIn('nota_id', array_map(fn($x) => $x['nota']->id, $grupo['notas']))->get();
     }
 
     /** A situação de um caminhão (ver o comentário da classe). */
     public static function estado(array $grupo): string
     {
         // Lançado à mão: não tem nota para esperar; vai direto para a doca.
+        // "Recusado / recolhido" marcado na linha (antes de começar a receber).
+        if ($grupo['recebimento'] === null && ($grupo['recusa'] ?? null)) {
+            return self::CANCELADA;
+        }
+
         if ($grupo['manual'] ?? null) {
             $recebimento = $grupo['recebimento'];
 
@@ -607,6 +666,12 @@ final class ChegadasDoDia
                 'observacao'  => $manual->observacao,
                 'lancado_por' => self::primeiroNome($manual->lancadoPor?->name),
                 'lancado_em'  => $manual->created_at?->toIso8601String(),
+            ] : null,
+            // "Recusado / recolhido" marcado na linha (só antes de começar a receber).
+            'recusa'         => ($r = $grupo['recusa'] ?? null) && $recebimento === null ? [
+                'motivo' => $r->motivo,
+                'por'    => self::primeiroNome($r->autor),
+                'em'     => $r->created_at?->toIso8601String(),
             ] : null,
             'comentarios'    => array_map(fn(CaminhaoComentario $c) => [
                 'id'       => $c->id,

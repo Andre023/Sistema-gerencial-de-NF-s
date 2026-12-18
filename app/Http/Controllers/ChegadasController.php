@@ -6,6 +6,7 @@ use App\Events\ChegadasAtualizadas;
 use App\Models\CaminhaoComentario;
 use App\Models\CaminhaoFiltro;
 use App\Models\CaminhaoManual;
+use App\Models\CaminhaoRecusa;
 use App\Models\ChegadaConferente;
 use App\Models\ChegadaRecebimento;
 use App\Models\ChegadaRecebimentoNota;
@@ -21,6 +22,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -152,6 +154,9 @@ class ChegadasController extends Controller
             if ($m->recebimento_id) {
                 return 'Outra pessoa acabou de iniciar o recebimento deste caminhão.';
             }
+            if (CaminhaoRecusa::where('caminhao_manual_id', $m->id)->whereNull('desfeita_em')->exists()) {
+                return 'Este caminhão foi marcado como recusado / recolhido. Desfaça a marca antes de iniciar.';
+            }
 
             $recebimento = ChegadaRecebimento::create([
                 'data'          => $m->data->toDateString(),
@@ -259,6 +264,102 @@ class ChegadasController extends Controller
         return $this->pronto($data, 'Comentário apagado.');
     }
 
+    // ─── "Recusado / recolhido" (pedido de 18/12/2026) ───────────────────────
+
+    /**
+     * Marca o caminhão como recusado ou recolhido (vermelho), com o motivo.
+     * Só o caminhão: a nota na tela de Notas não muda (decisão dele). Só antes
+     * de começar a receber; vale para o caminhão das notas e o lançado à mão.
+     */
+    public function marcarRecusa(Request $request): JsonResponse
+    {
+        Gate::authorize('marcar-chegadas');
+
+        $dados = $request->validate([
+            'data'               => ['required', 'date_format:Y-m-d'],
+            'nota_id'            => ['nullable', 'integer', 'required_without:caminhao_manual_id'],
+            'caminhao_manual_id' => ['nullable', 'integer', 'required_without:nota_id'],
+            'motivo'             => ['required', 'string', 'max:500'],
+        ], [
+            'motivo.required' => 'Escreva o motivo.',
+            'motivo.max'      => 'O motivo pode ter até 500 letras.',
+        ]);
+
+        $data = $dados['data'];
+        $motivo = trim($dados['motivo']);
+        if ($motivo === '') {
+            throw ValidationException::withMessages(['motivo' => 'Escreva o motivo.']);
+        }
+
+        $grupo = $this->caminhaoDoAlvo($data, $dados);
+        if (! $grupo) {
+            return $this->recusar($data, 'Este caminhão não está mais na lista do dia. A tela foi atualizada.');
+        }
+        if ($grupo['recebimento'] !== null) {
+            return $this->recusar($data, 'Este caminhão já começou a ser recebido. Desfaça o início antes.');
+        }
+        if ($grupo['recusa'] ?? null) {
+            return $this->recusar($data, 'Outra pessoa acabou de marcar este caminhão como recusado / recolhido.');
+        }
+        if (ChegadasDoDia::estado($grupo) === ChegadasDoDia::CANCELADA) {
+            return $this->recusar($data, 'Este caminhão já está vermelho pela tela de Notas.');
+        }
+
+        $base = [
+            'marcacao' => (string) Str::uuid(),
+            'data'     => $data,
+            'motivo'   => $motivo,
+            'user_id'  => $request->user()->id,
+            'autor'    => mb_substr(trim((string) $request->user()->name), 0, 100),
+        ];
+
+        DB::transaction(function () use ($grupo, $base) {
+            if ($grupo['manual']) {
+                CaminhaoRecusa::create($base + ['caminhao_manual_id' => $grupo['manual']->id]);
+
+                return;
+            }
+            foreach ($grupo['notas'] as $x) {
+                CaminhaoRecusa::create($base + ['nota_id' => $x['nota']->id]);
+            }
+        });
+
+        return $this->pronto($data, 'Caminhão marcado como recusado / recolhido.');
+    }
+
+    /** Desfaz o "Recusado / recolhido" (engano): o caminhão volta à cor de antes. Nada se apaga. */
+    public function desfazerRecusa(Request $request): JsonResponse
+    {
+        Gate::authorize('marcar-chegadas');
+
+        $dados = $request->validate([
+            'data'               => ['required', 'date_format:Y-m-d'],
+            'nota_id'            => ['nullable', 'integer', 'required_without:caminhao_manual_id'],
+            'caminhao_manual_id' => ['nullable', 'integer', 'required_without:nota_id'],
+        ]);
+
+        $data = $dados['data'];
+        $grupo = $this->caminhaoDoAlvo($data, $dados);
+        $marcas = $grupo ? ChegadasDoDia::recusasDe($grupo) : collect();
+
+        if ($marcas->isEmpty()) {
+            return $this->recusar($data, 'Este caminhão não está mais marcado como recusado / recolhido. A tela foi atualizada.');
+        }
+
+        CaminhaoRecusa::whereIn('id', $marcas->pluck('id'))->whereNull('desfeita_em')
+            ->update(['desfeita_em' => now(), 'desfeita_por' => $request->user()->id]);
+
+        return $this->pronto($data, 'Desfeito: o caminhão voltou à cor de antes.');
+    }
+
+    /** O caminhão da lista do dia que tem a nota (ou que é o lançado à mão) pedido. */
+    private function caminhaoDoAlvo(string $data, array $dados): ?array
+    {
+        return collect(ChegadasDoDia::montar($data))->first(fn($g) => isset($dados['caminhao_manual_id'])
+            ? $g['manual']?->id === (int) $dados['caminhao_manual_id']
+            : collect($g['notas'])->contains(fn($x) => $x['nota']->id === (int) $dados['nota_id']));
+    }
+
     /** Fixa o filtro de lojas na conta de quem está usando (vazio = todas). */
     public function filtro(Request $request): JsonResponse
     {
@@ -327,6 +428,13 @@ class ChegadasController extends Controller
         $data = $dados['data'];
         $pedidas = collect($dados['notas'])->map(fn($id) => (int) $id)->unique()->sort()->values()->all();
         $grupos = ChegadasDoDia::montar($data);
+
+        // Nota de caminhão marcado "Recusado / recolhido" não entra em recebimento.
+        $recusadas = collect($grupos)->filter(fn(array $g) => $g['recebimento'] === null && ($g['recusa'] ?? null))
+            ->flatMap(fn(array $g) => array_map(fn($x) => $x['nota']->id, $g['notas']))->flip();
+        if (collect($pedidas)->contains(fn($id) => $recusadas->has($id))) {
+            return $this->recusar($data, 'Este caminhão foi marcado como recusado / recolhido. Desfaça a marca antes de iniciar.');
+        }
 
         if (OpcoesDosCaminhoes::notasNoInicio()) {
             // As notas livres do dia (linhas que ainda não começaram).

@@ -7,6 +7,7 @@ use App\Events\ChegadasAtualizadas;
 use App\Models\CaminhaoAcesso;
 use App\Models\CaminhaoComentario;
 use App\Models\CaminhaoManual;
+use App\Models\CaminhaoRecusa;
 use App\Models\Card;
 use App\Models\ChegadaConferente;
 use App\Models\ChegadaRecebimento;
@@ -1264,6 +1265,139 @@ class ChegadasTest extends TestCase
         $this->comentar($this->recebimento, ['nota_id' => $n->id, 'texto' => 'de novo'])->assertOk();
         $this->actingAs($this->admin)->postJson(route('chegadas.comentario.apagar', CaminhaoComentario::latest('id')->first()))->assertOk();
         $this->assertSame([], $this->linhaDe($this->a)['comentarios']);
+    }
+
+    // ── "Recusado / recolhido" (pedido de 18/12/2026) ────────────────────────
+
+    private function marcarRecusa(User $quem, array $corpo)
+    {
+        return $this->actingAs($quem)->postJson(route('chegadas.recusar'), array_merge(['data' => '2026-12-16', 'motivo' => 'Nota recolhida pelo fornecedor'], $corpo));
+    }
+
+    private function desfazerRecusa(User $quem, array $corpo)
+    {
+        return $this->actingAs($quem)->postJson(route('chegadas.recusa.desfazer'), array_merge(['data' => '2026-12-16'], $corpo));
+    }
+
+    public function test_recusado_recolhido_deixa_o_caminhao_vermelho_e_a_nota_nao_muda(): void
+    {
+        $n1 = $this->nota($this->a, '08:00');
+        $n2 = $this->nota($this->a, '08:20'); // mesmo caminhão
+        $this->liberar($n1);
+        $this->liberar($n2);
+        $outro = $this->nota($this->b, '08:30');
+        $this->liberar($outro);
+        $this->assertSame(['aguardando', 'aguardando'], array_column($this->linhas(), 'estado'));
+        $antes = [$n1->fresh()->getAttributes(), $n2->fresh()->getAttributes()];
+
+        $this->agora('2026-12-16 11:45:00');
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $n2->id, 'motivo' => '  Nota recolhida pelo fornecedor  '])->assertOk()
+            ->assertJsonPath('mensagem', 'Caminhão marcado como recusado / recolhido.');
+
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame(['cancelada', 1], [$linha['estado'], $linha['fase']]);
+        $this->assertSame('Nota recolhida pelo fornecedor', $linha['recusa']['motivo']);
+        $this->assertSame(explode(' ', $this->recebimento->name)[0], $linha['recusa']['por']);
+        // O outro caminhão passa a ser o primeiro azul (o PRÓXIMO da tela).
+        $this->assertSame('aguardando', $this->linhaDe($this->b)['estado']);
+
+        // Só o caminhão: as notas em Notas não mudam.
+        $this->assertSame($antes, [$n1->fresh()->getAttributes(), $n2->fresh()->getAttributes()]);
+        $this->assertSame(2, CaminhaoRecusa::count()); // uma marca por nota do caminhão
+
+        // Na planilha, com o motivo.
+        $xml = $this->planilha($this->actingAs($this->admin)->get(route('chegadas.excel', ['data' => '2026-12-16']))->getContent());
+        $this->assertStringContainsString('recusado / recolhido: Nota recolhida pelo fornecedor', $xml);
+        $this->assertStringContainsString('marcado às 11:45', $xml);
+
+        // Vermelho não entra em recebimento.
+        $this->iniciar($this->recebimento, [$n1])->assertStatus(409);           // com as notas no Iniciar (de fábrica)
+        OpcoesDosCaminhoes::definir(notasNoInicio: false, esconderNumeros: false);
+        $this->iniciar($this->recebimento, [$n1, $n2])->assertStatus(409);      // linha inteira
+        $this->assertSame(0, ChegadaRecebimento::count());
+
+        // Desfazer (engano): volta a ser azul; nada se apaga.
+        $this->desfazerRecusa($this->recebimento, ['nota_id' => $n1->id])->assertOk();
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame(['aguardando', null], [$linha['estado'], $linha['recusa']]);
+        $this->assertSame(2, CaminhaoRecusa::whereNotNull('desfeita_em')->count());
+        $this->desfazerRecusa($this->recebimento, ['nota_id' => $n1->id])->assertStatus(409); // já desfeito
+        $this->iniciar($this->recebimento, [$n1, $n2])->assertOk();
+    }
+
+    public function test_recusado_recolhido_confere_quem_pode_e_o_caminhao(): void
+    {
+        $n = $this->nota($this->a, '08:00'); // pendente: também pode (recolhido antes de liberar)
+        $fora = Nota::create(['numero_nota' => '4242', 'fornecedor_id' => $this->b->id, 'user_id' => $this->preLote->id, 'loja' => 1, 'origem' => 'pre_lote']);
+
+        $this->marcarRecusa($this->compras, ['nota_id' => $n->id])->assertForbidden(); // só vê
+        $this->marcarRecusa($this->recebimentoSem, ['nota_id' => $n->id])->assertForbidden();
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $n->id, 'motivo' => '   '])->assertStatus(422);
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $n->id, 'motivo' => str_repeat('a', 501)])->assertStatus(422);
+        $this->marcarRecusa($this->recebimento, [])->assertStatus(422);
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $fora->id])->assertStatus(409);
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $n->id, 'data' => '2026-12-15'])->assertStatus(409);
+        $this->assertSame(0, CaminhaoRecusa::count());
+
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $n->id])->assertOk();
+        $this->assertSame('cancelada', $this->linhaDe($this->a)['estado']);
+        $this->marcarRecusa($this->admin, ['nota_id' => $n->id])->assertStatus(409); // já marcado
+        $this->desfazerRecusa($this->compras, ['nota_id' => $n->id])->assertForbidden();
+        $this->assertSame(1, CaminhaoRecusa::count());
+
+        // Já em recebimento: não marca. Cancelada em Notas: já é vermelha.
+        $this->desfazerRecusa($this->admin, ['nota_id' => $n->id])->assertOk();
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $n->id])->assertStatus(409);
+        $c = $this->nota($this->b, '09:00');
+        $c->forceFill(['cancelada_em' => '2026-12-16 09:30:00'])->saveQuietly();
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $c->id])->assertStatus(409);
+        $this->assertSame(1, CaminhaoRecusa::count());
+    }
+
+    public function test_caminhao_a_mao_recusado_recolhido(): void
+    {
+        $this->lancarCaminhao($this->recebimento)->assertOk();
+        $m = CaminhaoManual::sole();
+
+        $this->marcarRecusa($this->recebimento, ['caminhao_manual_id' => $m->id, 'motivo' => 'Foi embora sem descarregar'])->assertOk();
+        $linha = $this->linhaDe($this->a);
+        $this->assertSame(['cancelada', 'Foi embora sem descarregar'], [$linha['estado'], $linha['recusa']['motivo']]);
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.manual.iniciar', $m), ['data' => '2026-12-16'])->assertStatus(409);
+
+        $this->desfazerRecusa($this->recebimento, ['caminhao_manual_id' => $m->id])->assertOk();
+        $this->assertSame('aguardando', $this->linhaDe($this->a)['estado']);
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.manual.iniciar', $m), ['data' => '2026-12-16'])->assertOk();
+    }
+
+    public function test_recusado_recolhido_nao_passa_de_dia(): void
+    {
+        $ontem = $this->nota($this->a, '08:00');
+        $this->liberar($ontem);
+        $parado = $this->nota($this->b, '08:10');
+        $this->liberar($parado);
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $ontem->id])->assertOk();
+
+        // Marcado no dia 16: no dia 17 não aparece mais (é caminhão terminado).
+        $this->agora('2026-12-17 08:00:00');
+        $this->assertSame([['BISCOITOS TESTE', 'aguardando']], array_map(fn($c) => [$c['fornecedor'], $c['estado']], ChegadasDoDia::caminhoes('2026-12-17')));
+
+        // O de ontem marcado pela tela de hoje fica vermelho na lista de hoje, e some amanhã.
+        $this->marcarRecusa($this->recebimento, ['nota_id' => $parado->id, 'data' => '2026-12-17'])->assertOk()
+            ->assertJsonPath('chegadas.0.estado', 'cancelada');
+        $this->agora('2026-12-18 08:00:00');
+        $this->assertSame([], ChegadasDoDia::caminhoes('2026-12-18'));
+    }
+
+    public function test_marca_de_antes_da_chegada_nao_vale_para_o_caminhao(): void
+    {
+        // A nota lançada de novo outro dia é outro caminhão: a marca antiga não vale.
+        $n = $this->nota($this->a, '08:00');
+        $r = CaminhaoRecusa::create(['marcacao' => 'x', 'data' => '2026-12-15', 'nota_id' => $n->id, 'motivo' => 'antiga', 'autor' => 'Fulano']);
+        $r->forceFill(['created_at' => '2026-12-15 17:00:00'])->saveQuietly();
+
+        $this->assertSame(['pendente', null], [$this->linhaDe($this->a)['estado'], $this->linhaDe($this->a)['recusa']]);
     }
 
     // ── Nada do que já existe muda ───────────────────────────────────────────

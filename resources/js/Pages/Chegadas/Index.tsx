@@ -64,6 +64,8 @@ interface Caminhao {
     recebido_por: string | null;
     /** Caminhão lançado à mão ("Lançar caminhão"), sem nota. */
     manual: { id: number; observacao: string | null; lancado_por: string | null; lancado_em: string | null } | null;
+    /** "Recusado / recolhido" marcado nesta tela (18/12/2026): só o caminhão; a nota em Notas não muda. */
+    recusa: { motivo: string; por: string | null; em: string | null } | null;
     comentarios: Comentario[];
 }
 
@@ -141,7 +143,7 @@ const ROTULO: Record<Estado, string> = {
 
 const DESCRICAO: Record<Estado, string> = {
     pendente: 'lançada como caminhão na porta, esperando o pré-lote liberar',
-    cancelada: 'cancelada na tela de Notas (com o motivo) ou com card de Recusa aberto',
+    cancelada: 'cancelada na tela de Notas (com o motivo), com card de Recusa aberto, ou marcada aqui como “Recusado / recolhido”',
     aguardando: 'liberada pelo pré-lote, esperando a doca',
     iniciado: 'alguém começou a conferir e descarregar',
     recebida: 'recebimento terminado, com a hora do fim',
@@ -440,6 +442,18 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
             setSalvandoComentario(false);
         }
     };
+    // ── "Recusado / recolhido" (18/12/2026) ──────────────────────────────────
+    // Marca só o caminhão (vermelho, com o motivo); a nota em Notas não muda.
+    const [recusando, setRecusando] = useState<Caminhao | null>(null);
+    const [motivoRecusa, setMotivoRecusa] = useState('');
+    const abrirRecusa = (c: Caminhao) => { setMotivoRecusa(''); setRecusando(c); };
+    const confirmarRecusa = async () => {
+        if (!recusando || !motivoRecusa.trim()) return;
+        const ok = await agir(recusando.chave, route('chegadas.recusar'), { ...alvoDe(recusando), motivo: motivoRecusa });
+        if (ok) setRecusando(null);
+    };
+    const desfazerRecusa = (c: Caminhao) => agir(c.chave, route('chegadas.recusa.desfazer'), alvoDe(c));
+
     const alternarNota = (id: number) => setMarcadas(m => (m.includes(id) ? m.filter(x => x !== id) : [...m, id]));
 
     // Outras linhas azuis, para juntar notas de outro fornecedor que veio no mesmo caminhão.
@@ -470,6 +484,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 cor: p.TEXT, forte: false,
             };
             default: {
+                if (c.recusa) return { texto: `marcado às ${hora(c.recusa.em)}`, cor: p.MUTED, forte: false };
                 const cancelada = c.notas.find(n => n.cancelada_em);
                 if (!cancelada) return desde(c.chegou_em, 'na porta', false); // recusa aberta
                 return { texto: `cancelada às ${hora(cancelada.cancelada_em)}`, cor: p.MUTED, forte: false };
@@ -485,6 +500,9 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
             let texto = cards.length ? 'divergência aberta no pré-lote' : 'aguardando análise do pré-lote';
             if (ativas.length > faltam.length && !opcoes.esconderNumeros) texto += ` (${ativas.length - faltam.length} de ${ativas.length} notas já liberadas)`;
             return { texto, cards };
+        }
+        if (c.estado === 'cancelada' && c.recusa) {
+            return { texto: `recusado / recolhido: ${c.recusa.motivo}${c.recusa.por ? ` · por ${c.recusa.por}` : ''}`, cards: [] };
         }
         if (c.estado === 'cancelada') {
             const n = c.notas.find(x => x.cancelada_em);
@@ -585,11 +603,13 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     );
 
     /** `celular`: o botão do cartão, alto o bastante para o dedo e dividindo a largura com os outros. */
-    const botao = (tipo: 'pri' | 'ok' | 'fant', rotulo: string, onClick: () => void, desligado: boolean, celular = false) => {
+    /** `perigo`: o "Recusado / recolhido", em vermelho, sem fundo (não compete com o Iniciar). */
+    const botao = (tipo: 'pri' | 'ok' | 'fant' | 'perigo', rotulo: string, onClick: () => void, desligado: boolean, celular = false) => {
+        const corTexto = tipo === 'perigo' ? (isDark ? '#ff7b72' : '#cf222e') : p.ACCENT;
         const estilo = tipo === 'pri' ? { background: p.ACCENT, color: '#fff', border: `1px solid ${p.ACCENT}` }
             : tipo === 'ok' ? { background: isDark ? '#238636' : '#1f883d', color: '#fff', border: `1px solid ${isDark ? '#238636' : '#1f883d'}` }
-                : celular ? { background: p.SURFACE, color: p.ACCENT, border: `1px solid ${p.BORDER}` }
-                    : { background: 'transparent', color: p.ACCENT, border: '1px solid transparent' };
+                : celular ? { background: p.SURFACE, color: corTexto, border: `1px solid ${p.BORDER}` }
+                    : { background: 'transparent', color: corTexto, border: `1px solid ${tipo === 'perigo' ? corTexto + '55' : 'transparent'}` };
         return (
             <button type="button" onClick={onClick} disabled={desligado}
                 className={`rounded-lg font-medium whitespace-nowrap transition disabled:opacity-50 hover:brightness-110 ${celular
@@ -677,6 +697,10 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     const acoesFase1 = (c: Caminhao, celular = false) => {
         const excluir = c.manual && c.estado === 'aguardando' && can.marcarChegadas
             ? botao('fant', 'Excluir', () => excluirManual(c), ocupado === c.chave, celular) : null;
+        const recusa = !can.marcarChegadas || c.recebimento_id !== null ? null
+            : c.recusa ? botao('fant', 'Desfazer recusa', () => desfazerRecusa(c), ocupado === c.chave, celular)
+                : c.estado === 'pendente' || c.estado === 'aguardando'
+                    ? botao('perigo', 'Recusado / recolhido', () => abrirRecusa(c), ocupado === c.chave, celular) : null;
         const principal = c.estado === 'aguardando' && can.marcarChegadas ? (
             botao('pri', 'Iniciar recebimento', () => abrirInicio(c), ocupado === c.chave, celular)
         ) : can.verFila && !c.manual ? (
@@ -686,7 +710,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 Abrir em Notas
             </a>
         ) : null;
-        return excluir || principal ? <>{excluir}{principal}</> : null;
+        return excluir || recusa || principal ? <>{excluir}{recusa}{principal}</> : null;
     };
 
     const acoesFase2 = (c: Caminhao, celular = false) =>
@@ -744,7 +768,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 <div className={`text-[13px] ${t.forte ? 'font-semibold' : ''}`} style={{ color: t.cor }}>{t.texto}</div>
 
                 {(acoes || comentarios) && (
-                    <div className="flex items-stretch gap-2 pt-1">
+                    <div className="flex flex-wrap items-stretch gap-2 pt-1">
                         {comentarios}
                         {acoes}
                     </div>
@@ -841,6 +865,46 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                 style={{ background: p.ACCENT }}>
                                 {ocupado === iniciando.chave ? 'Iniciando…'
                                     : opcoes.notasNoInicio && !iniciando.manual ? `Iniciar recebimento (${ativasMarcadas} ${ativasMarcadas === 1 ? 'nota' : 'notas'})` : 'Iniciar recebimento'}
+                            </button>
+                        </div>
+                    </form>
+                )}
+            </Modal>
+
+            <Modal aberto={!!recusando} onFechar={() => setRecusando(null)} titulo="Recusado / recolhido" p={p}>
+                {recusando && (
+                    <form className="space-y-4" onSubmit={e => { e.preventDefault(); confirmarRecusa(); }}>
+                        <div>
+                            <div className="text-sm font-semibold" style={{ color: p.TEXT }}>{recusando.fornecedor}</div>
+                            <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>
+                                {notasTexto(recusando)} · chegou {hora(recusando.chegou_em)} · {ROTULO[recusando.estado]}
+                            </div>
+                        </div>
+                        <div>
+                            <label htmlFor="motivo-recusa" className="block text-sm font-medium mb-1.5" style={{ color: p.MUTED }}>
+                                Motivo<span style={{ color: p.RED }} className="ml-0.5">*</span>
+                            </label>
+                            <textarea id="motivo-recusa" value={motivoRecusa} maxLength={500} rows={3} autoFocus
+                                onChange={e => setMotivoRecusa(e.target.value)}
+                                placeholder="Ex.: nota recolhida pelo fornecedor; mercadoria recusada na doca"
+                                className="block w-full rounded-lg text-sm px-3 py-2 outline-none resize-y"
+                                style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}` }} />
+                        </div>
+                        <p className="text-xs" style={{ color: p.MUTED }}>
+                            O caminhão fica vermelho (Recusada ou recolhida), sai da vez do PRÓXIMO e o motivo vai para a planilha.
+                            A nota na tela de Notas não muda. Se foi engano, o botão “Desfazer recusa” volta a linha como estava.
+                        </p>
+                        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                            <button type="button" onClick={() => setRecusando(null)}
+                                className="w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium"
+                                style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                                Cancelar
+                            </button>
+                            <button type="submit" disabled={ocupado === recusando.chave || !motivoRecusa.trim()}
+                                title={!motivoRecusa.trim() ? 'Escreva o motivo' : undefined}
+                                className="w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium text-white disabled:opacity-50"
+                                style={{ background: isDark ? '#da3633' : '#cf222e' }}>
+                                {ocupado === recusando.chave ? 'Marcando…' : 'Marcar como recusado / recolhido'}
                             </button>
                         </div>
                     </form>
@@ -1239,6 +1303,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                         Só entra o caminhão que o recebimento lançou na fila Caminhão na porta, inclusive a nota antecipada lançada de novo ali quando o caminhão chega.
                         O que o pré-lote faz (lançar no Pré-lote, liberar, devolver, trocar a fila) não cria caminhão.
                         Caminhão sem nota: “Lançar caminhão” (entra como aguardando recebimento). Os comentários de cada caminhão saem também na planilha.
+                        Caminhão que foi embora ou teve a nota recolhida: “Recusado / recolhido”, com o motivo (fica vermelho só aqui; a nota em Notas não muda).
                         Nota com uma tag desligada em Configurações › Caminhões (CEASA, CONSIG., FEIRA, USO/CONS.) não vira caminhão.
                         Caminhão que não terminou passa para o dia seguinte (com a data em que chegou) até ser recebido ou recusado, por até 7 dias.
                         Dia {dataLonga}.
