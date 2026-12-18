@@ -333,9 +333,8 @@ class SolicitacoesFiltroErpTest extends TestCase
                 ->where('visoes', [['id' => 'meus', 'abertas' => 1], ['id' => 'para-mim', 'abertas' => 1], ['id' => 'fila', 'abertas' => 2]])
                 ->where('pedidos.dados.0.codigo', $feitoPorMaria->codigo)
                 ->has('pedidos.dados', 1)
-                // "Ver detalhes" dos próprios pedidos: sem quem está fazendo e sem o histórico.
-                ->missing('pedidos.dados.0.eventos')
-                ->missing('pedidos.dados.0.pessoa')
+                // Os próprios pedidos vêm com o histórico (decisão de 18/12/2026: "com os nomes").
+                ->where('pedidos.dados.0.eventos.0.tipo', 'criada')
                 ->where('erp', null));
 
         $this->get(route('solicitacoes.index', ['ver' => 'fila']))

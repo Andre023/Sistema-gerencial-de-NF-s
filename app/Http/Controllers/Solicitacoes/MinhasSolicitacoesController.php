@@ -23,8 +23,9 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  * "Solicitações" na barra do sistema: pedir a um setor e acompanhar os pedidos.
  * Três listas (pedido do Samuell, 14/12/2026):
  *
- *   • Feitos por mim: os pedidos que a conta fez (sem quem está fazendo, que é
- *     só do setor);
+ *   • Feitos por mim: os pedidos que a conta fez, com quem está fazendo e o
+ *     histórico (decisão de 18/12/2026: "com os nomes"; a página pública do
+ *     pedido, sem conta, continua sem nomes);
  *   • Para mim: os pedidos em que quem pediu escolheu esta pessoa, e os que
  *     ela está fazendo;
  *   • Fila do setor: todos os pedidos do setor dela, só para ver (assumir e
@@ -54,10 +55,9 @@ class MinhasSolicitacoesController extends Controller
         $filtro = $doSetor ? $filtro->lojaSoNoErp($setores) : $filtro->semLoja();
 
         $base = $this->base($ver, $user, $noSetor);
-        // Nas listas do setor vem também o histórico, para a janela "Ver detalhes".
+        // O histórico vem em todas as listas, para a janela do pedido.
         $filtrada = $filtro->aplicar((clone $base)->with([
-            'setor:id,nome,slug', 'pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas',
-            ...($doSetor ? ['eventos.pessoa:id,nome'] : []),
+            'setor:id,nome,slug', 'pessoa:id,nome', 'detalhe.pessoa:id,nome', 'lojas', 'eventos.pessoa:id,nome',
         ]));
         $pagina = (clone $filtrada)->comResumoDaConversa()->paginate(20)->withQueryString();
         $tipoDoErp = $doSetor && $filtro->tipoEscolhido($setores)?->temFormatoDoErp();
@@ -87,6 +87,17 @@ class MinhasSolicitacoesController extends Controller
                 'total'   => $pagina->total(),
             ],
         ]);
+    }
+
+    /**
+     * Para o "Novo pedido" dentro da tela de Solicitações: o que o formulário
+     * do setor precisa (o mesmo da página pública do pedido).
+     */
+    public function formulario(Request $request, string $slug): JsonResponse
+    {
+        $setor = SolicitacaoSetor::where('slug', $slug)->where('ativo', true)->firstOrFail();
+
+        return response()->json(PublicoController::dadosDoFormulario($request, $setor));
     }
 
     /** O .txt para o ERP, das listas do setor ("Para mim" e a fila), com os filtros da tela. */
@@ -162,14 +173,20 @@ class MinhasSolicitacoesController extends Controller
     }
 
     /**
-     * Um pedido da lista. Nos próprios pedidos, o que quem pediu vê (nunca quem
-     * está fazendo); nas listas do setor, o que o setor vê (quem está fazendo e
-     * o histórico) e se o pedido é para esta pessoa.
+     * Um pedido da lista. Nos próprios pedidos, o que quem pediu vê: o pedido,
+     * quem está fazendo e o histórico (com os nomes, 18/12/2026); nas listas do
+     * setor, o que o setor vê e se o pedido é para esta pessoa.
      */
     private function paraLista(Solicitacao $s, bool $doSetor, ?array $noSetor): array
     {
         if (! $doSetor) {
-            return [...$s->paraPublico(), 'tipoId' => $s->tipo_id, 'paraVoce' => false, 'fazendo' => null];
+            return [
+                ...$s->paraPublico(),
+                'tipoId'   => $s->tipo_id,
+                'paraVoce' => false,
+                'fazendo'  => $s->pessoa?->nome,
+                'eventos'  => $s->eventosParaTela(),
+            ];
         }
 
         return [

@@ -51,10 +51,15 @@ class PublicoController extends Controller
 
     public function formulario(Request $request, string $slug): Response
     {
-        $setor = $this->setorAtivo($slug);
+        return Inertia::render('Solicitacoes/Publico/Formulario', self::dadosDoFormulario($request, $this->setorAtivo($slug)));
+    }
+
+    /** O que o formulário do pedido precisa: aqui e no "Novo pedido" da tela de Solicitações. */
+    public static function dadosDoFormulario(Request $request, SolicitacaoSetor $setor): array
+    {
         $conta = $request->user();
 
-        return Inertia::render('Solicitacoes/Publico/Formulario', [
+        return [
             'setor' => ['nome' => $setor->nome, 'slug' => $setor->slug],
             'tipos' => $setor->tiposAtivos(),
             'pessoas' => $setor->pessoasAtivas(),
@@ -62,7 +67,7 @@ class PublicoController extends Controller
             'conta' => $conta ? ['nome' => $conta->name] : null,
             // No computador conectado com a senha de um setor: "Quem está pedindo?".
             'origem' => FeitosPeloSetor::paraOFormulario($request),
-        ]);
+        ];
     }
 
     public function enviar(Request $request, string $slug): RedirectResponse
@@ -141,6 +146,13 @@ class PublicoController extends Controller
 
         AvisoDoSetor::emitir($solicitacao, 'criada');
         AvisosDaConta::emitir($solicitacao->load('detalhe'));
+
+        // Do "Novo pedido" da tela de Solicitações (com a conta): volta para a lista,
+        // com o pedido novo aberto (18/12/2026: tudo numa tela só).
+        if ($conta && $request->boolean('voltar_para_lista')) {
+            return redirect()->route('solicitacoes.index', ['abrir' => $solicitacao->codigo, 'novo' => 1])
+                ->with('sucesso', 'Pedido enviado para ' . $setor->nome . '. Ele aparece aqui, e você recebe um aviso a cada mudança.');
+        }
 
         // "Pedido enviado, guarde o link": só na primeira vez que a página abre.
         return redirect()->route('solicitacoes.publico.acompanhar', $solicitacao->codigo)

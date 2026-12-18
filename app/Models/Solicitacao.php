@@ -238,14 +238,22 @@ class Solicitacao extends Model
             'daConta'   => $this->solicitante_user_id !== null,
             'pessoa'    => $this->pessoa ? ['id' => $this->pessoa->id, 'nome' => $this->pessoa->nome] : null,
             'paraPessoaId' => $this->detalhe?->pessoa_id,
-            // O comentário do setor deixa uma linha no histórico (para o aviso de quem
-            // pediu); a conversa já mostra o comentário, então o histórico não repete.
-            'eventos'   => $this->eventos->reject(fn (SolicitacaoEvento $e) => $e->tipo === 'comentario')->values()->map(fn (SolicitacaoEvento $e) => [
-                'tipo'   => $e->tipo,
-                'pessoa' => $e->pessoa?->nome,
-                'texto'  => $e->texto,
-                'em'     => $e->created_at?->toIso8601String(),
-            ])->all(),
+            'eventos'   => $this->eventosParaTela(),
         ];
+    }
+
+    /**
+     * O histórico do pedido para a tela, do mais antigo. O comentário do setor
+     * deixa uma linha no histórico (para o aviso de quem pediu); a conversa já
+     * mostra o comentário, então o histórico não repete.
+     */
+    public function eventosParaTela(): array
+    {
+        return $this->eventos->reject(fn (SolicitacaoEvento $e) => $e->tipo === 'comentario')->values()->map(fn (SolicitacaoEvento $e) => [
+            'tipo'   => $e->tipo,
+            'pessoa' => $e->pessoa?->nome,
+            'texto'  => $e->texto,
+            'em'     => $e->created_at?->toIso8601String(),
+        ])->all();
     }
 }
