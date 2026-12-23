@@ -13,6 +13,7 @@ use App\Models\ChegadaRecebimentoNota;
 use App\Models\Fornecedor;
 use App\Models\Nota;
 use App\Support\Chegadas\ChegadasDoDia;
+use App\Support\Chegadas\HistoricoDosCaminhoes as Historico;
 use App\Support\Chegadas\ListaDosCaminhoes;
 use App\Support\Chegadas\OpcoesDosCaminhoes;
 use App\Support\Chegadas\PlanilhaDasChegadas;
@@ -118,7 +119,7 @@ class ChegadasController extends Controller
         $lojas = array_values(array_unique(array_map('intval', $dados['lojas'])));
         sort($lojas);
 
-        CaminhaoManual::create([
+        $manual = CaminhaoManual::create([
             'data'          => now()->toDateString(),
             'chegou_em'     => $chegou,
             'fornecedor_id' => $foraDaLista ? null : $dados['fornecedor_id'],
@@ -127,6 +128,8 @@ class ChegadasController extends Controller
             'observacao'    => filled($dados['observacao'] ?? null) ? trim($dados['observacao']) : null,
             'lancado_por'   => $request->user()->id,
         ]);
+        Historico::registrar(Historico::LANCADO, $manual->data->toDateString(), Historico::doManual($manual), 'm:' . $manual->id,
+            'Chegou às ' . $chegou->format('H:i') . ($manual->observacao ? ' · ' . $manual->observacao : ''), $request->user());
 
         return $this->pronto(now()->toDateString(), 'Caminhão lançado: entrou como aguardando recebimento.');
     }
@@ -166,6 +169,8 @@ class ChegadasController extends Controller
                 'conferente'    => $conferente?->nome,
             ]);
             $m->update(['recebimento_id' => $recebimento->id]);
+            Historico::registrar(Historico::INICIADO, $m->data->toDateString(), Historico::doManual($m), 'r:' . $recebimento->id,
+                $conferente ? 'Conferente: ' . $conferente->nome : null, $request->user());
 
             return null;
         });
@@ -191,6 +196,7 @@ class ChegadasController extends Controller
             }
 
             $m->update(['excluido_em' => now(), 'excluido_por' => $request->user()->id]);
+            Historico::registrar(Historico::EXCLUIDO, $m->data->toDateString(), Historico::doManual($m), 'm:' . $m->id, null, $request->user());
 
             return null;
         });
@@ -225,16 +231,13 @@ class ChegadasController extends Controller
         }
 
         // O caminhão tem que estar na lista daquele dia.
-        $grupos = collect(ChegadasDoDia::montar($data));
-        $existe = isset($dados['caminhao_manual_id'])
-            ? $grupos->contains(fn($g) => $g['manual']?->id === (int) $dados['caminhao_manual_id'])
-            : $grupos->contains(fn($g) => collect($g['notas'])->contains(fn($x) => $x['nota']->id === (int) $dados['nota_id']));
+        $grupo = $this->caminhaoDoAlvo($data, $dados);
 
-        if (! $existe) {
+        if (! $grupo) {
             return $this->recusar($data, 'Este caminhão não está mais na lista do dia. A tela foi atualizada.');
         }
 
-        CaminhaoComentario::create([
+        $comentario = CaminhaoComentario::create([
             'data'               => $data,
             'nota_id'            => isset($dados['caminhao_manual_id']) ? null : (int) $dados['nota_id'],
             'caminhao_manual_id' => isset($dados['caminhao_manual_id']) ? (int) $dados['caminhao_manual_id'] : null,
@@ -242,6 +245,7 @@ class ChegadasController extends Controller
             'autor'              => mb_substr(trim((string) $request->user()->name), 0, 100),
             'texto'              => $texto,
         ]);
+        Historico::registrar(Historico::COMENTOU, $data, Historico::doGrupo($grupo), 'c:' . $comentario->id, $texto, $request->user());
 
         return $this->pronto($data, 'Comentário salvo.');
     }
@@ -259,6 +263,10 @@ class ChegadasController extends Controller
 
         if (! $comentario->excluido_em) {
             $comentario->update(['excluido_em' => now()]);
+            $manual = $comentario->caminhao_manual_id ? CaminhaoManual::find($comentario->caminhao_manual_id) : null;
+            Historico::registrar(Historico::COMENTARIO_APAGADO, $comentario->data->toDateString(),
+                $manual ? Historico::doManual($manual) : Historico::deNotas(array_filter([$comentario->nota_id])),
+                'c:' . $comentario->id, $comentario->texto, $request->user());
         }
 
         return $this->pronto($data, 'Comentário apagado.');
@@ -313,7 +321,9 @@ class ChegadasController extends Controller
             'autor'    => mb_substr(trim((string) $request->user()->name), 0, 100),
         ];
 
-        DB::transaction(function () use ($grupo, $base) {
+        DB::transaction(function () use ($grupo, $base, $data, $request) {
+            Historico::registrar(Historico::RECUSADO, $data, Historico::doGrupo($grupo), 'x:' . $base['marcacao'], $base['motivo'], $request->user());
+
             if ($grupo['manual']) {
                 CaminhaoRecusa::create($base + ['caminhao_manual_id' => $grupo['manual']->id]);
 
@@ -348,6 +358,10 @@ class ChegadasController extends Controller
 
         CaminhaoRecusa::whereIn('id', $marcas->pluck('id'))->whereNull('desfeita_em')
             ->update(['desfeita_em' => now(), 'desfeita_por' => $request->user()->id]);
+        foreach ($marcas->unique('marcacao') as $marca) {
+            Historico::registrar(Historico::RECUSA_DESFEITA, $data, Historico::doGrupo($grupo), 'x:' . $marca->marcacao,
+                'Motivo que estava: ' . $marca->motivo, $request->user());
+        }
 
         return $this->pronto($data, 'Desfeito: o caminhão voltou à cor de antes.');
     }
@@ -494,6 +508,9 @@ class ChegadasController extends Controller
                         'chegou_em'      => $x['chegou_em'],
                     ]);
                 }
+
+                Historico::registrar(Historico::INICIADO, $data, Historico::doGrupo($grupo), 'r:' . $recebimento->id,
+                    $conferente ? 'Conferente: ' . $conferente->nome : null, $request->user());
             });
         } catch (UniqueConstraintViolationException) {
             return $this->recusar($data, 'Outra pessoa acabou de iniciar o recebimento deste caminhão.');
@@ -539,6 +556,9 @@ class ChegadasController extends Controller
             }
 
             $r->update(['recebido_em' => $quando ?? now(), 'recebido_por' => $request->user()->id]);
+            Historico::registrar(Historico::RECEBIDO, $r->data->toDateString(), Historico::doRecebimento($r), 'r:' . $r->id,
+                $quando ? 'Fim informado: ' . Historico::quando($quando) . ' (o início foi ' . Historico::quando($r->iniciado_em) . ')' : null,
+                $request->user());
 
             return null;
         }, $quando ? 'Nota recebida, com o fim em ' . $quando->format('d/m') . ' às ' . $quando->format('H:i') . '.' : 'Nota recebida.');
@@ -548,11 +568,14 @@ class ChegadasController extends Controller
     {
         Gate::authorize('marcar-chegadas');
 
-        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r) {
+        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r) use ($request) {
             if ($r->recebido_em) {
                 return 'Este caminhão já foi recebido. Reabra antes de desfazer o início.';
             }
 
+            // Antes de apagar: as notas presas a ele saem junto.
+            Historico::registrar(Historico::INICIO_DESFEITO, $r->data->toDateString(), Historico::doRecebimento($r), 'r:' . $r->id,
+                'Tinha começado ' . Historico::quando($r->iniciado_em) . ($r->conferente ? ' · conferente: ' . $r->conferente : ''), $request->user());
             $r->delete(); // as notas presas a ele saem junto (cascade da tabela nova)
 
             return null;
@@ -563,10 +586,13 @@ class ChegadasController extends Controller
     {
         Gate::authorize('marcar-chegadas');
 
-        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r) {
+        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r) use ($request) {
             if (! $r->recebido_em) {
                 return 'Este caminhão ainda está em recebimento.';
             }
+
+            Historico::registrar(Historico::REABERTO, $r->data->toDateString(), Historico::doRecebimento($r), 'r:' . $r->id,
+                'Estava recebido ' . Historico::quando($r->recebido_em), $request->user());
 
             $r->update(['recebido_em' => null, 'recebido_por' => null]);
 

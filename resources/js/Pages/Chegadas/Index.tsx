@@ -1,6 +1,6 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { addDays, format, parseISO, subDays } from 'date-fns';
 import { useTheme } from '@/Contexts/ThemeContext';
 import { DARK, LIGHT } from '@/lib/tema';
@@ -1187,6 +1187,17 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                     <span className="hidden sm:inline text-[13px]" style={{ color: p.MUTED }}>
                         uma linha por caminhão, em ordem de chegada
                     </span>
+                    {/* Estatísticas (de quem vê a aba) e Histórico (só o admin): pedido de 23/12/2026. */}
+                    <nav aria-label="Mais da aba Caminhões" className="flex items-center gap-1 text-[13px] font-medium">
+                        <Link href={route('estatisticas.caminhoes')} className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:underline underline-offset-2" style={{ color: p.ACCENT }}>
+                            <Icone path="M4 19V9m6 10V5m6 14v-7m4 7H2" /> Estatísticas
+                        </Link>
+                        {can.verHistoricoCaminhoes && (
+                            <Link href={route('chegadas.historico')} className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:underline underline-offset-2" style={{ color: p.ACCENT }}>
+                                <Icone path="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z" /> Histórico
+                            </Link>
+                        )}
+                    </nav>
                     {/* No celular os dois botões dividem uma linha inteira. */}
                     <div className="flex w-full sm:w-auto sm:ml-auto gap-2">
                         {can.marcarChegadas && ehHoje && (

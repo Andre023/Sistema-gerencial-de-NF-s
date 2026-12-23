@@ -126,6 +126,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('gerenciar-campanha',  fn(User $u) => $u->isAdmin());
         // O histórico de ações que veio do Hiper Compras: consulta do admin
         Gate::define('ver-historico-hiper', fn(User $u) => $u->isAdmin());
+        // Caminhões › Histórico: cada ação feita na aba Caminhões, só o admin (pedido de 23/12/2026)
+        Gate::define('ver-historico-caminhoes', fn(User $u) => $u->isAdmin());
         // Solicitações: criar setores e trocar as senhas deles.
         Gate::define('gerenciar-solicitacoes', fn(User $u) => $u->isAdmin());
 
