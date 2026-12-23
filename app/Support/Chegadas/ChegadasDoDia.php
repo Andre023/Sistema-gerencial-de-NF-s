@@ -215,7 +215,13 @@ final class ChegadasDoDia
             }
 
             $estado = self::estado($g);
-            $recebidoHoje = $estado === self::RECEBIDA && $g['recebimento']?->recebido_em?->gte($inicio);
+            // Recebido hoje, ou marcado hoje com o fim num dia anterior (pedido
+            // de 23/12/2026: "Marcar como recebida" com dia e hora): fica na
+            // lista de hoje até o fim do dia, para quem marcou ver. O
+            // recebimento só muda no Receber e no Reabrir, então o updated_at
+            // dele é a hora em que o fim foi marcado.
+            $recebidoHoje = $estado === self::RECEBIDA
+                && ($g['recebimento']?->recebido_em?->gte($inicio) || $g['recebimento']?->updated_at?->gte($inicio));
             // Vermelho por Recusa ainda aberta (nota não cancelada) também é assunto pendente.
             $recusaAberta = $estado === self::CANCELADA && ! $g['recusa']
                 && array_filter($g['notas'], fn($x) => $x['nota']->cancelada_em === null) !== [];

@@ -1606,6 +1606,63 @@ class ChegadasTest extends TestCase
         $this->assertSame([['LATICINIOS TESTE', 'recebida'], ['BISCOITOS TESTE', 'aguardando']], $dados());
     }
 
+    // ── Fim do recebimento com dia e hora (23/12/2026) ───────────────────────
+
+    public function test_caminhao_que_ficou_recebendo_de_um_dia_para_o_outro_recebe_o_fim_com_dia_e_hora(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk(); // começou 16/12 às 11:40
+        $r = ChegadaRecebimento::sole();
+        $receber = fn(array $corpo) => $this->actingAs($this->recebimento)
+            ->postJson(route('chegadas.receber', $r), array_merge(['data' => '2026-12-17'], $corpo));
+
+        // No dia seguinte ainda está "recebendo".
+        $this->agora('2026-12-17 09:00:00');
+        $this->assertSame('iniciado', collect(ChegadasDoDia::caminhoes('2026-12-17'))->firstWhere('fornecedor', 'LATICINIOS TESTE')['estado']);
+
+        // Quem só vê não marca; dia e hora errados não passam.
+        $this->actingAs($this->compras)->postJson(route('chegadas.receber', $r), ['recebido_em' => '2026-12-16 18:30'])->assertForbidden();
+        $receber(['recebido_em' => '16/12/2026 18:30'])->assertStatus(422)->assertJsonValidationErrors('recebido_em');
+        $receber(['recebido_em' => '2026-12-16 11:39'])->assertStatus(409)
+            ->assertJsonPath('erro', 'O fim do recebimento não pode ser antes do início (16/12 às 11:40).');
+        $receber(['recebido_em' => '2026-12-17 09:01'])->assertStatus(409)
+            ->assertJsonPath('erro', 'O fim do recebimento não pode ser depois de agora.');
+        $this->assertNull($r->fresh()->recebido_em);
+
+        // Terminou ontem às 18:30: verde, com o fim escolhido e quem marcou.
+        $resposta = $receber(['recebido_em' => '2026-12-16 18:30'])->assertOk()
+            ->assertJsonPath('mensagem', 'Nota recebida, com o fim em 16/12 às 18:30.');
+        $this->assertSame('2026-12-16 18:30:00', $r->fresh()->recebido_em->format('Y-m-d H:i:s'));
+        $this->assertSame($this->recebimento->id, $r->fresh()->recebido_por);
+
+        // Continua na lista de hoje até o fim do dia, para quem marcou ver.
+        $linha = collect($resposta->json('chegadas'))->firstWhere('fornecedor', 'LATICINIOS TESTE');
+        $this->assertSame('recebida', $linha['estado']);
+        $this->assertSame('2026-12-16 18:30', CarbonImmutable::parse($linha['recebido_em'])->timezone(config('app.timezone'))->format('Y-m-d H:i'));
+
+        // No dia 16 aparece recebido com o fim certo; no dia 18 não passa mais.
+        $this->assertSame('recebida', collect(ChegadasDoDia::caminhoes('2026-12-16'))->firstWhere('fornecedor', 'LATICINIOS TESTE')['estado']);
+        $this->agora('2026-12-18 08:00:00');
+        $this->assertNull(collect(ChegadasDoDia::caminhoes('2026-12-18'))->firstWhere('fornecedor', 'LATICINIOS TESTE'));
+    }
+
+    public function test_marcar_recebida_sem_dia_e_hora_continua_sendo_agora(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+
+        $this->agora('2026-12-16 12:05:00');
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', ChegadaRecebimento::sole()))
+            ->assertOk()->assertJsonPath('mensagem', 'Nota recebida.');
+        $this->assertSame('2026-12-16 12:05', ChegadaRecebimento::sole()->recebido_em->format('Y-m-d H:i'));
+
+        // Recebido ontem na hora certa não passa para hoje (como sempre).
+        $this->agora('2026-12-17 09:00:00');
+        $this->assertNull(collect(ChegadasDoDia::caminhoes('2026-12-17'))->firstWhere('fornecedor', 'LATICINIOS TESTE'));
+    }
+
     // ── Nada do que já existe muda ───────────────────────────────────────────
 
     public function test_a_tela_de_notas_continua_igual(): void

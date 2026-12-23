@@ -502,22 +502,46 @@ class ChegadasController extends Controller
         return $this->pronto($data, 'Recebimento iniciado: o caminhão passou para a Fase 2.');
     }
 
+    /**
+     * Terminar o recebimento. Sem `recebido_em`, termina agora.
+     *
+     * Com `recebido_em` (AAAA-MM-DD HH:MM), vale o dia e a hora informados:
+     * pedido de 23/12/2026, para o caminhão que ficou de um dia para o outro
+     * "recebendo" porque ninguém marcou o fim na hora. Não pode ser antes do
+     * início nem depois de agora.
+     */
     public function receber(Request $request, ChegadaRecebimento $recebimento): JsonResponse
     {
         Gate::authorize('marcar-chegadas');
 
-        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r, string $estado) use ($request) {
+        $dados = $request->validate([
+            'recebido_em' => ['nullable', 'date_format:Y-m-d H:i'],
+        ], [
+            'recebido_em.date_format' => 'Escolha o dia e a hora em que o recebimento terminou.',
+        ]);
+        $quando = isset($dados['recebido_em'])
+            ? CarbonImmutable::createFromFormat('Y-m-d H:i', $dados['recebido_em'], config('app.timezone'))->startOfMinute()
+            : null;
+
+        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r, string $estado) use ($request, $quando) {
             if ($estado === ChegadasDoDia::RECEBIDA) {
                 return 'Este caminhão já estava marcado como recebido.';
             }
             if ($estado !== ChegadasDoDia::INICIADO) {
                 return 'Uma nota deste caminhão voltou para a fila de Notas. Quando ela for liberada, dá para terminar.';
             }
+            if ($quando && $quando->gt(now())) {
+                return 'O fim do recebimento não pode ser depois de agora.';
+            }
+            // Comparado pelo minuto: a tela escolhe hora e minuto, sem segundos.
+            if ($quando && $quando->lt(CarbonImmutable::instance($r->iniciado_em)->startOfMinute())) {
+                return 'O fim do recebimento não pode ser antes do início (' . $r->iniciado_em->format('d/m') . ' às ' . $r->iniciado_em->format('H:i') . ').';
+            }
 
-            $r->update(['recebido_em' => now(), 'recebido_por' => $request->user()->id]);
+            $r->update(['recebido_em' => $quando ?? now(), 'recebido_por' => $request->user()->id]);
 
             return null;
-        }, 'Nota recebida.');
+        }, $quando ? 'Nota recebida, com o fim em ' . $quando->format('d/m') . ' às ' . $quando->format('H:i') . '.' : 'Nota recebida.');
     }
 
     public function desfazer(Request $request, ChegadaRecebimento $recebimento): JsonResponse
