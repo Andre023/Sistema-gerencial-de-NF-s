@@ -502,22 +502,46 @@ class ChegadasController extends Controller
         return $this->pronto($data, 'Recebimento iniciado: o caminhão passou para a Fase 2.');
     }
 
+    /**
+     * Terminar o recebimento. Sem `recebido_em`, termina agora.
+     *
+     * Com `recebido_em` (AAAA-MM-DD HH:MM), vale o dia e a hora informados:
+     * pedido de 23/12/2026, para o caminhão que ficou de um dia para o outro
+     * "recebendo" porque ninguém marcou o fim na hora. Não pode ser antes do
+     * início nem depois de agora.
+     */
     public function receber(Request $request, ChegadaRecebimento $recebimento): JsonResponse
     {
         Gate::authorize('marcar-chegadas');
 
-        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r, string $estado) use ($request) {
+        $dados = $request->validate([
+            'recebido_em' => ['nullable', 'date_format:Y-m-d H:i'],
+        ], [
+            'recebido_em.date_format' => 'Escolha o dia e a hora em que o recebimento terminou.',
+        ]);
+        $quando = isset($dados['recebido_em'])
+            ? CarbonImmutable::createFromFormat('Y-m-d H:i', $dados['recebido_em'], config('app.timezone'))->startOfMinute()
+            : null;
+
+        return $this->mexer($request, $recebimento, function (ChegadaRecebimento $r, string $estado) use ($request, $quando) {
             if ($estado === ChegadasDoDia::RECEBIDA) {
                 return 'Este caminhão já estava marcado como recebido.';
             }
             if ($estado !== ChegadasDoDia::INICIADO) {
                 return 'Uma nota deste caminhão voltou para a fila de Notas. Quando ela for liberada, dá para terminar.';
             }
+            if ($quando && $quando->gt(now())) {
+                return 'O fim do recebimento não pode ser depois de agora.';
+            }
+            // Comparado pelo minuto: a tela escolhe hora e minuto, sem segundos.
+            if ($quando && $quando->lt(CarbonImmutable::instance($r->iniciado_em)->startOfMinute())) {
+                return 'O fim do recebimento não pode ser antes do início (' . $r->iniciado_em->format('d/m') . ' às ' . $r->iniciado_em->format('H:i') . ').';
+            }
 
-            $r->update(['recebido_em' => now(), 'recebido_por' => $request->user()->id]);
+            $r->update(['recebido_em' => $quando ?? now(), 'recebido_por' => $request->user()->id]);
 
             return null;
-        }, 'Nota recebida.');
+        }, $quando ? 'Nota recebida, com o fim em ' . $quando->format('d/m') . ' às ' . $quando->format('H:i') . '.' : 'Nota recebida.');
     }
 
     public function desfazer(Request $request, ChegadaRecebimento $recebimento): JsonResponse
@@ -561,17 +585,16 @@ class ChegadasController extends Controller
         $data = $recebimento->data->toDateString();
         $tela = $this->diaDaTela($request, $data);
 
-        $recusa = DB::transaction(function () use ($recebimento, $mudanca, $data) {
+        $recusa = DB::transaction(function () use ($recebimento, $mudanca) {
             $r = ChegadaRecebimento::whereKey($recebimento->id)->lockForUpdate()->first();
 
             if (! $r) {
                 return 'Este recebimento já tinha sido desfeito por outra pessoa.';
             }
 
-            $grupo = collect(ChegadasDoDia::montar($data))->first(fn($g) => $g['recebimento']?->id === $r->id);
-            $estado = $grupo ? ChegadasDoDia::estado($grupo) : ChegadasDoDia::CANCELADA;
-
-            return $mudanca($r, $estado);
+            // Só o caminhão deste recebimento: montar o dia inteiro aqui segurava
+            // a trava por segundos (ver ChegadasDoDia::estadoDoRecebimento).
+            return $mudanca($r, ChegadasDoDia::estadoDoRecebimento($r));
         });
 
         return $recusa ? $this->recusar($tela, $recusa) : $this->pronto($tela, $mensagem);
@@ -593,11 +616,20 @@ class ChegadasController extends Controller
 
     private function pronto(string $data, string $mensagem): JsonResponse
     {
+        // A lista guardada deixa de valer já, mesmo se o aviso em tempo real
+        // falhar (sem o Reverb o evento para antes de chegar ao ouvinte que
+        // faz isso).
+        ListaDosCaminhoes::mudou();
+
         // Sem o Reverb a ação vale do mesmo jeito: quem agiu já recebe a lista
         // nesta resposta, e as outras telas pegam na próxima busca.
         rescue(fn() => event(new ChegadasAtualizadas($data)), report: true);
 
-        return response()->json(['mensagem' => $mensagem, 'chegadas' => ChegadasDoDia::caminhoes($data), 'opcoes' => OpcoesDosCaminhoes::paraTela()]);
+        // A mesma conta que as outras telas vão pedir agora, por causa do
+        // aviso: quem agiu e elas esperam UMA conta (pedido de 23/12/2026; antes
+        // a resposta fazia a sua e as telas, outra). É a lista nova: a versão
+        // acabou de mudar, então ninguém recebe a de antes da ação.
+        return response()->json(['mensagem' => $mensagem, 'chegadas' => ListaDosCaminhoes::do($data), 'opcoes' => OpcoesDosCaminhoes::paraTela()]);
     }
 
     private function recusar(string $data, string $motivo): JsonResponse

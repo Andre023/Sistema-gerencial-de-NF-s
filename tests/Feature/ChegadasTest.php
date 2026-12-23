@@ -1400,6 +1400,269 @@ class ChegadasTest extends TestCase
         $this->assertSame(['pendente', null], [$this->linhaDe($this->a)['estado'], $this->linhaDe($this->a)['recusa']]);
     }
 
+    // ── Menos conta (23/12/2026): os dias anteriores guardados ───────────────
+
+    /** Quantas vezes a conta leu as notas de um período (a consulta pesada). */
+    private function contarContas(): \Closure
+    {
+        $contas = 0;
+        \Illuminate\Support\Facades\DB::listen(function ($q) use (&$contas) {
+            if (str_starts_with($q->sql, 'select * from `notas` where ((`origem`')) {
+                $contas++;
+            }
+        });
+
+        // As contas criadas pelas migrations (o Hipermon) têm a hora de verdade,
+        // "no futuro" do relógio parado dos testes: com uma mudança no futuro a
+        // conta nunca seria guardada (o lado seguro), e o teste não veria nada.
+        \Illuminate\Support\Facades\DB::table('users')->where('updated_at', '>', '2026-12-16 11:40:00')->update(['updated_at' => '2026-12-16 11:40:00']);
+
+        return function () use (&$contas) {
+            $n = $contas;
+            $contas = 0;
+
+            return $n;
+        };
+    }
+
+    private function estadosDe17(): array
+    {
+        return array_map(fn($c) => [$c['fornecedor'], $c['estado']], ChegadasDoDia::caminhoes('2026-12-17'));
+    }
+
+    public function test_dias_anteriores_ficam_guardados_e_sao_refeitos_quando_algo_deles_muda(): void
+    {
+        $a = $this->nota($this->a, '08:00');
+        $this->liberar($a);
+        $b = $this->nota($this->b, '08:10'); // pendente
+
+        $this->agora('2026-12-17 09:00:00');
+        $contas = $this->contarContas();
+        $this->assertSame([['LATICINIOS TESTE', 'aguardando'], ['BISCOITOS TESTE', 'pendente']], $this->estadosDe17());
+        $this->assertSame(2, $contas()); // hoje + os dias anteriores
+
+        // Nada mudou nos dias anteriores: só a conta de hoje.
+        $this->assertSame([['LATICINIOS TESTE', 'aguardando'], ['BISCOITOS TESTE', 'pendente']], $this->estadosDe17());
+        $this->assertSame(1, $contas());
+
+        // Mudar uma nota de hoje não refaz os dias anteriores.
+        $this->agora('2026-12-17 09:01:00');
+        $this->nota($this->a, '08:00')->forceFill(['created_at' => '2026-12-17 08:50:00', 'loja' => 4])->saveQuietly();
+        $this->agora('2026-12-17 09:02:00');
+        $this->assertCount(3, $this->estadosDe17());
+        $this->assertSame(1, $contas());
+
+        // O pré-lote liberou a nota de ontem: refaz e ela fica azul.
+        $this->liberar($b, '09:02');
+        $this->assertSame([['LATICINIOS TESTE', 'aguardando'], ['BISCOITOS TESTE', 'aguardando']], array_slice($this->estadosDe17(), 0, 2));
+        $this->assertSame(2, $contas());
+
+        // Card de Recusa aberto na nota de ontem (o card muda, a nota não): vermelho.
+        $this->agora('2026-12-17 09:03:00');
+        $card = Card::create(['nota_id' => $a->id, 'tipo' => 'recusa', 'status' => Card::STATUS_ABERTO, 'detalhe' => 'Avariada']);
+        $this->assertSame('cancelada', $this->estadosDe17()[0][1]);
+        $this->agora('2026-12-17 09:04:00');
+        $card->update(['status' => Card::STATUS_RESOLVIDO]);
+        $this->assertSame('aguardando', $this->estadosDe17()[0][1]);
+
+        // O fornecedor trocou de nome: refaz.
+        $this->agora('2026-12-17 09:05:00');
+        $this->b->update(['nome' => 'BISCOITOS NOVO']);
+        $this->assertSame('BISCOITOS NOVO', $this->estadosDe17()[1][0]);
+
+        // Iniciar pela tela de hoje o caminhão de ontem: ele sai dos dias anteriores.
+        $this->agora('2026-12-17 09:06:00');
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.iniciar'), ['data' => '2026-12-17', 'notas' => [$a->id]])->assertOk();
+        $estados = $this->estadosDe17();
+        $this->assertCount(1, array_filter($estados, fn($e) => $e[0] === 'LATICINIOS TESTE' && $e[1] === 'iniciado'));
+        $this->assertCount(3, $estados);
+    }
+
+    public function test_nota_antiga_que_volta_para_o_caminhao_na_porta_aparece(): void
+    {
+        // Nasceu no caminhão na porta ontem; trocaram a fila para o pré-lote (Editar).
+        $n = $this->nota($this->b, '08:10');
+        $n->update(['origem' => 'pre_lote']);
+        $contas = $this->contarContas();
+        $leiturasInteiras = 0;
+        \Illuminate\Support\Facades\DB::listen(function ($q) use (&$leiturasInteiras) {
+            if (str_starts_with($q->sql, 'select `id`, `updated_at`, `fornecedor_id` from `notas` where') && ! str_contains($q->sql, ') and `id` in (')) {
+                $leiturasInteiras++;
+            }
+        });
+
+        $this->agora('2026-12-17 09:00:00');
+        $this->assertSame([], $this->estadosDe17());
+        $this->assertSame(1, $leiturasInteiras); // a primeira conta lê tudo
+        $this->assertSame([], $this->estadosDe17());
+        $this->assertSame(1, $leiturasInteiras); // a conferência, não
+        $this->assertSame(3, $contas());          // e a conta guardada valeu (2 + só a de hoje)
+
+        // Voltou para o caminhão na porta (Editar não marca hora): o caminhão de ontem volta.
+        $this->agora('2026-12-17 09:05:00');
+        $n->fresh()->update(['origem' => 'recebimento']);
+        $this->assertSame([['BISCOITOS TESTE', 'pendente']], $this->estadosDe17());
+    }
+
+    public function test_mudanca_no_mesmo_segundo_da_conta_nao_fica_escondida(): void
+    {
+        $b = $this->nota($this->b, '08:10');
+        $contas = $this->contarContas();
+
+        // Sem mudança recente, a conta fica guardada.
+        $this->agora('2026-12-17 08:59:00');
+        $this->estadosDe17();
+        $this->estadosDe17();
+        $this->assertSame(3, $contas());
+
+        // Tudo no mesmo segundo: liberar, contar, cancelar, contar de novo.
+        $this->agora('2026-12-17 09:00:00');
+        $this->liberar($b, '09:00');
+        $this->assertSame([['BISCOITOS TESTE', 'aguardando']], $this->estadosDe17());
+        $b->fresh()->forceFill(['cancelada_em' => '2026-12-17 09:00:00'])->saveQuietly(); // mesmo updated_at
+        // Cancelada de ontem não passa mais para hoje.
+        $this->assertSame([], $this->estadosDe17());
+    }
+
+    public function test_a_situacao_do_recebimento_e_a_mesma_da_lista(): void
+    {
+        $iniciado = $this->nota($this->a, '08:00');
+        $this->liberar($iniciado);
+        $this->iniciar($this->recebimento, [$iniciado])->assertOk();
+
+        $recebidoF = Fornecedor::create(['nome' => 'RECEBIDO TESTE']);
+        $recebido = $this->nota($recebidoF, '08:10');
+        $this->liberar($recebido);
+        $this->iniciar($this->recebimento, [$recebido])->assertOk();
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', ChegadaRecebimento::latest('id')->first()))->assertOk();
+
+        // Nota devolvida ao pré-lote depois de começar: volta a pendente.
+        $devolvidaF = Fornecedor::create(['nome' => 'DEVOLVIDA TESTE']);
+        $devolvida = $this->nota($devolvidaF, '08:20');
+        $this->liberar($devolvida);
+        $this->iniciar($this->recebimento, [$devolvida])->assertOk();
+        $devolvida->fresh()->forceFill(['liberada_em' => null, 'liberada_por' => null])->saveQuietly();
+
+        // Todas as notas canceladas depois de começar.
+        $canceladaF = Fornecedor::create(['nome' => 'CANCELADA TESTE']);
+        $cancelada = $this->nota($canceladaF, '08:30');
+        $this->liberar($cancelada);
+        $this->iniciar($this->recebimento, [$cancelada])->assertOk();
+        $cancelada->fresh()->forceFill(['cancelada_em' => '2026-12-16 11:00:00'])->saveQuietly();
+
+        // Nota excluída: o caminhão some da lista.
+        $excluidaF = Fornecedor::create(['nome' => 'EXCLUIDA TESTE']);
+        $excluida = $this->nota($excluidaF, '08:40');
+        $this->liberar($excluida);
+        $this->iniciar($this->recebimento, [$excluida])->assertOk();
+        $excluida->fresh()->delete();
+
+        // Lançado à mão e iniciado.
+        $this->lancarCaminhao($this->recebimento, ['hora' => '09:00'])->assertOk();
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.manual.iniciar', CaminhaoManual::sole()))->assertOk();
+
+        $daLista = function (ChegadaRecebimento $r): string {
+            $g = collect(ChegadasDoDia::montar($r->data->toDateString()))->first(fn($g) => $g['recebimento']?->id === $r->id);
+
+            return $g ? ChegadasDoDia::estado($g) : ChegadasDoDia::CANCELADA;
+        };
+        $comparar = function () use ($daLista) {
+            $vistos = [];
+            foreach (ChegadaRecebimento::orderBy('id')->get() as $r) {
+                $this->assertSame($daLista($r), ChegadasDoDia::estadoDoRecebimento($r), "recebimento {$r->id}");
+                $vistos[] = ChegadasDoDia::estadoDoRecebimento($r);
+            }
+
+            return $vistos;
+        };
+
+        $this->assertSame(['iniciado', 'recebida', 'pendente', 'cancelada', 'cancelada', 'iniciado'], $comparar());
+
+        // Depois do "começar do zero", os de antes somem da lista: cancelada para as ações.
+        $this->agora('2026-12-16 12:00:00');
+        OpcoesDosCaminhoes::comecarAgora();
+        $this->assertSame(array_fill(0, 6, 'cancelada'), $comparar());
+    }
+
+    public function test_acao_responde_com_a_lista_nova_mesmo_com_a_lista_guardada(): void
+    {
+        $a = $this->nota($this->a, '08:00');
+        $this->liberar($a);
+        $b = $this->nota($this->b, '08:10');
+        $this->iniciar($this->recebimento, [$a])->assertOk();
+        $dados = fn() => array_map(fn($c) => [$c['fornecedor'], $c['estado']], $this->actingAs($this->admin)
+            ->getJson(route('chegadas.dados', ['data' => '2026-12-16']))->assertOk()->json('chegadas'));
+
+        $this->assertSame([['LATICINIOS TESTE', 'iniciado'], ['BISCOITOS TESTE', 'pendente']], $dados());
+
+        // Mudou por fora, sem aviso: a lista guardada ainda não sabe...
+        $this->liberar($b);
+        $this->assertSame([['LATICINIOS TESTE', 'iniciado'], ['BISCOITOS TESTE', 'pendente']], $dados());
+
+        // ...mas quem age recebe a lista nova, e as outras telas também.
+        $resposta = $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', ChegadaRecebimento::sole()), ['data' => '2026-12-16'])->assertOk();
+        $this->assertSame([['LATICINIOS TESTE', 'recebida'], ['BISCOITOS TESTE', 'aguardando']],
+            array_map(fn($c) => [$c['fornecedor'], $c['estado']], $resposta->json('chegadas')));
+        $this->assertSame([['LATICINIOS TESTE', 'recebida'], ['BISCOITOS TESTE', 'aguardando']], $dados());
+    }
+
+    // ── Fim do recebimento com dia e hora (23/12/2026) ───────────────────────
+
+    public function test_caminhao_que_ficou_recebendo_de_um_dia_para_o_outro_recebe_o_fim_com_dia_e_hora(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk(); // começou 16/12 às 11:40
+        $r = ChegadaRecebimento::sole();
+        $receber = fn(array $corpo) => $this->actingAs($this->recebimento)
+            ->postJson(route('chegadas.receber', $r), array_merge(['data' => '2026-12-17'], $corpo));
+
+        // No dia seguinte ainda está "recebendo".
+        $this->agora('2026-12-17 09:00:00');
+        $this->assertSame('iniciado', collect(ChegadasDoDia::caminhoes('2026-12-17'))->firstWhere('fornecedor', 'LATICINIOS TESTE')['estado']);
+
+        // Quem só vê não marca; dia e hora errados não passam.
+        $this->actingAs($this->compras)->postJson(route('chegadas.receber', $r), ['recebido_em' => '2026-12-16 18:30'])->assertForbidden();
+        $receber(['recebido_em' => '16/12/2026 18:30'])->assertStatus(422)->assertJsonValidationErrors('recebido_em');
+        $receber(['recebido_em' => '2026-12-16 11:39'])->assertStatus(409)
+            ->assertJsonPath('erro', 'O fim do recebimento não pode ser antes do início (16/12 às 11:40).');
+        $receber(['recebido_em' => '2026-12-17 09:01'])->assertStatus(409)
+            ->assertJsonPath('erro', 'O fim do recebimento não pode ser depois de agora.');
+        $this->assertNull($r->fresh()->recebido_em);
+
+        // Terminou ontem às 18:30: verde, com o fim escolhido e quem marcou.
+        $resposta = $receber(['recebido_em' => '2026-12-16 18:30'])->assertOk()
+            ->assertJsonPath('mensagem', 'Nota recebida, com o fim em 16/12 às 18:30.');
+        $this->assertSame('2026-12-16 18:30:00', $r->fresh()->recebido_em->format('Y-m-d H:i:s'));
+        $this->assertSame($this->recebimento->id, $r->fresh()->recebido_por);
+
+        // Continua na lista de hoje até o fim do dia, para quem marcou ver.
+        $linha = collect($resposta->json('chegadas'))->firstWhere('fornecedor', 'LATICINIOS TESTE');
+        $this->assertSame('recebida', $linha['estado']);
+        $this->assertSame('2026-12-16 18:30', CarbonImmutable::parse($linha['recebido_em'])->timezone(config('app.timezone'))->format('Y-m-d H:i'));
+
+        // No dia 16 aparece recebido com o fim certo; no dia 18 não passa mais.
+        $this->assertSame('recebida', collect(ChegadasDoDia::caminhoes('2026-12-16'))->firstWhere('fornecedor', 'LATICINIOS TESTE')['estado']);
+        $this->agora('2026-12-18 08:00:00');
+        $this->assertNull(collect(ChegadasDoDia::caminhoes('2026-12-18'))->firstWhere('fornecedor', 'LATICINIOS TESTE'));
+    }
+
+    public function test_marcar_recebida_sem_dia_e_hora_continua_sendo_agora(): void
+    {
+        $n = $this->nota($this->a, '08:00');
+        $this->liberar($n);
+        $this->iniciar($this->recebimento, [$n])->assertOk();
+
+        $this->agora('2026-12-16 12:05:00');
+        $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', ChegadaRecebimento::sole()))
+            ->assertOk()->assertJsonPath('mensagem', 'Nota recebida.');
+        $this->assertSame('2026-12-16 12:05', ChegadaRecebimento::sole()->recebido_em->format('Y-m-d H:i'));
+
+        // Recebido ontem na hora certa não passa para hoje (como sempre).
+        $this->agora('2026-12-17 09:00:00');
+        $this->assertNull(collect(ChegadasDoDia::caminhoes('2026-12-17'))->firstWhere('fornecedor', 'LATICINIOS TESTE'));
+    }
+
     // ── Nada do que já existe muda ───────────────────────────────────────────
 
     public function test_a_tela_de_notas_continua_igual(): void

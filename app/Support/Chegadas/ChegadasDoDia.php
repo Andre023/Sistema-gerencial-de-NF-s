@@ -15,6 +15,8 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A planilha de chegada dos caminhões de um dia, montada a partir das notas.
@@ -111,6 +113,15 @@ final class ChegadasDoDia
     /** Notas do mesmo fornecedor e da mesma loja lançadas até esta distância uma da outra são o mesmo caminhão. */
     public const JANELA_MINUTOS = 60;
 
+    /** Por quanto tempo, no máximo, a conta dos dias anteriores fica guardada (ver montarIntervaloGuardado). */
+    public const GUARDA_ANTERIORES_SEGUNDOS = 600;
+
+    /** A conta dos dias anteriores só é guardada se a última mudança neles tem mais que isto (ver montarIntervaloGuardado). */
+    public const FOLGA_SEGUNDOS = 2;
+
+    /** Quantas ocorrências para trás a conferência dos dias anteriores olha a mais (ver impressao). */
+    public const FOLGA_OCORRENCIAS = 500;
+
     public const PENDENTE   = 'pendente';
     public const CANCELADA  = 'cancelada';
     public const AGUARDANDO = 'aguardando';
@@ -196,7 +207,7 @@ final class ChegadasDoDia
         // chegou hoje (lançada de novo) fica só na linha de hoje.
         $deHoje = collect($grupos)->flatMap(fn($g) => array_map(fn($x) => $x['nota']->id, $g['notas']))->flip();
         $deAntes = self::inicioDaVolta($inicio);
-        $anteriores = $deAntes->lt($inicio) ? self::montarIntervalo($deAntes, $inicio) : [];
+        $anteriores = $deAntes->lt($inicio) ? self::montarIntervaloGuardado($deAntes, $inicio) : [];
         foreach ($anteriores as $g) {
             $g['notas'] = array_values(array_filter($g['notas'], fn($x) => ! isset($deHoje[$x['nota']->id])));
             if ($g['notas'] === [] && ! ($g['manual'] ?? null)) {
@@ -204,7 +215,13 @@ final class ChegadasDoDia
             }
 
             $estado = self::estado($g);
-            $recebidoHoje = $estado === self::RECEBIDA && $g['recebimento']?->recebido_em?->gte($inicio);
+            // Recebido hoje, ou marcado hoje com o fim num dia anterior (pedido
+            // de 23/12/2026: "Marcar como recebida" com dia e hora): fica na
+            // lista de hoje até o fim do dia, para quem marcou ver. O
+            // recebimento só muda no Receber e no Reabrir, então o updated_at
+            // dele é a hora em que o fim foi marcado.
+            $recebidoHoje = $estado === self::RECEBIDA
+                && ($g['recebimento']?->recebido_em?->gte($inicio) || $g['recebimento']?->updated_at?->gte($inicio));
             // Vermelho por Recusa ainda aberta (nota não cancelada) também é assunto pendente.
             $recusaAberta = $estado === self::CANCELADA && ! $g['recusa']
                 && array_filter($g['notas'], fn($x) => $x['nota']->cancelada_em === null) !== [];
@@ -269,6 +286,168 @@ final class ChegadasDoDia
     }
 
     /**
+     * As notas que podem entrar num período [início, fim): as que o recebimento
+     * lançou nele, as lançadas de novo nele e as presas aos recebimentos dele.
+     * A mesma condição na conta (montarIntervalo) e na impressão (impressao).
+     *
+     * @param  list<int>  $ligadas  as notas presas aos recebimentos do período
+     */
+    private static function notasDoIntervalo(CarbonImmutable $inicio, CarbonImmutable $fim, array $ligadas): \Closure
+    {
+        return function ($q) use ($inicio, $fim, $ligadas) {
+            $q->where(function ($q) use ($inicio, $fim) {
+                $q->where('origem', 'recebimento')->where(function ($q) use ($inicio, $fim) {
+                    $q->where(fn($q) => $q->where('origem_alterada_em', '>=', $inicio)->where('origem_alterada_em', '<', $fim))
+                        ->orWhere(fn($q) => $q->whereNull('origem_alterada_em')->where('created_at', '>=', $inicio)->where('created_at', '<', $fim));
+                });
+            })
+                ->orWhere(fn($q) => $q->where('recebida_em', '>=', $inicio)->where('recebida_em', '<', $fim))
+                ->orWhereIn('id', $ligadas);
+        };
+    }
+
+    /**
+     * Os grupos dos dias anteriores da lista de hoje, guardados (pedido de
+     * 23/12/2026: os avisos de desempenho eram todos da aba Caminhões).
+     *
+     * O que se viu no servidor em 23/12: a lista de hoje tinha 238 caminhões, e
+     * 163 eram de dias anteriores ainda aguardando. Para achá-los, a conta
+     * montava 348 caminhões dos 7 dias de volta (~1,1 s dos ~1,5 s da conta), e
+     * refazia isso a cada mudança em QUALQUER nota, embora quase tudo que muda
+     * seja de hoje.
+     *
+     * Agora a conta desses dias fica guardada em arquivo junto com uma
+     * "impressão" deles: poucas contagens que mudam sempre que muda algo que a
+     * conta lê (as notas daqueles dias, os cards, as ocorrências, os
+     * recebimentos, os lançados à mão, as marcas de recusa, os fornecedores, os
+     * nomes e as opções de Configurações › Caminhões). Se a impressão é a
+     * mesma, vale a guardada; senão, conta de novo. Não depende de aviso de
+     * mudança: o que muda por fora (importação, outra tela) também troca a
+     * impressão.
+     *
+     * Cuidado com o segundo: as datas do banco não têm fração de segundo. Uma
+     * mudança no MESMO segundo da última que a impressão viu não trocaria a
+     * impressão; por isso a conta só é guardada quando a mudança mais recente
+     * daqueles dias tem mais de FOLGA_SEGUNDOS.
+     *
+     * Conferir a impressão sem ler a tabela de notas inteira: o servidor é uma
+     * máquina pequena, e ler as ~16 mil notas custava 150–300 ms com uso. A
+     * conferência parte das notas que a conta guardada viu e acrescenta as que
+     * podem ter ENTRADO naqueles dias depois: as presas a um recebimento deles
+     * e as que ganharam ocorrência nova. Nota que entra num dia que já passou
+     * sempre deixa ocorrência: as datas que a põem num dia (lançada, trocada
+     * de fila, recebida) são gravadas com a hora do momento, então só a troca
+     * de fila sem hora (Editar, Devolver) faz nota antiga entrar, e toda
+     * mudança de nota pelo sistema grava ocorrência (NotaObserver). O que
+     * mudar por fora do sistema aparece em até GUARDA_ANTERIORES_SEGUNDOS.
+     */
+    private static function montarIntervaloGuardado(CarbonImmutable $inicio, CarbonImmutable $fim): array
+    {
+        $cache = Cache::store(config('cache.default') === 'database' ? 'file' : config('cache.default'));
+        $chave = 'caminhoes:anteriores:' . $inicio->toDateString() . ':' . $fim->toDateString();
+
+        $guardada = rescue(fn() => $cache->get($chave), report: false);
+        if (is_array($guardada) && isset($guardada['impressao'], $guardada['base'], $guardada['grupos'])
+            && self::impressao($inicio, $fim, $guardada['base'])[0] === $guardada['impressao']) {
+            $grupos = rescue(fn() => unserialize($guardada['grupos']), report: false);
+            if (is_array($grupos)) {
+                return $grupos;
+            }
+        }
+
+        // A impressão (completa) é lida ANTES da conta: se algo mudar durante a
+        // conta, a próxima conferência vê outra impressão e conta de novo.
+        [$impressao, $ultimaMudanca, $base] = self::impressao($inicio, $fim);
+        $grupos = self::montarIntervalo($inicio, $fim);
+
+        if ($ultimaMudanca === null || $ultimaMudanca->diffInSeconds(CarbonImmutable::now(), false) > self::FOLGA_SEGUNDOS) {
+            // Guardada já como texto: cada leitura recebe uma cópia nova dos
+            // models (no cache de memória dos testes também).
+            rescue(fn() => $cache->put($chave, ['impressao' => $impressao, 'base' => $base, 'grupos' => serialize($grupos)], self::GUARDA_ANTERIORES_SEGUNDOS), report: false);
+        }
+
+        return $grupos;
+    }
+
+    /**
+     * A impressão do período: muda sempre que muda algo que montarIntervalo lê.
+     * Devolve também a hora da mudança mais recente que ela viu e a base para
+     * conferi-la depois sem ler a tabela de notas inteira: as notas que ela
+     * viu e a última ocorrência que existia.
+     *
+     * Com $base, as notas do período são procuradas só entre as da base, as
+     * presas aos recebimentos do período e as que ganharam ocorrência depois
+     * (ver montarIntervaloGuardado). A ocorrência é olhada com uma folga para
+     * trás (FOLGA_OCORRENCIAS): o número da ocorrência é dado quando ela é
+     * gravada, mas outra gravação que começou antes pode terminar depois.
+     *
+     * @param  array{notas: list<int>, ocorrencia: int}|null  $base
+     * @return array{0: string, 1: ?CarbonImmutable, 2: array{notas: list<int>, ocorrencia: int}}
+     */
+    private static function impressao(CarbonImmutable $inicio, CarbonImmutable $fim, ?array $base = null): array
+    {
+        // Lida antes das notas: o que ganhar ocorrência daqui em diante entra na conferência.
+        $ultimaOcorrencia = (int) DB::table('ocorrencias')->max('id');
+
+        $deAte = fn($q) => $q->whereDate('data', '>=', $inicio->toDateString())->whereDate('data', '<', $fim->toDateString());
+
+        $recebimentos = $deAte(DB::table('chegada_recebimentos'))->orderBy('id')->get(['id', 'updated_at']);
+        $ligadas = DB::table('chegada_recebimento_notas')->whereIn('recebimento_id', $recebimentos->pluck('id')->all())
+            ->orderBy('id')->get(['id', 'nota_id', 'updated_at']);
+        // Os excluídos também: excluir troca o updated_at.
+        $manuais = $deAte(DB::table('caminhoes_manuais'))->orderBy('id')->get(['id', 'updated_at']);
+
+        // As mesmas notas da conta (as excluídas saem pelo SoftDeletes também aqui).
+        $idsLigados = $ligadas->pluck('nota_id')->map(fn($id) => (int) $id)->all();
+        $consulta = Nota::query()->where(self::notasDoIntervalo($inicio, $fim, $idsLigados));
+        if ($base !== null) {
+            $comOcorrenciaNova = DB::table('ocorrencias')
+                ->where('id', '>', max(0, (int) $base['ocorrencia'] - self::FOLGA_OCORRENCIAS))
+                ->distinct()->pluck('nota_id')->map(fn($id) => (int) $id)->all();
+            $consulta->whereIn('id', array_values(array_unique([...$base['notas'], ...$idsLigados, ...$comOcorrenciaNova])));
+        }
+        $notas = $consulta->toBase()->orderBy('id')->get(['id', 'updated_at', 'fornecedor_id']);
+        $ids = $notas->pluck('id')->map(fn($id) => (int) $id)->all();
+
+        $resumo = function ($q) {
+            $r = $q->selectRaw('COUNT(*) AS n, COALESCE(SUM(id), 0) AS s, MAX(updated_at) AS u')->first();
+
+            return [(int) $r->n, (string) $r->s, $r->u];
+        };
+        $nenhum = [0, '0', null];
+
+        $cards = $ids === [] ? $nenhum : $resumo(DB::table('cards')->whereIn('nota_id', $ids));
+        $ocorrencias = $ids === [] ? $nenhum : $resumo(DB::table('ocorrencias')->whereIn('nota_id', $ids)
+            ->whereIn('acao', [Ocorrencia::NOTA_EDITADA, Ocorrencia::NOTA_DEVOLVIDA, Ocorrencia::NOTA_MOVIDA, Ocorrencia::NOTA_RECEBIDA]));
+        // Nota presa a recebimento de outro dia sai do período.
+        $presas = $ids === [] ? $nenhum : $resumo(DB::table('chegada_recebimento_notas')->whereIn('nota_id', $ids));
+        $manuaisIds = $manuais->pluck('id')->all();
+        $recusas = $ids === [] && $manuaisIds === [] ? $nenhum : $resumo(DB::table('caminhao_recusas')
+            ->where(fn($q) => $q->whereIn('nota_id', $ids)->orWhereIn('caminhao_manual_id', $manuaisIds)));
+        $fornecedores = $resumo(DB::table('fornecedores')->whereIn('id', $notas->pluck('fornecedor_id')->filter()->unique()->values()->all()));
+        // Os nomes de quem liberou, cancelou, iniciou, recebeu, lançou (e o papel, nas ocorrências).
+        $usuarios = $resumo(DB::table('users'));
+
+        $partes = [
+            $recebimentos->map(fn($r) => [$r->id, $r->updated_at])->all(),
+            $ligadas->map(fn($l) => [$l->id, $l->nota_id, $l->updated_at])->all(),
+            $manuais->map(fn($m) => [$m->id, $m->updated_at])->all(),
+            $notas->map(fn($n) => [(int) $n->id, $n->updated_at])->all(),
+            $cards, $ocorrencias, $presas, $recusas, $fornecedores, $usuarios,
+            TagsDosCaminhoes::fora(),
+            FornecedoresForaDosCaminhoes::idsFora(),
+            OpcoesDosCaminhoes::comecaEm()?->toIso8601String(),
+        ];
+
+        $datas = collect([
+            ...$recebimentos->pluck('updated_at'), ...$ligadas->pluck('updated_at'), ...$manuais->pluck('updated_at'),
+            ...$notas->pluck('updated_at'), $cards[2], $ocorrencias[2], $presas[2], $recusas[2], $fornecedores[2], $usuarios[2],
+        ])->filter()->max();
+
+        return [sha1(json_encode($partes)), $datas ? CarbonImmutable::parse($datas) : null, ['notas' => $ids, 'ocorrencia' => $ultimaOcorrencia]];
+    }
+
+    /**
      * Os grupos de um período [início, fim): o que chegou nele (e os
      * recebimentos e lançados à mão daqueles dias).
      */
@@ -301,16 +480,7 @@ final class ChegadasDoDia
                 'canceladaPor:id,name',
                 'cards' => fn($q) => $q->where('status', '!=', Card::STATUS_RESOLVIDO),
             ])
-            ->where(function ($q) use ($inicio, $fim, $ligacoesDoDia) {
-                $q->where(function ($q) use ($inicio, $fim) {
-                    $q->where('origem', 'recebimento')->where(function ($q) use ($inicio, $fim) {
-                        $q->where(fn($q) => $q->where('origem_alterada_em', '>=', $inicio)->where('origem_alterada_em', '<', $fim))
-                            ->orWhere(fn($q) => $q->whereNull('origem_alterada_em')->where('created_at', '>=', $inicio)->where('created_at', '<', $fim));
-                    });
-                })
-                    ->orWhere(fn($q) => $q->where('recebida_em', '>=', $inicio)->where('recebida_em', '<', $fim))
-                    ->orWhereIn('id', $ligacoesDoDia->keys()->all());
-            })
+            ->where(self::notasDoIntervalo($inicio, $fim, $ligacoesDoDia->keys()->all()))
             ->get();
 
         // Nota presa ao recebimento de OUTRO dia fica naquele dia.
@@ -443,6 +613,50 @@ final class ChegadasDoDia
         return ($grupo['manual'] ?? null)
             ? $q->where('caminhao_manual_id', $grupo['manual']->id)->get()
             : $q->whereIn('nota_id', array_map(fn($x) => $x['nota']->id, $grupo['notas']))->get();
+    }
+
+    /**
+     * A situação do caminhão de um recebimento, a mesma que estado() dá ao
+     * grupo dele em montar() do dia do recebimento, sem montar o dia inteiro.
+     * CANCELADA quando ele não aparece na lista do dia (de antes do "começar
+     * do zero", ou sem nenhuma nota que ainda exista).
+     *
+     * Pedido de 23/12/2026: Receber, Desfazer e Reabrir montavam o dia inteiro
+     * (com os 7 dias de volta) dentro da transação que trava o recebimento, e
+     * depois de novo para a resposta: 8,8 s em média no "Receber" naquele dia.
+     *
+     * Por que basta olhar o próprio recebimento: num caminhão que começou a ser
+     * recebido, estado() só lê o recebimento, o lançado à mão ligado a ele e se
+     * as notas presas a ele estão canceladas ou liberadas (cards e a marca
+     * "Recusado / recolhido" só contam antes de começar). Cada nota fica presa
+     * a um recebimento só (nota_id único), então as notas dele são as presas a
+     * ele que ainda existem.
+     */
+    public static function estadoDoRecebimento(ChegadaRecebimento $recebimento): string
+    {
+        $desde = OpcoesDosCaminhoes::comecaEm();
+        if ($desde && $recebimento->iniciado_em->lt($desde)) {
+            return self::CANCELADA;
+        }
+
+        $dia = CarbonImmutable::parse($recebimento->data->toDateString())->startOfDay();
+        $manual = CaminhaoManual::where('recebimento_id', $recebimento->id)
+            ->whereDate('data', '>=', $dia->toDateString())
+            ->whereDate('data', '<', $dia->addDay()->toDateString())
+            ->whereNull('excluido_em')
+            ->first();
+
+        $notas = $manual ? [] : Nota::query()
+            ->whereIn('id', ChegadaRecebimentoNota::where('recebimento_id', $recebimento->id)->pluck('nota_id')->all())
+            ->get()
+            ->map(fn(Nota $n) => ['nota' => $n, 'chegou_em' => $n->created_at])
+            ->all();
+
+        if (! $manual && $notas === []) {
+            return self::CANCELADA;
+        }
+
+        return self::estado(['chave' => 'r' . $recebimento->id, 'recebimento' => $recebimento, 'manual' => $manual, 'notas' => $notas, 'recusa' => null]);
     }
 
     /** A situação de um caminhão (ver o comentário da classe). */
