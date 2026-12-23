@@ -561,17 +561,16 @@ class ChegadasController extends Controller
         $data = $recebimento->data->toDateString();
         $tela = $this->diaDaTela($request, $data);
 
-        $recusa = DB::transaction(function () use ($recebimento, $mudanca, $data) {
+        $recusa = DB::transaction(function () use ($recebimento, $mudanca) {
             $r = ChegadaRecebimento::whereKey($recebimento->id)->lockForUpdate()->first();
 
             if (! $r) {
                 return 'Este recebimento já tinha sido desfeito por outra pessoa.';
             }
 
-            $grupo = collect(ChegadasDoDia::montar($data))->first(fn($g) => $g['recebimento']?->id === $r->id);
-            $estado = $grupo ? ChegadasDoDia::estado($grupo) : ChegadasDoDia::CANCELADA;
-
-            return $mudanca($r, $estado);
+            // Só o caminhão deste recebimento: montar o dia inteiro aqui segurava
+            // a trava por segundos (ver ChegadasDoDia::estadoDoRecebimento).
+            return $mudanca($r, ChegadasDoDia::estadoDoRecebimento($r));
         });
 
         return $recusa ? $this->recusar($tela, $recusa) : $this->pronto($tela, $mensagem);
@@ -593,11 +592,20 @@ class ChegadasController extends Controller
 
     private function pronto(string $data, string $mensagem): JsonResponse
     {
+        // A lista guardada deixa de valer já, mesmo se o aviso em tempo real
+        // falhar (sem o Reverb o evento para antes de chegar ao ouvinte que
+        // faz isso).
+        ListaDosCaminhoes::mudou();
+
         // Sem o Reverb a ação vale do mesmo jeito: quem agiu já recebe a lista
         // nesta resposta, e as outras telas pegam na próxima busca.
         rescue(fn() => event(new ChegadasAtualizadas($data)), report: true);
 
-        return response()->json(['mensagem' => $mensagem, 'chegadas' => ChegadasDoDia::caminhoes($data), 'opcoes' => OpcoesDosCaminhoes::paraTela()]);
+        // A mesma conta que as outras telas vão pedir agora, por causa do
+        // aviso: quem agiu e elas esperam UMA conta (pedido de 23/12/2026; antes
+        // a resposta fazia a sua e as telas, outra). É a lista nova: a versão
+        // acabou de mudar, então ninguém recebe a de antes da ação.
+        return response()->json(['mensagem' => $mensagem, 'chegadas' => ListaDosCaminhoes::do($data), 'opcoes' => OpcoesDosCaminhoes::paraTela()]);
     }
 
     private function recusar(string $data, string $motivo): JsonResponse
