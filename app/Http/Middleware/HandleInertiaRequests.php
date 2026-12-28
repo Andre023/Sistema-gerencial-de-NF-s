@@ -79,6 +79,7 @@ class HandleInertiaRequests extends Middleware
                     'gerenciarCampanha'       => $user->isAdmin(),
                     'verHistoricoHiper'       => $user->isAdmin(),
                     'verHistoricoCaminhoes'   => $user->isAdmin(),
+                    'verEstatisticasCaminhoes' => $user->isAdmin(),
                     'gerenciarSolicitacoes'   => $user->isAdmin(),
                     // Perfil de acesso: a fila (e Configurações, que hoje é das
                     // listas de fornecedores da fila) e as Solicitações.

@@ -224,9 +224,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('can:ver-estatisticas')
         ->name('estatisticas.index');
 
-    // Estatísticas › Caminhões (23/12/2026): de quem tem a aba Caminhões.
+    // Estatísticas › Caminhões (23/12/2026): só o admin (28/12/2026).
     Route::get('/estatisticas/caminhoes', [\App\Http\Controllers\EstatisticasDosCaminhoesController::class, 'index'])
-        ->middleware(TelaLiberada::class . ':usar-chegadas')
+        ->middleware('can:ver-estatisticas-caminhoes')
         ->name('estatisticas.caminhoes');
 
     // ── Dossiê do fornecedor ───────────────────────────────────────────────────

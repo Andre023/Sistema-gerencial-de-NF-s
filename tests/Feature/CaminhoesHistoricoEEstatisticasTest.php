@@ -24,8 +24,8 @@ use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
- * Caminhões › Histórico (só o admin) e Estatísticas › Caminhões (de quem tem
- * a aba): pedido de 23/12/2026.
+ * Caminhões › Histórico e Estatísticas › Caminhões, os dois só do admin:
+ * pedidos de 23/12 e 28/12/2026.
  */
 class CaminhoesHistoricoEEstatisticasTest extends TestCase
 {
@@ -122,14 +122,18 @@ class CaminhoesHistoricoEEstatisticasTest extends TestCase
             ->assertInertia(fn($p) => $p->where('auth.can.verHistoricoCaminhoes', false));
     }
 
-    public function test_estatisticas_de_quem_tem_a_aba_caminhoes(): void
+    /** Decisão de 28/12/2026: nem quem tem a aba Caminhões ("pode mexer" ou "só vê"). */
+    public function test_estatisticas_so_o_admin_ve(): void
     {
-        foreach ([$this->admin, $this->recebimento, $this->compras] as $quem) {
-            $this->actingAs($quem)->get(route('estatisticas.caminhoes'))
-                ->assertOk()->assertInertia(fn($p) => $p->component('Estatisticas/Caminhoes'));
+        $this->actingAs($this->admin)->get(route('estatisticas.caminhoes'))
+            ->assertOk()->assertInertia(fn($p) => $p->component('Estatisticas/Caminhoes')->where('auth.can.verEstatisticasCaminhoes', true));
+
+        foreach ([$this->recebimento, $this->compras, $this->recebimentoSem] as $quem) {
+            $this->actingAs($quem)->get(route('estatisticas.caminhoes'))->assertForbidden();
         }
 
-        $this->actingAs($this->recebimentoSem)->get(route('estatisticas.caminhoes'))->assertRedirect();
+        $this->actingAs($this->recebimento)->get(route('chegadas.index'))
+            ->assertInertia(fn($p) => $p->where('auth.can.verEstatisticasCaminhoes', false));
     }
 
     // ── O que entra no histórico ──────────────────────────────────────────────
@@ -289,7 +293,7 @@ class CaminhoesHistoricoEEstatisticasTest extends TestCase
         $this->agora('2026-12-16 08:45:00');
         $this->actingAs($this->recebimento)->postJson(route('chegadas.receber', $this->recebimentoDe($na)), ['data' => '2026-12-16'])->assertOk();
 
-        $this->actingAs($this->compras)->get(route('estatisticas.caminhoes', ['periodo' => 7]))
+        $this->actingAs($this->admin)->get(route('estatisticas.caminhoes', ['periodo' => 7]))
             ->assertInertia(fn($p) => $p->component('Estatisticas/Caminhoes')
                 ->where('filtros.periodo', 7)
                 ->where('desde', '2026-12-10')
@@ -312,7 +316,7 @@ class CaminhoesHistoricoEEstatisticasTest extends TestCase
                 ->where('agora.porEstado.recebida', 1));
 
         // Só a loja 9: só o caminhão B.
-        $this->actingAs($this->compras)->get(route('estatisticas.caminhoes', ['periodo' => 7, 'loja' => 9]))
+        $this->actingAs($this->admin)->get(route('estatisticas.caminhoes', ['periodo' => 7, 'loja' => 9]))
             ->assertInertia(fn($p) => $p->where('kpis.caminhoes', 1)->where('kpis.recebidos', 0)->where('porLoja', [])
                 ->where('porFornecedor.0.nome', 'BISCOITOS TESTE'));
     }

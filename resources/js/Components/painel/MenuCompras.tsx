@@ -8,9 +8,9 @@ import { animacaoPainel, estiloNav, SetaMenu } from '@/Components/painel/estiloN
  *
  *   • Compras: Padaria, Campanha de aniversário e Cadastro de produtos (as
  *     três vieram, no todo ou em parte, do Hiper Compras);
- *   • Estatísticas: Gerais, Fornecedores (o dossiê), Caminhões (de quem tem
- *     a aba, 23/12/2026) e Solicitações (só o administrador) — pedido de
- *     14/12/2026.
+ *   • Estatísticas: Gerais, Fornecedores (o dossiê), Caminhões e
+ *     Solicitações (as duas só do administrador) — pedidos de 14/12 e
+ *     23/12/2026.
  *
  * A aba fica marcada quando a tela aberta é de uma delas, e um contador (as
  * fichas pendentes do Cadastro) aparece nela mesmo com o menu fechado.
@@ -29,12 +29,12 @@ export function areasDeCompras(can: { usarPadaria?: boolean; usarCampanha?: bool
 }
 
 /** Estatísticas: cada tela pelo que a conta pode ver. */
-export function areasDeEstatisticas(can: { verEstatisticas?: boolean; verDossie?: boolean; usarChegadas?: boolean; gerenciarSolicitacoes?: boolean }): AreaDeCompras[] {
+export function areasDeEstatisticas(can: { verEstatisticas?: boolean; verDossie?: boolean; verEstatisticasCaminhoes?: boolean; gerenciarSolicitacoes?: boolean }): AreaDeCompras[] {
     return [
         ...(can.verEstatisticas ? [{ rota: 'estatisticas.index', padrao: 'estatisticas.index', rotulo: 'Gerais', descricao: 'Notas: entrada, atendimento, motivos e lojas' }] : []),
         ...(can.verDossie ? [{ rota: 'dossie.index', padrao: 'dossie.*', rotulo: 'Fornecedores', descricao: 'O dossiê de cada fornecedor' }] : []),
-        // Caminhões (23/12/2026): de quem tem a aba Caminhões.
-        ...(can.usarChegadas ? [{ rota: 'estatisticas.caminhoes', padrao: 'estatisticas.caminhoes', rotulo: 'Caminhões', descricao: 'Espera, tempo de recebimento, conferentes e horários' }] : []),
+        // Caminhões (23/12/2026): só o admin.
+        ...(can.verEstatisticasCaminhoes ? [{ rota: 'estatisticas.caminhoes', padrao: 'estatisticas.caminhoes', rotulo: 'Caminhões', descricao: 'Espera, tempo de recebimento, conferentes e horários' }] : []),
         ...(can.gerenciarSolicitacoes ? [{ rota: 'estatisticas.solicitacoes', padrao: 'estatisticas.solicitacoes', rotulo: 'Solicitações', descricao: 'Quanto demora, média de atendimento e quem tem feito' }] : []),
     ];
 }

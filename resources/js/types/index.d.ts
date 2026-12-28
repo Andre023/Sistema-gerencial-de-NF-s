@@ -92,6 +92,8 @@ export interface Permissoes {
     verHistoricoHiper: boolean;
     /** Caminhões › Histórico: cada ação feita na aba Caminhões — só admin */
     verHistoricoCaminhoes: boolean;
+    /** Estatísticas › Caminhões — só admin */
+    verEstatisticasCaminhoes: boolean;
     gerenciarSolicitacoes: boolean;
     /** Perfil de acesso: a fila de notas (e Configurações, que são as listas dela). */
     verFila: boolean;

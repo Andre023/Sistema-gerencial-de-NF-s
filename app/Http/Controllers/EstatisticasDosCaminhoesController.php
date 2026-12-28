@@ -9,8 +9,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Estatísticas › Caminhões (pedido de 23/12/2026), de quem tem a aba
- * Caminhões: quanto o caminhão espera, quanto demora o recebimento, por
+ * Estatísticas › Caminhões (pedido de 23/12/2026), só o administrador
+ * (28/12/2026): quanto o caminhão espera, quanto demora o recebimento, por
  * conferente, fornecedor, loja e hora. As contas: EstatisticasDosCaminhoes.
  */
 class EstatisticasDosCaminhoesController extends Controller
