@@ -154,6 +154,9 @@ const FASE_2: Estado[] = ['iniciado', 'recebida'];
 
 
 const hora = (iso: string | null) => (iso ? format(parseISO(iso), 'HH:mm') : '—');
+/** A hora; se for de outro dia que não o da tela, com o dia na frente ("22/12 18:30"). */
+const horaNoDia = (iso: string | null, dia: string) =>
+    iso && format(parseISO(iso), 'yyyy-MM-dd') !== dia ? format(parseISO(iso), 'dd/MM HH:mm') : hora(iso);
 const minutos = (de: string | null, ate: string | number | null) =>
     de && ate !== null ? Math.max(0, Math.round(((typeof ate === 'number' ? ate : parseISO(ate).getTime()) - parseISO(de).getTime()) / 60000)) : 0;
 const duracao = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}`);
@@ -454,6 +457,43 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     };
     const desfazerRecusa = (c: Caminhao) => agir(c.chave, route('chegadas.recusa.desfazer'), alvoDe(c));
 
+    // ── Fim do recebimento com dia e hora (23/12/2026) ───────────────────────
+    // O caminhão que ficou de um dia para o outro "recebendo" (ninguém marcou o
+    // fim na hora): o recebimento escolhe o dia e a hora em que terminou.
+    const [finalizando, setFinalizando] = useState<Caminhao | null>(null);
+    const [fimAgora, setFimAgora] = useState(false);
+    const [fimDia, setFimDia] = useState('');
+    const [fimHora, setFimHora] = useState('');
+    const comecouAntesDeHoje = (c: Caminhao) => !!c.iniciado_em && format(parseISO(c.iniciado_em), 'yyyy-MM-dd') < hoje;
+    const marcarRecebida = (c: Caminhao) => {
+        if (!comecouAntesDeHoje(c)) {
+            agir(c.chave, route('chegadas.receber', c.recebimento_id!));
+            return;
+        }
+        setFimAgora(false);
+        setFimDia(format(parseISO(c.iniciado_em!), 'yyyy-MM-dd'));
+        setFimHora('');
+        setFinalizando(c);
+    };
+    // O que está errado no dia e hora escolhidos (a mesma conferência do servidor).
+    const erroDoFim = (() => {
+        if (!finalizando || fimAgora) return null;
+        if (!fimDia || !fimHora) return 'Escolha o dia e a hora em que o recebimento terminou.';
+        const escolhido = parseISO(`${fimDia}T${fimHora}`).getTime();
+        if (Number.isNaN(escolhido)) return 'Escolha o dia e a hora em que o recebimento terminou.';
+        const inicio = parseISO(finalizando.iniciado_em!);
+        inicio.setSeconds(0, 0);
+        if (escolhido < inicio.getTime()) return `O fim não pode ser antes do início (${format(parseISO(finalizando.iniciado_em!), 'dd/MM')} às ${hora(finalizando.iniciado_em)}).`;
+        if (escolhido > Date.now()) return 'O fim não pode ser depois de agora.';
+        return null;
+    })();
+    const confirmarFim = async () => {
+        if (!finalizando || erroDoFim) return;
+        const ok = await agir(finalizando.chave, route('chegadas.receber', finalizando.recebimento_id!),
+            fimAgora ? {} : { recebido_em: `${fimDia} ${fimHora}` });
+        if (ok) setFinalizando(null);
+    };
+
     const alternarNota = (id: number) => setMarcadas(m => (m.includes(id) ? m.filter(x => x !== id) : [...m, id]));
 
     // Outras linhas azuis, para juntar notas de outro fornecedor que veio no mesmo caminhão.
@@ -716,7 +756,7 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
     const acoesFase2 = (c: Caminhao, celular = false) =>
         can.marcarChegadas && c.recebimento_id ? (c.estado === 'iniciado' ? (
             <>
-                {botao('ok', 'Marcar como recebida', () => agir(c.chave, route('chegadas.receber', c.recebimento_id!)), ocupado === c.chave, celular)}
+                {botao('ok', 'Marcar como recebida', () => marcarRecebida(c), ocupado === c.chave, celular)}
                 {botao('fant', 'Desfazer início', () => agir(c.chave, route('chegadas.desfazer', c.recebimento_id!)), ocupado === c.chave, celular)}
             </>
         ) : (
@@ -760,8 +800,8 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                 {c.fase === 2 && (
                     <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[13px]">
                         {quem && <span><span style={{ color: p.MUTED }}>Quem recebe:</span> <span className="font-medium">{quem}</span></span>}
-                        <span><span style={{ color: p.MUTED }}>Início</span> <span className="tabular-nums font-medium">{hora(c.iniciado_em)}</span></span>
-                        {c.recebido_em && <span><span style={{ color: p.MUTED }}>Fim</span> <span className="tabular-nums font-medium">{hora(c.recebido_em)}</span></span>}
+                        <span><span style={{ color: p.MUTED }}>Início</span> <span className="tabular-nums font-medium">{horaNoDia(c.iniciado_em, data)}</span></span>
+                        {c.recebido_em && <span><span style={{ color: p.MUTED }}>Fim</span> <span className="tabular-nums font-medium">{horaNoDia(c.recebido_em, data)}</span></span>}
                     </div>
                 )}
 
@@ -865,6 +905,74 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                 style={{ background: p.ACCENT }}>
                                 {ocupado === iniciando.chave ? 'Iniciando…'
                                     : opcoes.notasNoInicio && !iniciando.manual ? `Iniciar recebimento (${ativasMarcadas} ${ativasMarcadas === 1 ? 'nota' : 'notas'})` : 'Iniciar recebimento'}
+                            </button>
+                        </div>
+                    </form>
+                )}
+            </Modal>
+
+            <Modal aberto={!!finalizando} onFechar={() => setFinalizando(null)} titulo="Marcar como recebida" p={p}>
+                {finalizando && (
+                    <form className="space-y-4" onSubmit={e => { e.preventDefault(); confirmarFim(); }}>
+                        <div>
+                            <div className="text-sm font-semibold" style={{ color: p.TEXT }}>{finalizando.fornecedor}</div>
+                            <div className="text-xs mt-0.5" style={{ color: p.MUTED }}>
+                                {notasTexto(finalizando)} · recebimento começou em {format(parseISO(finalizando.iniciado_em!), 'dd/MM')} às {hora(finalizando.iniciado_em)}
+                                {finalizando.conferente || finalizando.iniciado_por ? ` · ${finalizando.conferente || finalizando.iniciado_por}` : ''}
+                            </div>
+                        </div>
+                        <fieldset className="space-y-2">
+                            <legend className="text-sm font-medium mb-1.5" style={{ color: p.MUTED }}>Quando o recebimento terminou?</legend>
+                            {[
+                                { agora: false, titulo: 'Em outro dia e hora', sub: 'o recebimento terminou antes e ninguém marcou na hora' },
+                                { agora: true, titulo: 'Agora', sub: `${format(agora, 'dd/MM')} às ${format(agora, 'HH:mm')}` },
+                            ].map(o => {
+                                const on = fimAgora === o.agora;
+                                return (
+                                    <label key={o.titulo} className="flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-sm cursor-pointer"
+                                        style={{ background: on ? p.ACCENT + '14' : p.SURFACE, border: `1px solid ${on ? p.ACCENT : p.BORDER}`, color: p.TEXT }}>
+                                        <input type="radio" name="fim-recebimento" checked={on} onChange={() => setFimAgora(o.agora)} className="mt-0.5" />
+                                        <span>
+                                            <span className="font-medium">{o.titulo}</span>
+                                            <span className="block text-xs" style={{ color: p.MUTED }}>{o.sub}</span>
+                                        </span>
+                                    </label>
+                                );
+                            })}
+                        </fieldset>
+                        {!fimAgora && (
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label htmlFor="fim-dia" className="block text-sm font-medium mb-1.5" style={{ color: p.MUTED }}>Dia</label>
+                                    <input id="fim-dia" type="date" value={fimDia} onChange={e => setFimDia(e.target.value)}
+                                        min={format(parseISO(finalizando.iniciado_em!), 'yyyy-MM-dd')} max={hoje}
+                                        className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
+                                        style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}`, colorScheme: isDark ? 'dark' : 'light' }} />
+                                </div>
+                                <div>
+                                    <label htmlFor="fim-hora" className="block text-sm font-medium mb-1.5" style={{ color: p.MUTED }}>Hora</label>
+                                    <input id="fim-hora" type="time" value={fimHora} onChange={e => setFimHora(e.target.value)} autoFocus
+                                        className="block w-full rounded-lg text-sm px-3 py-2 outline-none"
+                                        style={{ background: p.INPUT_BG, color: p.TEXT, border: `1px solid ${p.INPUT_BORDER}`, colorScheme: isDark ? 'dark' : 'light' }} />
+                                </div>
+                            </div>
+                        )}
+                        {erroDoFim && (fimDia && fimHora) && <p className="text-xs" style={{ color: p.RED }}>{erroDoFim}</p>}
+                        <p className="text-xs" style={{ color: p.MUTED }}>
+                            O caminhão fica verde (Nota recebida) com o fim no dia e na hora escolhidos, e a planilha mostra esse fim.
+                            Se foi engano, o botão “Reabrir” volta para recebimento iniciado.
+                        </p>
+                        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                            <button type="button" onClick={() => setFinalizando(null)}
+                                className="w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium"
+                                style={{ background: p.SURFACE, color: p.TEXT, border: `1px solid ${p.BORDER}` }}>
+                                Cancelar
+                            </button>
+                            <button type="submit" disabled={ocupado === finalizando.chave || !!erroDoFim}
+                                title={erroDoFim ?? undefined}
+                                className="w-full sm:w-auto rounded-lg px-4 py-2.5 sm:py-2 text-sm font-medium text-white disabled:opacity-50"
+                                style={{ background: isDark ? '#238636' : '#1f883d' }}>
+                                {ocupado === finalizando.chave ? 'Marcando…' : 'Marcar como recebida'}
                             </button>
                         </div>
                     </form>
@@ -1261,8 +1369,8 @@ export default function Chegadas({ data, hoje, lojas, chegadas, conferentes, jan
                                                     {quem}
                                                 </span>
                                             </td>
-                                            <td className={tdClasse} style={td}><span className="tabular-nums">{hora(c.iniciado_em)}</span></td>
-                                            <td className={tdClasse} style={td}><span className="tabular-nums">{hora(c.recebido_em)}</span></td>
+                                            <td className={tdClasse} style={td}><span className="tabular-nums whitespace-nowrap">{horaNoDia(c.iniciado_em, data)}</span></td>
+                                            <td className={tdClasse} style={td}><span className="tabular-nums whitespace-nowrap">{horaNoDia(c.recebido_em, data)}</span></td>
                                             <td className={tdClasse} style={td}>
                                                 <span className={`text-[13px] ${t.forte ? 'font-semibold' : ''}`} style={{ color: t.cor }}>{t.texto}</span>
                                             </td>
