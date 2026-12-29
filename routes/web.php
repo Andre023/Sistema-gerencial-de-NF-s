@@ -128,6 +128,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Sem ".xlsx" no caminho de propósito: o nginx da produção trata
         // extensões de arquivo como estáticos.
         Route::get('/excel',  [ChegadasController::class, 'excel'])->name('excel');
+        // Histórico (23/12/2026): cada ação feita na aba, com quem fez e quando. Só o admin.
+        Route::get('/historico', [\App\Http\Controllers\HistoricoDosCaminhoesController::class, 'index'])
+            ->middleware('can:ver-historico-caminhoes')->name('historico');
         // O filtro de lojas fica fixado na conta de cada um.
         Route::post('/filtro', [ChegadasController::class, 'filtro'])->middleware('throttle:60,1')->name('filtro');
         Route::post('/iniciar', [ChegadasController::class, 'iniciar'])->middleware('throttle:60,1')->name('iniciar');
@@ -220,6 +223,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/estatisticas', [EstatisticaController::class, 'index'])
         ->middleware('can:ver-estatisticas')
         ->name('estatisticas.index');
+
+    // Estatísticas › Caminhões (23/12/2026): só o admin (28/12/2026).
+    Route::get('/estatisticas/caminhoes', [\App\Http\Controllers\EstatisticasDosCaminhoesController::class, 'index'])
+        ->middleware('can:ver-estatisticas-caminhoes')
+        ->name('estatisticas.caminhoes');
 
     // ── Dossiê do fornecedor ───────────────────────────────────────────────────
     Route::get('/dossie', [DossieController::class, 'index'])

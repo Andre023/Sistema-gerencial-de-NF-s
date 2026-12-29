@@ -7,6 +7,7 @@ use App\Models\CaminhaoAcesso;
 use App\Models\User;
 use App\Models\Fornecedor;
 use App\Support\Chegadas\FornecedoresForaDosCaminhoes;
+use App\Support\Chegadas\HistoricoDosCaminhoes as Historico;
 use App\Support\Chegadas\OpcoesDosCaminhoes;
 use App\Support\Chegadas\TagsDosCaminhoes;
 use Illuminate\Http\RedirectResponse;
@@ -144,9 +145,12 @@ class CaminhoesController extends Controller
         if ($dados['acao'] === 'agora') {
             $quando = OpcoesDosCaminhoes::comecarAgora();
             $mensagem = 'Pronto: a tela de Caminhões começa do zero, com o que chegar a partir de ' . $quando->timezone(config('app.timezone'))->format('d/m H:i') . '.';
+            Historico::registrar(Historico::COMECOU_DO_ZERO, now()->toDateString(), [], 'z:' . $quando->toIso8601String(),
+                'A tela passou a mostrar só o que chegou a partir de ' . Historico::quando($quando) . '.', $request->user());
         } else {
             OpcoesDosCaminhoes::mostrarTudo();
             $mensagem = 'A tela de Caminhões voltou a mostrar tudo.';
+            Historico::registrar(Historico::MOSTROU_TUDO, now()->toDateString(), [], null, 'A tela voltou a mostrar tudo.', $request->user());
         }
 
         $this->avisarAsTelas();
