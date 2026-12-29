@@ -28,8 +28,11 @@ use Illuminate\Support\Str;
  *     VALIDADE segundos (o que muda sem aviso aparece no máximo com esse atraso;
  *     a tela também se atualiza sozinha a cada 2 minutos).
  *
- * As respostas das ações (iniciar, receber, comentar…) continuam fazendo a
- * conta na hora (ChegadasDoDia::caminhoes): quem agiu vê o resultado já.
+ * As respostas das ações (iniciar, receber, comentar…) também usam esta lista
+ * (desde 23/12/2026): a ação troca a versão e pede a lista, e as telas que o
+ * aviso acorda esperam a mesma conta. Quem agiu vê o resultado já, porque a
+ * versão mudou depois de gravar. As respostas de recusa (409) contam na hora
+ * (ChegadasDoDia::caminhoes).
  *
  * Guardada em ARQUIVO (storage/framework/cache), não no banco: o cache do banco
  * já deu travamento (deadlock) com acessos juntos, e aqui eles são o caso comum.
